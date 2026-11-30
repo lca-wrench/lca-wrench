@@ -202,3 +202,19 @@ def test_bafu_flows_by_name_and_cas(flows):
     assert got[bafu("Xylene", river)] == pytest.approx(4.0)  # by CAS number and compartment
     assert bafu("Benzene, ethyl-", river) not in got  # two EF flows with that CAS number: which one is unsure
     assert bafu("Xylene", ("emissions to air", "high. pop.")) not in got  # the workbook has no factor to air here
+
+
+def test_places_of_rows():
+    """GLAM's files lose Namibia's ISO2 code "NA" (read as "not available"): its rows are Namibia's, not the world's.
+    Only GLO is the world; another place without a country code is left out."""
+    assert glam.location("GLO", "GLO") == "" and glam.location(None, None) == ""
+    assert glam.location("CH", "CHE") == "CH" and glam.location(None, "NAM") == "NA"
+    assert glam.location("", "XKX") is None and glam.location("RER", "RER") is None
+    assert glam.location(None, "DE") == "DE"  # a file whose location column holds the ISO2 code
+    acid = ("Emissions to air", "Emissions to air, unspecified")
+    rows = [row(U_AIR, "sulfur dioxide", "0007446-09-5", 2.8, *acid), row(U_AIR, "sulfur dioxide", "0007446-09-5", 1.0, *acid),
+            row(U_AIR, "sulfur dioxide", "0007446-09-5", 0.5, *acid)]
+    rows[0][3:6] = ["NAM", "Namibia", None]  # first, as in GLAM's files: it must not become the global factor
+    rows[2][3:6] = ["CHE", "Switzerland", "CH"]
+    t = glam.read(workbook({"CF_GLAM_midpoint": [PUBLIC_HEAD, *rows]}))
+    assert sorted((r[5], r[1]) for r in t["methods"]["Midpoint||PAF.m3.d/kg"]) == [("", 1.0), ("CH", 0.5), ("NA", 2.8)]

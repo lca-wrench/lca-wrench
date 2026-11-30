@@ -60,6 +60,9 @@ COMPARTMENTS = {
     "Emissions to soil, unspecified": ("Emission to cont. agric. soil", "Emission to cont. natural soil"),
 }
 _ARCH = re.compile(r"^(.*?) - to (.+?) water$")
+# ISO2 codes GLAM's files lose: Namibia's "NA" reads as "not available" where the files are made, so its rows have an
+# empty ISO2 code next to the ISO3 code "NAM"
+_ISO2_LOST = {"NAM": "NA"}
 
 _lock = threading.RLock()
 _cache: dict = {}
@@ -123,17 +126,15 @@ def _read_public(wb) -> dict:
         if sheet not in wb.sheetnames:
             continue
         rows, c = _columns(wb[sheet], need)
-        i_loc = c.get("LCIAMethod_location_ISO2", c.get("LCIAMethod_location"))
+        i_iso2, i_loc = c.get("LCIAMethod_location_ISO2"), c.get("LCIAMethod_location")
         i_sc, i_name = c.get("Scenario"), c.get("FLOW_name")
         for r in rows:
             uuid, cf = r[c["FLOW_uuid"]], _num(r[c["CF"]])
             if not uuid or cf is None:
                 continue  # no EF 3.1 flow (a new substance, an application to a product): nothing to match in Brightway
-            loc = str(r[i_loc] or "").strip() if i_loc is not None else ""
-            if loc == "GLO":
-                loc = ""
-            elif loc and not re.fullmatch(r"[A-Z]{2}", loc):
-                continue  # a location that is not a country code: not placed here (toxicity has GLO only)
+            loc = location(r[i_iso2] if i_iso2 is not None else None, r[i_loc] if i_loc is not None else None)
+            if loc is None:
+                continue  # a place that is not a country: not placed here (toxicity has GLO only)
             category = category or str(r[c["LCIAMethod_name"]] or "").strip()
             k = _key(r[c["LCIAMethod_type"]], r[i_sc] if i_sc is not None else "", r[c["Unit"]])
             methods.setdefault(k, []).append([str(uuid).strip(), cf, cas(r[c["FLOW_casnumber"]]),
@@ -142,6 +143,17 @@ def _read_public(wb) -> dict:
     if not methods:
         raise ValueError(_("In der Datei stehen keine Faktoren mit einem Fluss von EF 3.1."))
     return {"kind": "public", "category": category or "GLAM", "methods": methods}
+
+
+def location(iso2, loc) -> str | None:
+    """A row's place: "" for the world (GLO, or no place given at all), a country's ISO2 code (from the ISO2 column,
+    else from a lost one's ISO3 code, else a two-letter code in the location column), None for any other place.
+    Only GLO counts as the world: a country whose code went missing must not stand for it."""
+    a, b = str(iso2 or "").strip(), str(loc or "").strip()
+    code = a or _ISO2_LOST.get(b) or (b if re.fullmatch(r"[A-Z]{2}|GLO", b) else "")
+    if code == "GLO" or (not code and not b):
+        return ""
+    return code if re.fullmatch(r"[A-Z]{2}", code) else None
 
 
 def _read_researcher(wb) -> dict:
