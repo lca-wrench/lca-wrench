@@ -27,8 +27,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, overview, params, reproject,
-               spatial, unit_tables, versions)
+from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, opendata, overview, params,
+               reproject, spatial, unit_tables, versions)
 from . import models as mdl
 from . import service as s
 from . import setups as cs
@@ -824,6 +824,29 @@ def post_units_write():
 @app.post("/api/units/unload")
 def post_units_unload(body: NameIn):
     return run(s.unload_units, body.name)
+
+
+@app.get("/api/opendata")
+def get_opendata():
+    """The open data for regionalized assessment LCA Wrench can download, with their state (opendata.py)."""
+    return opendata.catalogue()
+
+
+@app.post("/api/opendata/download")
+def post_opendata_download(body: NameIn):
+    """Download a source from its repository and load it, in the background; follow it with /api/opendata/status.
+    Not under the lock: the download stores and writes into the open project under it when it gets there."""
+    try:
+        return {"job": opendata.start(body.name)}
+    except KeyError as e:
+        raise HTTPException(404, str(e).strip("'\""))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/opendata/status")
+def get_opendata_status():
+    return {"job": opendata.status()}
 
 
 @app.post("/api/glam/write")

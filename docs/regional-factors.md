@@ -9,7 +9,9 @@ method. Code: `lca_wrench/regional.py`, region lists in `lca_wrench/regions.py`,
 
 ## Where the factors come from
 
-Nothing is bundled. LCA Wrench reads the factors the method itself carries, in two forms, and a file you load can add
+Nothing is bundled; the data each impact category needs, where to get it and which of it the app downloads on
+request are listed in [regional-data.md](regional-data.md). LCA Wrench reads the factors the method itself carries, in
+two forms, and a file you load can add
 more (3.):
 
 1. **Rows with a location**, Brightway's own convention: a method row `(flow, factor, location)`, for example
@@ -267,6 +269,13 @@ acidic), chosen in its data sheet once the project has GLAM methods; without one
 bw2calc. Neither workbook says which type applies where, so no location gets a type by itself. The workbooks are kept
 next to `lca-wrench.json` (`lca-wrench-regional/glam/`) and bundled nowhere; **remove** forgets a workbook, the methods
 written from it stay in the projects. In another project, **Add the GLAM methods to this project** writes them there.
+
+The other categories' public workbooks (acidification, eutrophication, fine particulate matter, water, land use, climate
+change and more; [regional-data.md](regional-data.md)) are read the same way. Where GLAM gives factors by country, each
+becomes a row with that country, `(flow, factor, "CH")`, next to the global row (GLO). GLAM's files lose Namibia's ISO2
+code: "NA" reads as "not available" where they are made, so its rows have only the ISO3 code "NAM". LCA Wrench takes
+them as Namibia's (`glam.location`); taken as rows without a place they replaced the global factor (sulfur dioxide 2.82
+instead of 1 kg SO₂ eq.). Only GLO is the world, and a place without a country code is left out.
 
 ## Which factor an activity gets
 

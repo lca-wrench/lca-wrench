@@ -276,8 +276,15 @@ ecoregion are loaded from a file: the PM health impacts of Oberschelp et al. (20
 name and compartment, withdrawals minus releases to freshwater; and on the EF 3.1 water use methods), the land use factors of Scherer et al. (2023) per ecoregion (the land use model of GLAM;
 four methods), or a table of your own keyed by BAS34S_ID or eco_code.
 
-**GLAM toxicity by freshwater type**: Start → Add methods reads GLAM's toxicity workbooks (UNEP Life Cycle
-Initiative, beta) into methods of the project; with GLAM's researcher workbooks, metal ions get factors for three
+**Open data for regionalized assessment**: Start → Add methods → Download open data … downloads the openly licensed
+data (CC BY 4.0) from Zenodo and Mendeley Data on request, each file checked against its published checksum, and
+loads it: the regionalization layer, PM per unit, land use per ecoregion (Scherer et al. 1.0.1) and GLAM's public
+workbooks of all impact categories with elementary flows (by country where GLAM regionalizes). AWARE, the JRC's EF 3.1
+workbook and GLAM's researcher workbooks are listed with a link. Per impact category: [regional-data.md](regional-data.md).
+
+**GLAM by freshwater type and by country**: Start → Add methods reads GLAM's workbooks (UNEP Life Cycle Initiative,
+beta) of every impact category into methods of the project, with GLAM's factors by country where it has them; with
+GLAM's researcher workbooks of toxicity, metal ions get factors for three
 kinds of receiving freshwater (neutral, alkaline, acidic), and a model process gets the factor of the type chosen in
 its data sheet, else GLAM's average. GLAM's and Scherer et al.'s methods reach BAFU 2025's flows too (codes of their
 own) by the names of the flow mapping's ecoinvent flows, GLAM's also by CAS number, land use also by the flow's name.

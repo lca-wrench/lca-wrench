@@ -3,10 +3,12 @@
 Nothing is bundled except the flow mapping (see [flow-mapping.md](flow-mapping.md)), the sector matching for EXIOBASE
 (`lca_wrench/data/sectors`, see [features.md](features.md#other-database-the-same-product-with-another-background-database))
 and GDP by country from the World Bank (`lca_wrench/data/regions`, CC BY 4.0, for the weights of factors by location,
-see [regional-factors.md](regional-factors.md)). The universal regionalization layer, the JRC's EF 3.1 workbook and
-The place search in the map dialog asks OpenStreetMap's Nominatim, only after the user allows it (the text typed,
-nothing else; © OpenStreetMap contributors, ODbL). GLAM's workbooks and tables of factors by spatial unit (PM of Oberschelp et al. 2020, AWARE per watershed, land use of
-Scherer et al. 2023 per ecoregion) are loaded from the user's own copies and kept on that computer only. All LCA data are downloaded or
+see [regional-factors.md](regional-factors.md)). The data for regionalized assessment (the universal regionalization
+layer, PM of Oberschelp et al. 2020, land use of Scherer et al. 2023, GLAM's workbooks, AWARE per watershed, the JRC's
+EF 3.1 workbook) are downloaded on request from their repository (the openly licensed ones: Start → Add methods →
+Download open data …) or loaded from the user's own copies, and kept on that computer only: see
+[regional-data.md](regional-data.md). The place search in the map dialog asks OpenStreetMap's Nominatim, only after
+the user allows it (the text typed, nothing else; © OpenStreetMap contributors, ODbL). All LCA data are downloaded or
 imported by the user, under the terms of their publisher. A new project is made from the start page or the project
 selection (**New project**): an empty Brightway project, or one with background data right away. An empty open project
 shows "This project is still empty" with the same imports. Code: `lca_wrench/imports.py` (projects, jobs),

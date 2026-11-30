@@ -372,4 +372,14 @@ EN = {
     "Das Shapefile enthält keine Flächen (Typ {t}).": "The shapefile holds no polygons (type {t}).",
     "Zum Shapefile fehlt die Tabelle .dbf.": "The shapefile's .dbf table is missing.",
     "Im Blatt «{sheet}» fehlen Spalten ({error}).": "Sheet “{sheet}” lacks columns ({error}).",
+    "Diese Datenquelle gibt es nicht.": "There is no such data source.",
+    "Es läuft schon ein Download.": "A download is already running.",
+    "Lade «{name}» herunter …": "Downloading “{name}” …",
+    "Das Herunterladen von «{name}» ist fehlgeschlagen: {error}": "Downloading “{name}” failed: {error}",
+    "{n} statt {size} Bytes": "{n} instead of {size} bytes",
+    "andere Prüfsumme": "another checksum",
+    "«{name}» ist nicht die veröffentlichte Datei ({what}). Nichts geladen.":
+        "“{name}” is not the published file ({what}). Nothing loaded.",
+    "Lese «{name}» …": "Reading “{name}” …",
+    "Schreibe die Methoden …": "Writing the methods …",
 }

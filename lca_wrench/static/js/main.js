@@ -12,7 +12,7 @@ import { loadCw, traceSpec } from './views/crosswalk.js';
 import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, openNewProject, openPlacePicker } from './dialogs.js';
+import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, openNewProject, openPlacePicker, openOpenData } from './dialogs.js';
 import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
@@ -39,6 +39,26 @@ async function newProject({ source = 'empty', target = null, name = '', add = fa
     years: '2030, 2050', key: '', exio_mode: 'download', path: '', exio_version: opts.exiobase_versions?.[0] || '', exio_year: '2022', system: 'pxp',
     biosphere: opts.biospheres?.[0] || '', db_name: '' });
 }
+// a download of open data: its progress in the dialog while open; the new state and a note when done
+let followingOpenData = false;
+async function followOpenData(job) {
+  if (followingOpenData) return;
+  followingOpenData = true;
+  try {
+    while (job?.state === 'läuft') {
+      await new Promise(r => setTimeout(r, 1500));
+      job = (await api('/api/opendata/status')).job;
+      if (S.odata) { S.odata.job = job; renderDialog(); }
+    }
+  } finally { followingOpenData = false; }
+  if (!job) return;
+  await loadState(); render();
+  if (S.odata) { Object.assign(S.odata, await api('/api/opendata')); renderDialog(); }
+  if (job.state === 'fehler') toast(t('Fehlgeschlagen: {error}', { error: job.error }));
+  else toast(job.result?.written == null ? t('Heruntergeladen und geladen. Die Methoden in einem Projekt mit «… in dieses Projekt übernehmen».')
+    : t('Heruntergeladen und geladen; die Methoden sind in diesem Projekt.'));
+}
+
 async function followImport(job) {
   S.importing = true;
   try {
@@ -530,6 +550,16 @@ const A = {
     const d = await api('/api/glam/write', {});
     await loadState(d.state); render();
     toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
+  },
+  // open data for regionalized assessment: the catalogue, a download with its progress (opendata.py)
+  async 'odata-open'() {
+    openOpenData(await api('/api/opendata'));
+    if (S.odata?.job?.state === 'läuft') followOpenData(S.odata.job);
+  },
+  async 'odata-download'(k) {
+    const r = await api('/api/opendata/download', { name: k });
+    if (S.odata) { S.odata.job = r.job; renderDialog(); }
+    followOpenData(r.job);
   },
   async 'units-write'() {
     const d = await api('/api/units/write', {});
