@@ -82,6 +82,7 @@ Tolerances in `tests/` against plain bw2calc (relative unless noted):
 | Methods without factors by location: switch on and off | `tests/test_regional.py` | identical |
 | Factors by spatial unit: areas, points, country means, processes with coordinates, background against an independent calculation | `tests/test_spatial.py` | 1e-12 (areas), 1e-9 |
 | GLAM toxicity: methods, factors by freshwater type, processes by type | `tests/test_glam.py` | exact (1e-12) |
+| Tables by spatial unit (PM of Oberschelp et al., by watershed): normal factor, unit, country, region | `tests/test_units.py` | 1e-9 (1e-7 where the float32 normal factor counts) |
 
 **Why BAFU 2026 has two tolerances.** bw2calc solves once (scipy's SuperLU with the pinned packages) and without iterative
 refinement. The BAFU 2026 technosphere matrix is ill-conditioned, so a single solve is accurate to about

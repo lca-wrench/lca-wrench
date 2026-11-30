@@ -524,6 +524,14 @@ const A = {
     await loadState(d.state); render();
     toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
   },
+  async 'units-write'() {
+    const d = await api('/api/units/write', {});
+    await loadState(d.state); render();
+    toast(t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(d.written.count) }));
+  },
+  async 'units-unload'(k) {
+    S.st.unit_tables = await api('/api/units/unload', { name: k }); resetErgebnis(); S.setupRes = null; render();
+  },
   async 'glam-unload'(k) {
     S.st.glam = await api('/api/glam/unload', { name: k }); render();
   },
@@ -805,6 +813,15 @@ document.addEventListener('change', ev => {
       await loadState(d.state);
       toast(t('Länderfaktoren geladen: {list}.', { list: Object.entries(d.methods).map(([n, m]) => t('{name} ({k} Orte)', { name: n, k: m.locations })).join(', ') }));
       resetErgebnis(); S.setupRes = null; await loadView(); render();
+    }
+    else if (el.id === 'unitsFile') {
+      const f = el.files[0]; el.value = ''; if (!f) return;
+      toast(t('Lese «{name}» … (einige Minuten)', { name: f.name }));
+      const r = await fetch(`/api/units/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: f });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+      await loadState(d.state); resetErgebnis(); S.setupRes = null; await loadView(); render();
+      toast(t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(d.written.count) }));
     }
     else if (el.id === 'glamFile') {
       const files = [...el.files]; el.value = ''; if (!files.length) return;

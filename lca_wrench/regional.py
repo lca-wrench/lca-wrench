@@ -269,6 +269,11 @@ def _build(method: tuple) -> Table | None:
             continue  # the method's own factors win over a loaded file
         factors.setdefault(fid, {})[loc] = cf
         source[(fid, loc)] = file_id
+    from . import unit_tables
+
+    for fid, level, values in unit_tables.factors_for(method):  # a table by spatial unit the method was written from
+        if level not in by_unit.get(fid, {}):  # the method's own rows win
+            by_unit.setdefault(fid, {})[level] = values
     if not factors and not by_unit:
         return None
     means: dict[int, dict[str, float]] = {}
@@ -742,6 +747,8 @@ def table_rows(method: tuple) -> list[dict]:
             add(f, loc, regions.name(loc), v)
     for f, levels in T.spatial.items():  # factors by spatial unit: "watershed:23596"
         for level, units in levels.items():
+            if hasattr(units, "at"):
+                continue  # a table over all units of the layer (unit_tables.py): too many rows to list
             for key, v in sorted(units.items()):
                 add(f, f"{level}:{key}", L.names.get(level, {}).get(key) if L is not None else None, v, level)
     out.sort(key=lambda r: (r["name"], r["categories"], r["level"] or "", r["location"]))

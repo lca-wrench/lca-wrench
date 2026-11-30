@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import threading
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -27,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, overview, params, reproject,
-               spatial, versions)
+               spatial, unit_tables, versions)
 from . import models as mdl
 from . import service as s
 from . import setups as cs
@@ -783,6 +784,41 @@ async def post_glam_load(request: Request, name: str = ""):
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {**run(s.store_glam, table, name or "GLAM", hashlib.sha256(data).hexdigest()), "state": run(s.state)}
+
+
+@app.post("/api/units/load")
+async def post_units_load(request: Request, name: str = ""):
+    """Load a table of factors by spatial unit (the user's file, as the body; streamed to disk, as the PM table of
+    the universal layer is some 600 MB) and write its methods into the open project (unit_tables.py)."""
+    unit_tables.folder().mkdir(parents=True, exist_ok=True)
+    tmp = unit_tables.folder() / f"upload-{uuid.uuid4().hex}.tmp"
+    digest, size = hashlib.sha256(), 0
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > unit_tables.MAX_BYTES:
+                    raise HTTPException(413, _("Die Datei ist zu gross (höchstens {n} MB).",
+                                               n=unit_tables.MAX_BYTES // (1024 * 1024)))
+                digest.update(chunk)
+                f.write(chunk)
+        try:  # reading needs no project: outside the lock
+            table = await run_in_threadpool(unit_tables.read, tmp, name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {**run(s.store_units, table, name or "table", digest.hexdigest()), "state": run(s.state)}
+
+
+@app.post("/api/units/write")
+def post_units_write():
+    return {**run(s.write_units), "state": run(s.state)}
+
+
+@app.post("/api/units/unload")
+def post_units_unload(body: NameIn):
+    return run(s.unload_units, body.name)
 
 
 @app.post("/api/glam/write")

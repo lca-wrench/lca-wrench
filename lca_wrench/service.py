@@ -34,7 +34,7 @@ from bw2data.project import ProjectDataset
 from bw_processing import safe_filename
 
 from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, glam, models,
-               montecarlo, overview, regional, regions, registry, repair, setups, spatial)
+               montecarlo, overview, regional, regions, registry, repair, setups, spatial, unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -154,6 +154,7 @@ def _project_state(reg: dict, cur: str) -> dict:
         "completion": completion.info(),
         "regional": regional.info(),
         "glam": glam.info(),
+        "unit_tables": unit_tables.info(),
     }
 
 
@@ -952,6 +953,22 @@ def unload_glam(fid: str) -> dict:
     """Forget a loaded GLAM workbook; the methods written from it stay in the projects."""
     glam.unload(fid)
     return glam.info()
+
+
+def store_units(table: dict, filename: str, sha256: str) -> dict:
+    """Keep a read table of factors by spatial unit and write its methods into the open project (unit_tables.py)."""
+    entry = unit_tables.store(table, filename, sha256)
+    return {"entry": entry, "written": unit_tables.write_methods(entry["id"]), "unit_tables": unit_tables.info()}
+
+
+def write_units() -> dict:
+    return {"written": unit_tables.write_methods(), "unit_tables": unit_tables.info()}
+
+
+def unload_units(fid: str) -> dict:
+    """Forget a table; the methods written from it stay, with their normal factors only."""
+    unit_tables.unload(fid)
+    return unit_tables.info()
 
 
 def unit_at(lat: float, lon: float) -> dict:

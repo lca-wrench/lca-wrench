@@ -332,6 +332,18 @@ EN = {
     "In der Datei stehen keine Faktoren mit einem Fluss von EF 3.1.": "The file has no factors with an EF 3.1 flow.",
     "In der Datei stehen keine Faktoren nach Gewässertyp.": "The file has no factors by freshwater type.",
     "Diese Datei von GLAM ist nicht geladen.": "This GLAM file is not loaded.",
+    # tables of factors by spatial unit (unit_tables.py)
+    "Lade zuerst die Regionalisierungsschicht: die Faktoren gelten für ihre Einheiten.":
+        "Load the regionalization layer first: the factors are for its units.",
+    "Der Kopf der Tabelle ist nicht der von Oberschelp et al. (Zeilen {rows}).":
+        "The table's head is not that of Oberschelp et al. (rows {rows}).",
+    "In der Tabelle stehen keine Jahresmittel.": "The table has no annual averages.",
+    "Die Tabelle passt nicht zur geladenen Regionalisierungsschicht (andere Einheiten).":
+        "The table does not fit the loaded regionalization layer (other units).",
+    "Die Tabelle braucht eine Spalte für die Einheit (z.B. BAS34S_ID oder eco_code), eine für den Fluss (flow) und eine für den Faktor (factor).":
+        "The table needs a column for the unit (e.g. BAS34S_ID or eco_code), one for the flow (flow) and one for the factor (factor).",
+    "In der Tabelle stehen keine Faktoren.": "The table has no factors.",
+    "Diese Tabelle mit Faktoren nach räumlicher Einheit ist nicht geladen.": "This table of factors by spatial unit is not loaded.",
     "«{v}» ist kein Gewässertyp (erlaubt: {values}).": "“{v}” is not a freshwater type (allowed: {values}).",
     "Die Koordinate {v} liegt ausserhalb von ±{limit:g}°.": "The coordinate {v} lies outside ±{limit:g}°.",
     "«{v}» ist keine Koordinate.": "“{v}” is not a coordinate.",

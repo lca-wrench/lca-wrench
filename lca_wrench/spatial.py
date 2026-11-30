@@ -436,6 +436,7 @@ class Layer:
         self.bbox = s["bbox"]
         self.unit_rings, self.rings, self.x, self.y = s["unit_rings"], s["rings"], s["x"], s["y"]
         self.area = s["area"]
+        self.objectid = s["objectid"]
         self.n = len(self.bbox)
         # identical polygons: at sea a unit repeats for each FAO level that covers it (27, 27.4, 27.4.a); counted
         # once in areas, and a point there has the ids of all of them
@@ -541,11 +542,14 @@ class Layer:
     def means(self, level: str, values: dict[str, float], normal: float) -> dict[str, float]:
         """Area-weighted mean of the factors over each country's units: {country: mean}. A unit without a factor
         at this level counts with the normal factor; countries without any unit that has one are left out."""
-        uniq, inv = self.levels[level]
-        v = np.array([values.get(str(i), np.nan) for i in uniq], dtype=float) if len(uniq) else np.zeros(0)
-        per_unit = np.full(self.n, np.nan)
-        has = inv >= 0
-        per_unit[has] = v[inv[has]]
+        if hasattr(values, "at"):  # factors by unit as an array over the OBJECTIDs (unit_tables.UnitArray)
+            per_unit = values.at(self.objectid)
+        else:
+            uniq, inv = self.levels[level]
+            v = np.array([values.get(str(i), np.nan) for i in uniq], dtype=float) if len(uniq) else np.zeros(0)
+            per_unit = np.full(self.n, np.nan)
+            has = inv >= 0
+            per_unit[has] = v[inv[has]]
         known = ~np.isnan(per_unit)
         cuniq, cinv = self.levels["country"]
         ok = cinv >= 0

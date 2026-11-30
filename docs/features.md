@@ -268,7 +268,10 @@ factors for them in bw2regional's rows `(flow, factor, (geocollection, id))`. Th
 regionalization layer of Sonderegger, Pfister and Oberschelp (Mendeley Data, CC BY 4.0), loaded once from your own
 copy: a model process with coordinates (latitude and longitude in its data sheet, or from the location picker) gets
 the factor of the unit at its point, any other place the area-weighted mean over its country's units. A switch
-chooses the unit or the location code for processes with coordinates.
+chooses the unit or the location code for processes with coordinates. Tables of factors per unit, watershed or
+ecoregion are loaded from a file: the PM health impacts of Oberschelp et al. (2020) for every unit of the layer
+(PM2.5, SO2, NOx, NH3 by emission height; one method per effect model), or a table of your own keyed by BAS34S_ID or
+eco_code.
 
 **GLAM toxicity by freshwater type**: Start → Add methods reads GLAM's toxicity workbooks (UNEP Life Cycle
 Initiative, beta) into methods of the project; with GLAM's researcher workbooks, metal ions get factors for three

@@ -5,7 +5,7 @@ other users more than one taken in Switzerland (EF 3.1 water use, AWARE: 77.7 ag
 kilogram of ammonia acidifies differently in each European country. A method with such factors gives each activity the
 factor of its own location. LCA Wrench applies them in its engine; plain bw2calc uses only the global factors of a
 method. Code: `lca_wrench/regional.py`, region lists in `lca_wrench/regions.py`, spatial units in
-`lca_wrench/spatial.py`, GLAM in `lca_wrench/glam.py`.
+`lca_wrench/spatial.py`, tables by spatial unit in `lca_wrench/unit_tables.py`, GLAM in `lca_wrench/glam.py`.
 
 ## Where the factors come from
 
@@ -115,6 +115,38 @@ spatial unit apply nowhere and the method's normal factors do.
 
 `GET /api/regional/unit?lat=…&lon=…` gives the unit at a point (country, ecoregion with name, watershed, marine
 ecoregion, fishing area, urban or not, area), for the location picker.
+
+## Tables of factors by spatial unit
+
+Start → **Add methods → Factors by spatial unit (CSV) …** loads a table of factors for the layer's units, watersheds or
+ecoregions and writes its methods into the open project. The table stays on this computer
+(`lca-wrench-regional/units/`); each method is linked to it (metadata `lca_wrench_units`) and keeps only its normal
+factors in Brightway, so bw2calc gives the normal result. The layer must be loaded first. The upload is streamed to
+disk, so a table of several hundred MB does not sit in memory.
+
+**PM health impacts per unit** (Oberschelp, Pfister, Hellweg 2020, ES&T, doi 10.1021/acs.est.0c05691): the table
+"6_CFs_LCI-LCIA_universal_matching_polygons.csv" gives, for each of the layer's 50,626 units (by OBJECTID), DALY per kg
+of PM2.5, SO2, NOx and NH3 for four emission heights, three effect models and each month and time of day. LCA Wrench
+keeps the annual, day-and-night averages (48 columns) and writes three methods, "Oberschelp et al. 2020 ·
+Particulate matter, human health · Average / Marginal / Linear" (DALY/kg). Before that it checks that the table's
+units are the loaded layer's (their watersheds agree).
+
+- **Flows**: PM2.5 ("Particulate Matter, < 2.5 um", "Particulates, < 2.5 um", EF's "Particles (PM2.5)" and
+  "Particles (PM0.2 - PM2.5)"), sulfur dioxide, nitrogen oxides and nitrogen dioxide (as NOx), ammonia, to air.
+- **Height from the compartment** (`unit_tables.height`): close to ground, urban (ecoinvent 2 "high. pop.") and air
+  without a height → ground level (2 m); low stack → 25 m; "non-urban air or from high stacks", high stack and
+  ecoinvent 2 "low. pop." → 100 m; very high stack → 250 m. Indoor, the stratosphere and long-term emissions keep no
+  factor here.
+- **Normal factor**: the area-weighted mean over all units with a factor (a polygon repeated at sea counted once): the
+  global counterpart of the table's location-unweighted factors. A process with coordinates gets its unit's factor, a
+  country the area-weighted mean over its units, a region the average of its countries, GLO and RoW the global mean.
+
+**A table of your own** (CSV with `,` or `;`, or XLSX): a key column `BAS34S_ID` (watershed), `eco_code` (WWF
+terrestrial ecoregion, e.g. PA0445; numbers there read as marine ecoregions, as `ECO_CODE` in the layer), `OBJECTID`
+(unit) or `F_CODE` (FAO area); a column `flow` with the flow's UUID or code (ecoinvent flows also through the flow
+mapping); a column `factor`. A row with the key GLO (or empty) gives the flow's normal factor; without one, the
+area-weighted mean over the layer. Factors for water use per watershed and for land use per ecoregion link this way
+to the layer directly. One method per table, "Factors by spatial unit · <file name> · <level>".
 
 ## GLAM toxicity: factors by freshwater type
 
@@ -247,6 +279,8 @@ without factors by location has no R, and every number stays exactly what it was
 - **Data sheet of a model process**: latitude and longitude (with the unit at the point), and the freshwater type
   (GLAM).
 - **Start → Add methods → GLAM toxicity (Excel) …**: the GLAM workbooks, with the methods they gave.
+- **Start → Add methods → Factors by spatial unit (CSV) …**: the PM table of Oberschelp et al. or a table of your own,
+  with **remove**.
 
 ## Validation
 
@@ -267,14 +301,19 @@ model processes with and without coordinates (the unit's factor, the country's m
 removing coordinates and the layer), Monte Carlo, a background product against the independent calculation (1e-9),
 and the API. `tests/test_glam.py` writes a public and a researcher workbook of GLAM's shape and checks the methods
 written, the factors by type (GLAM's mean over the compartments behind a public one), processes by freshwater type
-(exact), that bw2calc keeps GLAM's average, and the API. The reading of the real layer (50,626 units; Zurich, Madrid,
+(exact), that bw2calc keeps GLAM's average, and the API. `tests/test_units.py` writes a PM table in Oberschelp's
+layout and a table by watershed for the same stand-in layer and checks the heights by compartment, the methods
+written, their normal factor (the area-weighted mean), processes at a point, in a country, in a region and without a
+unit, the effect models, removing the table, and the API. The reading of the real layer (50,626 units; Zurich, Madrid,
 Sydney, Manaus, the North Sea, Simferopol) and of the real GLAM workbooks was checked on this computer; neither is in
 the repository.
 
 ## Not yet
 
 - A map of the result by location (the location picker for activities is designed separately).
-- Tables of factors by spatial unit from a file (AWARE, LC-IMPACT by watershed or ecoregion): for now they come from
-  the method's own rows. Area weights for the country means; AWARE's own country factors weigh by consumption.
+- Real tables by watershed or ecoregion (AWARE, LC-IMPACT, GLAM's researcher files) are not loaded yet: the loader
+  is there, tested on made-up tables. Area weights for the country means; AWARE's own country factors weigh by
+  consumption.
+- PM by month or by day and night (the PM table has them); only the annual averages are kept.
 - Freshwater types by place: a map of GLAM's types by watershed would give every process its type from its location.
 - RoW as the countries the sibling datasets leave out, instead of the world average.

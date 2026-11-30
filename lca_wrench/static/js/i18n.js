@@ -907,5 +907,11 @@ const EN = {
   '{n} GLAM-Methoden in diesem Projekt': '{n} GLAM methods in this project',
   '{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.': '{n} GLAM methods written, {k} metal flows with factors by freshwater type.',
   'Lese «{name}» … (einige Minuten)': 'Reading “{name}” … (a few minutes)',
+  'Faktoren je Einheit der Regionalisierungsschicht oder je Einzugsgebiet oder Ökoregion: die PM-Tabelle von Oberschelp et al. 2020 («6_CFs_LCI-LCIA_universal_matching_polygons.csv», je eine Methode pro Wirkungsmodell) oder eine eigene Tabelle mit den Spalten BAS34S_ID oder eco_code, flow und factor. Braucht die geladene Regionalisierungsschicht.': 'Factors per unit of the regionalization layer, or per watershed or ecoregion: the PM table of Oberschelp et al. 2020 (“6_CFs_LCI-LCIA_universal_matching_polygons.csv”, one method per effect model) or a table of your own with the columns BAS34S_ID or eco_code, flow and factor. Needs the regionalization layer loaded.',
+  '{n} Einheiten': '{n} units',
+  '{n} Flüsse': '{n} flows',
+  'Methoden der Tabellen in dieses Projekt übernehmen': 'Add the methods of the tables to this project',
+  'Faktoren nach räumlicher Einheit (CSV) …': 'Factors by spatial unit (CSV) …',
+  '{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.': '{n} methods written from tables by spatial unit.',
   'Regionalisierungsschicht geladen: {n} Einheiten.': 'Regionalization layer loaded: {n} units.',
 };
