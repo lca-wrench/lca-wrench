@@ -218,6 +218,8 @@ class ProcessIn(BaseModel):
     location: str = "CH"
     product: str | None = None
     comment: str = ""
+    lat: float | None = None  # the point set on the map (WGS84)
+    lon: float | None = None
 
 
 class CopyIn(BaseModel):
@@ -929,7 +931,8 @@ def post_model_db_delete(body: NameIn):
 
 @app.post("/api/models/process")
 def post_model_process(body: ProcessIn):
-    return {"id": run(mdl.create_process, body.database, body.name, body.unit, body.location, body.product, body.comment)}
+    return {"id": run(mdl.create_process, body.database, body.name, body.unit, body.location, body.product, body.comment,
+                      body.lat, body.lon)}
 
 
 @app.post("/api/models/copy")
@@ -939,8 +942,7 @@ def post_model_copy(body: CopyIn):
 
 @app.post("/api/models/process/update")
 def post_model_process_update(body: ProcessUpdateIn):
-    run(mdl.update_process, body.id, body.fields)
-    return {"ok": True}
+    return {"ok": True, **(run(mdl.update_process, body.id, body.fields) or {})}
 
 
 @app.post("/api/models/process/delete")

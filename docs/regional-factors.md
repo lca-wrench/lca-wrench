@@ -120,6 +120,14 @@ billing.
 point. Without a new point, the copy leaves the original's coordinates and freshwater types behind: they belong to the
 original's place.
 
+**New processes and copies of a process.** The form of a new process ("+ Activity") has **On the map …** too: the
+point, and if ticked its country as the location, go with the process when it is created (one undo removes both). A
+process duplicated in its model, copied into another model, or exported to Excel and imported again keeps its
+coordinates and freshwater type: it stands for the same place. A location typed or chosen in the data sheet that lies
+elsewhere than the point (another country, or a region without the point's country) removes the point, which would
+otherwise still decide the factors; a note says so, and undo brings it back. GLO, RoW, unknown codes and regions that
+contain the point's country keep it.
+
 **Which factor.** For a flow with factors by spatial unit:
 
 - a process with coordinates gets the factor of the unit at its point, at the finest level the method has a factor for

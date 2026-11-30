@@ -53,7 +53,8 @@ export function openNewProject(np) {
   renderDialog(); showDlg(); setTimeout(() => $('nprjName')?.focus(), 30);
 }
 
-// a process's place on the map of the regionalization layer (place.js); mode "move": the new place of a copy
+// a process's place on the map of the regionalization layer (place.js); mode "move": the new place of a copy,
+// "new": the place of a process not created yet (kept with its form)
 export function openPlacePicker(a, mode = 'process') {
   const pl = a.place || {};
   S.place = { mode, id: a.id, name: a.name, location: a.location || '', lat: pl.lat ?? null, lon: pl.lon ?? null, had: pl.lat ?? null,

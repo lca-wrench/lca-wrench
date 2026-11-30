@@ -336,7 +336,13 @@ const A = {
   },
   'new-db'() { S.newDb = true; if (S.view !== 'modell') S.view = 'modell'; render(); $('newDbName')?.focus(); },
   'new-db-cancel'() { S.newDb = false; render(); },
-  'new-proc'() { S.newProc = true; render(); $('npName')?.focus(); },
+  'new-proc'() { S.newProc = { name: '', unit: '', location: 'CH', comment: '', lat: null, lon: null, spatial: null }; render(); $('npName')?.focus(); },
+  // the place of a new process on the map: kept with the form until the process is created
+  'np-map'() {
+    const n = S.newProc; if (!n) return;
+    openPlacePicker({ id: null, name: n.name.trim() || t('neuer Prozess'), location: n.location.trim(), place: { lat: n.lat, lon: n.lon } }, 'new');
+  },
+  'np-point-clear'() { if (S.newProc) Object.assign(S.newProc, { lat: null, lon: null, spatial: null }); render(); },
   'new-proc-cancel'() { S.newProc = false; render(); },
   async 'del-db'(k) {
     if (!confirm(t('Modell «{name}» mit allen Prozessen löschen? Das lässt sich nicht rückgängig machen.', { name: k }))) return;
@@ -724,6 +730,14 @@ const A = {
       closeDialog(); document.activeElement?.blur?.(); render();  // the region field had the focus: it shows the new value
       return;
     }
+    if (p.mode === 'new') {  // the form of a new process: the point (and the location) go with it when it is created
+      if (S.newProc) {
+        Object.assign(S.newProc, { lat: p.lat, lon: p.lon, spatial: p.lat == null ? null : p.unit });
+        if (p.lat != null && p.setLoc && p.unit?.country) S.newProc.location = p.unit.country;
+      }
+      closeDialog(); document.activeElement?.blur?.(); render();
+      return;
+    }
     const fields = { lca_wrench_lat: p.lat ?? '', lca_wrench_lon: p.lon ?? '' };
     if (p.setLoc && p.unit?.country) fields.location = p.unit.country;
     await api('/api/models/process/update', { id: p.id, fields });
@@ -732,6 +746,9 @@ const A = {
   },
   async 'pl-clear'() {
     const p = S.place; if (!p) return;
+    if (p.mode !== 'process') {  // the point of a copy or of a new process: not saved yet
+      closeDialog(); A[p.mode === 'move' ? 'move-point-clear' : 'np-point-clear'](); return;
+    }
     await api('/api/models/process/update', { id: p.id, fields: { lca_wrench_lat: '', lca_wrench_lon: '' } });
     closeDialog(); await afterModelChange(); render(); toast(t('Koordinaten entfernt.'));
   },
@@ -788,7 +805,8 @@ document.addEventListener('submit', ev => {
       await loadState(await api('/api/models/db', { name })); S.newDb = false; S.mdb = name; S.msel = null; S.mact = null; await loadView(); render();
       toast(t('Modell «{name}» angelegt. Jetzt den ersten Prozess anlegen.', { name }));
     } else if (f.id === 'newProcForm') {
-      const r = await api('/api/models/process', { database: S.mdb, name: $('npName').value.trim(), unit: $('npUnit').value, location: $('npLoc').value.trim() || 'GLO', comment: ($('npDesc')?.value || '').trim() });
+      const n = S.newProc || {};
+      const r = await api('/api/models/process', { database: S.mdb, name: $('npName').value.trim(), unit: $('npUnit').value, location: $('npLoc').value.trim() || 'GLO', comment: ($('npDesc')?.value || '').trim(), lat: n.lat ?? null, lon: n.lon ?? null });
       S.newProc = false; await loadState(); S.msel = r.id; S.prevScore = null; await loadView(); render();
       toast(t('Prozess angelegt. Füge jetzt Inputs hinzu.'));
     } else if (f.id === 'newSetupForm') {
@@ -913,7 +931,9 @@ document.addEventListener('change', ev => {
     else if (el.id === 'plSetLoc' && S.place) S.place.setLoc = el.checked;
     else if (el.dataset.pf) {
       const a = currentSheet();
-      await api('/api/models/process/update', { id: a.id, fields: { [el.dataset.pf]: el.value } }); await afterModelChange(); render();
+      const r = await api('/api/models/process/update', { id: a.id, fields: { [el.dataset.pf]: el.value } }); await afterModelChange(); render();
+      // a location in another country than the process's point: the point went with the old location
+      if (r?.dropped_point) toast(t('Koordinaten entfernt: Der Punkt lag in {country}, nicht in {code}.', { country: r.dropped_point, code: el.value.trim() }), { act: 'undo', label: t('Rückgängig') });
     }
     else if (el.id === 'xlsxIn') {
       const f = el.files[0]; el.value = ''; if (!f) return;
@@ -1001,6 +1021,7 @@ document.addEventListener('input', ev => {
   const el = ev.target;
   if (el.id === 'invQ') { clearTimeout(invT); invT = setTimeout(() => { S.invQ = el.value; render(); }, 160); }
   else if (el.dataset.np && S.newp && el.type !== 'radio' && el.type !== 'checkbox') S.newp[el.dataset.np] = el.value;
+  else if (el.dataset.npf && S.newProc) S.newProc[el.dataset.npf] = el.value;
   else if (el.id === 'mpQ') { S.mpicker.q = el.value; const pos = el.selectionStart; renderDialog(); const box = $('mpQ'); box.focus(); box.setSelectionRange(pos, pos); }
   else if (el.dataset.ped || el.id === 'uncBasic') { const h = $('pedHint'); if (h) h.textContent = pedigreeHint(); }
 });

@@ -391,3 +391,90 @@ def test_reproject_point(layer):  # noqa: F811
     finally:
         if db in bd.databases:
             models.delete_database(db)
+
+
+# ---------- the point in new processes, copies, the Excel round trip, a changed location ----------
+
+def test_point_in_copies_and_excel(layer):  # noqa: F811
+    """A duplicate and a copy into another model keep the point (same place); the Excel round trip keeps it too."""
+    from lca_wrench import excel
+
+    db, other = "zz-spatial-copies", "zz-spatial-copies-2"
+    bd.projects.set_current(TEST_PROJECT)
+    for name in (db, other):
+        if name in bd.databases:
+            models.delete_database(name)
+    models.create_database(db)
+    models.create_database(other)
+    try:
+        p = int(models.create_process(db, "Trocknen", "kilogram", "CH"))
+        models.add_exchange(p, bafu("Electricity, low voltage, at grid", "CH"), 1.0)
+        models.update_process(p, {"lca_wrench_lat": "46.5", "lca_wrench_lon": "7", "lca_wrench_freshwater": "acidic"})
+        data, _name = excel.export_model(db)
+        r = excel.import_model(data, "zz-spatial-copies-xlsx")
+        try:
+            got = [a for a in bd.Database(r["database"]) if a["name"] == "Trocknen"]
+            assert len(got) == 1 and regional.point_of(got[0]._data) == (46.5, 7.0)
+            assert got[0].get("lca_wrench_freshwater") == "acidic"
+        finally:
+            models.delete_database(r["database"])
+        for target in (db, other):  # a duplicate in the same model, a copy into another
+            c = bd.get_node(id=int(models.copy_process(p, target)))
+            assert (c["lca_wrench_lat"], c["lca_wrench_lon"], c["lca_wrench_freshwater"]) == (46.5, 7.0, "acidic")
+    finally:
+        for name in (db, other):
+            if name in bd.databases:
+                models.delete_database(name)
+
+
+def test_location_change_and_point(layer):  # noqa: F811
+    """A location set by hand that contradicts the point drops the point (undo brings it back); one that contains
+    the point's country keeps it."""
+    db = "zz-spatial-loc"
+    bd.projects.set_current(TEST_PROJECT)
+    if db in bd.databases:
+        models.delete_database(db)
+    models.create_database(db)
+    try:
+        p = int(models.create_process(db, "Trocknen", "kilogram", "CH"))
+        models.update_process(p, {"lca_wrench_lat": 46.5, "lca_wrench_lon": 7.0})  # in CH
+        for code in ("CH", "RER", "GLO"):
+            assert models.update_process(p, {"location": code}) == {}
+            assert regional.point_of(bd.get_node(id=p)._data) == (46.5, 7.0)
+        assert models.update_process(p, {"location": "DE"}) == {"dropped_point": "CH"}
+        a = bd.get_node(id=p)
+        assert a["location"] == "DE" and regional.point_of(a._data) is None
+        models.undo()
+        a = bd.get_node(id=p)
+        assert a["location"] == "GLO" and regional.point_of(a._data) == (46.5, 7.0)
+        # the map sets location and point together: kept
+        assert models.update_process(p, {"location": "DE", "lca_wrench_lat": 47.5, "lca_wrench_lon": 9.0}) == {}
+        assert regional.point_of(bd.get_node(id=p)._data) == (47.5, 9.0)
+    finally:
+        models.delete_database(db)
+
+
+def test_new_process_with_point(layer):  # noqa: F811
+    """The form of a new process sends the point set on the map: the process is created with it (one undo step
+    removes both); without a point, none; a wrong coordinate is refused."""
+    db = "zz-spatial-new"
+    bd.projects.set_current(TEST_PROJECT)
+    if db in bd.databases:
+        models.delete_database(db)
+    models.create_database(db)
+    try:
+        c = TestClient(app, base_url="http://127.0.0.1")
+        r = c.post("/api/models/process", json={"database": db, "name": "Trocknen", "unit": "kilogram", "location": "CH",
+                                                 "lat": 46.5, "lon": 7.0})
+        assert r.status_code == 200, r.text
+        a = bd.get_node(id=int(r.json()["id"]))
+        assert a["location"] == "CH" and regional.point_of(a._data) == (46.5, 7.0)
+        models.undo()
+        assert len(bd.Database(db)) == 0
+        p = bd.get_node(id=int(models.create_process(db, "Ohne Punkt", "kilogram", "CH")))
+        assert "lca_wrench_lat" not in p._data and regional.point_of(p._data) is None
+        assert c.post("/api/models/process", json={"database": db, "name": "Falsch", "lat": 95, "lon": 7}).status_code == 400
+        with pytest.raises(ValueError):
+            models.create_process(db, "Falsch", lat="x", lon=7)
+    finally:
+        models.delete_database(db)

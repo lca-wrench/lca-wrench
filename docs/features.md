@@ -266,7 +266,7 @@ from your own copy and apply to the matching EF 3.1 methods in all projects.
 **Spatial units finer than a country** (watersheds, ecoregions, marine ecoregions, fishing areas): a method can give
 factors for them in bw2regional's rows `(flow, factor, (geocollection, id))`. They work with the universal
 regionalization layer of Sonderegger, Pfister and Oberschelp (Mendeley Data, CC BY 4.0), loaded once from your own
-copy: a model process with coordinates (set on a map of the layer from its data sheet, by a click or by a place or postcode searched at OpenStreetMap once allowed; the dialog names the unit and its ids, and the address) gets
+copy: a model process with coordinates (set on a map of the layer from its data sheet or in the form of a new process, by a click or by a place or postcode searched at OpenStreetMap once allowed; the dialog names the unit and its ids, and the address; copies of the process and the Excel round trip keep the point) gets
 the factor of the unit at its point, any other place the area-weighted mean over its country's units. A switch
 chooses the unit or the location code for processes with coordinates. Tables of factors per unit, watershed or
 ecoregion are loaded from a file: the PM health impacts of Oberschelp et al. (2020) for every unit of the layer

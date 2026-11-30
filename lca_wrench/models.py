@@ -217,15 +217,20 @@ def list_processes(name: str) -> list[dict]:
 # ---------- processes ----------
 
 def create_process(database: str, name: str, unit: str = "unit", location: str = "CH",
-                   product: str | None = None, comment: str = "") -> str:
+                   product: str | None = None, comment: str = "", lat: float | None = None,
+                   lon: float | None = None) -> str:
+    """A new process of a model; with lat and lon (WGS84, set on the map), its point."""
     _require_model_db(database)
     name = (name or "").strip()
     if not name:
         raise ValueError(_("Bitte einen Namen eingeben."))
+    point = {"lca_wrench_lat": _coordinate("lca_wrench_lat", lat), "lca_wrench_lon": _coordinate("lca_wrench_lon", lon)}
+    if None in point.values():
+        point = {}
     act = bd.Database(database).new_activity(
         code=uuid.uuid4().hex, name=name, unit=unit or "unit", location=location or "GLO",
         type="processwithreferenceproduct", comment=comment or "",
-        **{"reference product": (product or name).strip()})
+        **{"reference product": (product or name).strip()}, **point)
     act.save()
     act.new_exchange(input=act, amount=1.0, type="production").save()
     _changed(msg("Prozess «{name}» angelegt", name=name), {"op": "delete_process", "key": list(act.key)})
@@ -245,7 +250,9 @@ def copy_process(node_id: int | str, database: str) -> str:
     return str(new.id)
 
 
-def update_process(node_id: int | str, fields: dict) -> None:
+def update_process(node_id: int | str, fields: dict) -> dict:
+    """Change a model process's fields. Returns {"dropped_point": country} where a location set by hand lay outside
+    the country of the process's coordinates: the coordinates are removed with it (undo brings them back)."""
     act = bd.get_node(id=int(node_id))
     _require_model_node(act)
     # coordinates (WGS84) of the place, as the location picker stores them; the factors by spatial unit use them
@@ -261,19 +268,15 @@ def update_process(node_id: int | str, fields: dict) -> None:
             if v and v not in values:
                 raise ValueError(_("«{v}» ist kein Gewässertyp (erlaubt: {values}).", v=fields[k], values=", ".join(values)))
             fields[k] = v or None
-    for k, limit in (("lca_wrench_lat", 90.0), ("lca_wrench_lon", 180.0)):
+    for k in ("lca_wrench_lat", "lca_wrench_lon"):
         if k in fields:
-            v = fields[k]
-            if v is None or (isinstance(v, str) and not v.strip()):
-                fields[k] = None  # no coordinates
-                continue
-            try:
-                v = float(v)
-            except (TypeError, ValueError):
-                raise ValueError(_("«{v}» ist keine Koordinate.", v=fields[k])) from None
-            if not -limit <= v <= limit:
-                raise ValueError(_("Die Koordinate {v} liegt ausserhalb von ±{limit:g}°.", v=v, limit=limit))
-            fields[k] = v
+            fields[k] = _coordinate(k, fields[k])
+    out = {}
+    if "location" in fields and not {"lca_wrench_lat", "lca_wrench_lon"} & set(fields):
+        country = _point_elsewhere(act, fields["location"])
+        if country:  # the point would still decide the factors: it goes with the old location
+            fields["lca_wrench_lat"] = fields["lca_wrench_lon"] = None
+            out["dropped_point"] = country
     old = {k: act.get(k) for k in fields if k in allowed}
     changed = False
     for k, v in fields.items():
@@ -281,10 +284,47 @@ def update_process(node_id: int | str, fields: dict) -> None:
             act[k] = v
             changed = True
     if not changed:
-        return
+        return {}
     act.save()
     _changed(msg("«{name}» umbenannt oder beschrieben", name=act["name"]),
              {"op": "update_process", "key": list(act.key), "fields": old, "now": {k: act.get(k) for k in old}})
+    return out
+
+
+def _coordinate(key: str, v) -> float | None:
+    """A latitude (lca_wrench_lat) or longitude (lca_wrench_lon) in degrees, checked; None or "" for none."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise ValueError(_("«{v}» ist keine Koordinate.", v=v)) from None
+    limit = 90.0 if key == "lca_wrench_lat" else 180.0
+    if not -limit <= x <= limit:  # also NaN
+        raise ValueError(_("Die Koordinate {v} liegt ausserhalb von ±{limit:g}°.", v=x, limit=limit))
+    return x
+
+
+def _point_elsewhere(act, code) -> str | None:
+    """The country of the process's coordinates where a new location code lies elsewhere: another country, or a
+    region without it. None where it fits, where there is no point, or without the layer to tell (GLO, RoW and unknown
+    codes fit any point: the point only makes them more precise)."""
+    from . import regional, spatial
+
+    pt = regional.point_of(act._data)
+    L = spatial.layer() if pt else None
+    if L is None:
+        return None
+    country = L.id("country", L.unit_at(*pt))
+    if not country:
+        return None
+    place = regional.place_of(str(code or "").strip())
+    if place.kind == "country":
+        same = {place.location, *regional.ALIASES.get(place.location, ())}
+        return None if country in same else country
+    if place.kind in ("subnational", "region"):
+        return None if any(c == country for c, _w in place.weights) else country
+    return None
 
 
 def users_of(node_id: int | str) -> list[dict]:
