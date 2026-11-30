@@ -21,6 +21,13 @@ const toPx = (lon, lat, v) => [(lon - v[0]) * W / (v[2] - v[0]), (v[3] - lat) * 
 const color = code => { let h = 0; for (const c of code || '') h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 32% 78%)`; };
 const fmt = x => (Math.round(x * 1e5) / 1e5).toString();
 
+// a failed request (the server stopped, a refused search): said in the dialog, where a toast would be hidden behind it
+function failed(e) {
+  const el = $('plErr');
+  if (el) { el.textContent = e?.message || String(e); el.hidden = false; } else console.error(e);
+}
+const failedNot = () => { const el = $('plErr'); if (el) el.hidden = true; };
+
 // the search: by name, address or postcode at OpenStreetMap, once allowed
 function searchHtml() {
   const p = S.place;
@@ -56,13 +63,14 @@ export function placeHtml() {
     <div class="plmap" id="plMap"><svg id="plSvg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t('Karte')}"><g id="plLand"></g><g id="plSel"></g><g id="plMark"></g></svg>
       <div class="plzoom"><button class="iconbtn" data-act="pl-zoom" data-k="in" aria-label="${t('Hineinzoomen')}">+</button><button class="iconbtn" data-act="pl-zoom" data-k="out" aria-label="${t('Herauszoomen')}">−</button><button class="iconbtn" data-act="pl-zoom" data-k="world" aria-label="${t('Ganze Welt')}">⌂</button></div>
       <span class="plbusy muted" id="plBusy" hidden>${t('Lädt …')}</span></div>
+    <p class="plerr" id="plErr" role="alert" hidden></p>
     ${coords}<div id="plInfo">${infoHtml()}</div>${buttons}`;
 }
 
 function infoHtml() {
   const p = S.place, u = p.unit;
   if (p.lat == null) return `<p class="muted" style="font-size:13px">${t('Noch kein Punkt gesetzt.')}</p>`;
-  if (!u) return `<p class="muted" style="font-size:13px">${p.looking ? t('Suche die Einheit …') : t('An diesem Punkt liegt keine Einheit der Schicht.')}</p>`;
+  if (!u) return p.lost ? '' : `<p class="muted" style="font-size:13px">${p.looking ? t('Suche die Einheit …') : t('An diesem Punkt liegt keine Einheit der Schicht.')}</p>`;
   const row = (k, v) => v ? `<tr><td class="muted">${k}</td><td>${v}</td></tr>` : '';
   const country = u.country ? `${esc(u.country)}${u.country_name ? ` <span class="muted">${esc(u.country_name)}</span>` : ''}` : '';
   const setLoc = u.country && u.country !== p.location && p.mode !== 'move'
@@ -104,11 +112,12 @@ async function loadMap() {
   try {
     const m = await api(`/api/regional/map?west=${v[0]}&south=${v[1]}&east=${v[2]}&north=${v[3]}&width=${W}&height=${H}`);
     if (S.place !== p || p.view !== v || !$('plLand')) return;  // a newer view or a closed dialog
+    failedNot();
     const fine = span(v)[0] < 20;
     p.drawn = v; $('plLand').removeAttribute('transform');
     $('plLand').innerHTML = m.countries.map(c => `<path d="${c.d}" fill="${color(c.code)}" fill-rule="evenodd" stroke="${fine ? 'rgb(0 0 0 / .18)' : 'none'}" stroke-width="0.6" vector-effect="non-scaling-stroke"><title>${esc(c.code)}</title></path>`).join('');
     drawPoint();
-  } finally { $('plBusy')?.setAttribute('hidden', ''); }
+  } catch (e) { if (S.place === p) failed(e); } finally { $('plBusy')?.setAttribute('hidden', ''); }
 }
 
 const later = () => { clearTimeout(timer); timer = setTimeout(loadMap, 180); };
@@ -133,6 +142,7 @@ async function locate() {
   try {
     const r = await api(`/api/regional/unit?lat=${p.lat}&lon=${p.lon}&outline=true`);
     if (S.place !== p) return;
+    failedNot(); p.lost = false;
     p.unit = r.unit; p.outline = r.outline || null;
     // where a click or the coordinates (not a search result) set the point: its address, once the search is allowed
     if (S.st.places?.online && !p.address) {
@@ -140,7 +150,7 @@ async function locate() {
       const a = await api(`/api/places/reverse?lat=${p.lat}&lon=${p.lon}`).catch(() => null);
       if (S.place === p && p.lat === at[0] && p.lon === at[1]) p.address = a?.address || null;
     }
-  } finally { p.looking = false; }
+  } catch (e) { p.lost = true; if (S.place === p) failed(e); } finally { p.looking = false; }
   if ($('plInfo')) $('plInfo').innerHTML = infoHtml();
   // without a choice yet, set the location to the point's country where it was empty, global or another place
   if (p.unit?.country && p.setLoc == null) {
@@ -154,8 +164,10 @@ export async function search(q) {
   const p = S.place;
   p.q = q;
   if (!q.trim()) { p.results = null; $('plFind').innerHTML = searchHtml(); return; }
-  const r = await api(`/api/places/search?q=${encodeURIComponent(q)}`);
+  let r;
+  try { r = await api(`/api/places/search?q=${encodeURIComponent(q)}`); } catch (e) { if (S.place === p) failed(e); return; }
   if (S.place !== p) return;
+  failedNot();
   p.results = r.results; p.attribution = r.attribution;
   $('plFind').innerHTML = searchHtml();
 }
@@ -169,7 +181,8 @@ export async function pickResult(i) {
 }
 
 export async function allowOnline() {
-  const r = await api('/api/places/online', { enabled: true });
+  let r;
+  try { r = await api('/api/places/online', { enabled: true }); } catch (e) { failed(e); return; }
   S.st.places = { online: r.online };
   if ($('plFind')) $('plFind').innerHTML = searchHtml();
   $('plQ')?.focus();
