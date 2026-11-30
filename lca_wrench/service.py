@@ -971,11 +971,29 @@ def unload_units(fid: str) -> dict:
     return unit_tables.info()
 
 
-def unit_at(lat: float, lon: float) -> dict:
-    """The spatial unit at a point: country, ecoregion, watershed …, for the location picker."""
-    if not spatial.ready():
+def unit_at(lat: float, lon: float, outline: bool = False) -> dict:
+    """The spatial unit at a point: country, ecoregion, watershed …, for the location picker; with its outline."""
+    L = spatial.layer()
+    if L is None:
         raise ValueError(_("Die Regionalisierungsschicht ist nicht geladen."))
-    return {"lat": lat, "lon": lon, "unit": spatial.unit_at(lat, lon)}
+    u = L.unit_at(float(lat), float(lon))
+    out = {"lat": lat, "lon": lon, "unit": L.describe(u)}
+    if outline and u >= 0:
+        out["outline"] = spatial.outline(u)
+    return out
+
+
+def layer_map(west: float, south: float, east: float, north: float, width: int, height: int) -> dict:
+    """The layer's land units in a view, as SVG paths in pixels (spatial.map_view)."""
+    m = spatial.map_view(west, south, east, north, width, height)
+    if m is None:
+        raise ValueError(_("Die Regionalisierungsschicht ist nicht geladen."))
+    return m
+
+
+def layer_bounds(code: str) -> dict:
+    """The extent of a country in the layer, to show it on the map."""
+    return {"code": code, "bounds": spatial.bounds_of(code)}
 
 
 def completed_factors(method: tuple) -> dict:

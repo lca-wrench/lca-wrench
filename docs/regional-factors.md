@@ -96,9 +96,14 @@ next to `lca-wrench.json` (`lca-wrench-regional/layer/`), for all projects. Read
   (47.377, 8.542) lies in a Swiss urban unit of the Western European broadleaf forests (PA0445), watershed 23596.
 
 **Coordinates of a process.** A process of a model can have coordinates, `lca_wrench_lat` and `lca_wrench_lon`
-(WGS84) in its data, as the location picker stores them. The data sheet of a model process shows latitude and
-longitude when the layer is loaded or the process has them, and below them the unit at the point. Only processes of
-models are read for coordinates (LCA Wrench gives them to no other).
+(WGS84) in its data. In its data sheet, the location is chosen from the list of the locations in the project's data
+(or typed), and **On the map …** opens a map of the layer: drawn from the loaded layer itself (no network), the land
+units of the view as paths per country, simplified to the pixel (`/api/regional/map`). A click sets the point; the
+mouse wheel or + and − zoom, dragging moves the map. The dialog outlines the unit at the point and names its ids:
+the unit (OBJECTID of the universal layer), country, ecoregion, watershed (BAS34S_ID), marine ecoregion, FAO
+fishing area. **Apply** stores the coordinates with the process, and, if ticked, sets the location to the unit's
+country. The sheet then shows "Map: lat, lon" and the unit. Only processes of models are read for coordinates (LCA
+Wrench gives them to no other); the map needs the layer loaded, without it the coordinates can be typed in.
 
 **Which factor.** For a flow with factors by spatial unit:
 
@@ -304,8 +309,8 @@ without factors by location has no R, and every number stays exactly what it was
 - **Load layer …** above the result of a method with factors by spatial unit; once loaded, the switch **Use the
   coordinates of processes** and **Remove layer**. In the result by location, how a factor was found also reads
   "factor of the unit at the point", "area mean of the units" or "factor of the freshwater type".
-- **Data sheet of a model process**: latitude and longitude (with the unit at the point), and the freshwater type
-  (GLAM).
+- **Data sheet of a model process**: the location from the list, **On the map …** (the point, the unit there and its
+  ids), and the freshwater type (GLAM).
 - **Start → Add methods → GLAM toxicity (Excel) …**: the GLAM workbooks, with the methods they gave.
 - **Start → Add methods → Factors by spatial unit (CSV) …**: the PM table of Oberschelp et al. or a table of your own,
   with **remove**.

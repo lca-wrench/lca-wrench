@@ -843,9 +843,21 @@ def post_regional_points(body: FlowmapIn):
 
 
 @app.get("/api/regional/unit")
-def get_regional_unit(lat: float, lon: float):
-    """The spatial unit at a point (WGS84) with its country, ecoregion, watershed, marine ecoregion, fishing area."""
-    return run(s.unit_at, lat, lon)
+def get_regional_unit(lat: float, lon: float, outline: bool = False):
+    """The spatial unit at a point (WGS84) with its country, ecoregion, watershed, marine ecoregion, fishing area; with
+    outline=true also its rings ([lon, lat]), for the map."""
+    return run(s.unit_at, lat, lon, outline)
+
+
+@app.get("/api/regional/map")
+def get_regional_map(west: float, south: float, east: float, north: float, width: int = 960, height: int = 480):
+    """The land units of the regionalization layer in a view, as SVG paths in pixels, one per country."""
+    return run(s.layer_map, west, south, east, north, width, height)
+
+
+@app.get("/api/regional/bounds")
+def get_regional_bounds(code: str):
+    return run(s.layer_bounds, code)
 
 
 @app.post("/api/compare")

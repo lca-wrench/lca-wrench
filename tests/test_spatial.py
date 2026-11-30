@@ -290,6 +290,16 @@ def test_api(layer, unit_method):
     assert c.post("/api/regional/layer?name=x.zip", content=b"not a zip").status_code == 400
     assert c.post("/api/regional/points", json={"enabled": False}).json()["layer"]["points"] is False
     assert c.post("/api/regional/points", json={"enabled": True}).json()["layer"]["points"] is True
+    # the map: the land units of a view as paths per country, in pixels; the unit at a point with its outline
+    m = c.get("/api/regional/map?west=0&south=36&east=24&north=48&width=480&height=240").json()
+    assert m["size"] == [480, 240] and [x["code"] for x in m["countries"]] == ["CH", "DE", "GR"]
+    assert all(x["d"].startswith("M") and x["d"].endswith("Z") for x in m["countries"])
+    ch = next(x["d"] for x in m["countries"] if x["code"] == "CH")
+    assert ch.count("M") == 2  # the two Swiss units; the sea units (no country) are not drawn
+    u = c.get("/api/regional/unit?lat=40&lon=22&outline=true").json()
+    assert u["unit"]["unit"] == "5" and len(u["outline"]) == 1 and u["outline"][0][0] == [21.0, 39.0]
+    assert c.get("/api/regional/bounds?code=GR").json()["bounds"] == [20.0, 38.0, 24.0, 42.0]
+    assert c.get("/api/regional/bounds?code=FR").json()["bounds"] is None
     rows = c.post("/api/regional/factors", json={"method": list(unit_method)}).json()["rows"]
     assert {r["location"] for r in rows} == {"watershed:100", "watershed:200"}
     assert c.post("/api/regional/layer/unload").json()["layer"]["ready"] is False

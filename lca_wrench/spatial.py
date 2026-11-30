@@ -598,3 +598,89 @@ def unit_at(lat: float, lon: float) -> dict | None:
     if L is None:
         return None
     return L.describe(L.unit_at(float(lat), float(lon)))
+
+
+# ---------- a map of the layer, for picking a place ----------
+
+def map_view(west: float, south: float, east: float, north: float, width: int, height: int) -> dict | None:
+    """The land units of the layer in a view, as SVG paths in pixels (x to the east from `west`, y to the south from
+    `north`), one path per country, points closer than a pixel merged; units smaller than half a pixel left out.
+    None without the layer. Equirectangular, as the coordinates are stored."""
+    L = layer()
+    if L is None:
+        return None
+    width, height = int(min(max(width, 50), 2400)), int(min(max(height, 50), 2400))
+    west, east = max(-180.0, min(west, east)), min(180.0, max(west, east))
+    south, north = max(-90.0, min(south, north)), min(90.0, max(south, north))
+    if east - west < 1e-6 or north - south < 1e-6:
+        return None
+    key = ("map", round(west, 6), round(south, 6), round(east, 6), round(north, 6), width, height)
+    with _lock:
+        hit = _cache.get(key)
+        if hit and hit[0] is L:
+            return hit[1]
+    sx, sy = width / (east - west), height / (north - south)
+    # coarser where much is shown: the whole world on a 3-pixel grid, a country on the pixel grid
+    grid = 3 if east - west > 90 else 2 if east - west > 20 else 1
+    b = L.bbox
+    cuniq, cinv = L.levels["country"]
+    sel = np.flatnonzero((b[:, 2] >= west) & (b[:, 0] <= east) & (b[:, 3] >= south) & (b[:, 1] <= north) & (cinv >= 0))
+    size = np.maximum((b[sel, 2] - b[sel, 0]) * sx, (b[sel, 3] - b[sel, 1]) * sy)
+    sel = sel[size >= 0.5 * grid]
+    paths: dict[str, list[str]] = {}
+    if len(sel):
+        r0, r1 = L.unit_rings[sel], L.unit_rings[sel + 1]
+        nr = r1 - r0
+        rings = np.repeat(r0 - np.concatenate([[0], np.cumsum(nr)[:-1]]), nr) + np.arange(int(nr.sum()))
+        unit_of_ring = np.repeat(sel, nr)
+        starts, ends = L.rings[rings], L.rings[rings + 1]
+        lengths = ends - starts
+        idx = np.repeat(starts - np.concatenate([[0], np.cumsum(lengths)[:-1]]), lengths) + np.arange(int(lengths.sum()))
+        ring_of = np.repeat(np.arange(len(rings)), lengths)
+        px = (np.round((L.x[idx].astype(float) - west) * sx / grid) * grid).astype(np.int64)
+        py = (np.round((north - L.y[idx].astype(float)) * sy / grid) * grid).astype(np.int64)
+        keep = np.ones(len(idx), dtype=bool)
+        keep[1:] = (px[1:] != px[:-1]) | (py[1:] != py[:-1]) | (ring_of[1:] != ring_of[:-1])
+        px, py, ring_of = px[keep], py[keep], ring_of[keep]
+        counts = np.bincount(ring_of, minlength=len(rings))
+        bounds = np.concatenate([[0], np.cumsum(counts)])
+        for r in np.flatnonzero(counts >= 3):
+            a, z = bounds[r], bounds[r + 1]
+            pts = "L".join(f"{x} {y}" for x, y in zip(px[a:z].tolist(), py[a:z].tolist()))
+            paths.setdefault(str(cuniq[cinv[unit_of_ring[r]]]), []).append(f"M{pts}Z")
+    out = {"view": [west, south, east, north], "size": [width, height],
+           "countries": [{"code": c, "d": "".join(p)} for c, p in sorted(paths.items())]}
+    with _lock:
+        for k in [k for k in _cache if isinstance(k, tuple) and k[:1] == ("map",)][:-50]:
+            del _cache[k]  # keep the last views only
+        _cache[key] = (L, out)
+    return out
+
+
+def outline(u: int, limit: int = 4000) -> list[list[list[float]]]:
+    """The rings of a unit as [[lon, lat], …], thinned to at most `limit` points."""
+    L = layer()
+    if L is None or not 0 <= u < L.n:
+        return []
+    r0, r1 = L.unit_rings[u], L.unit_rings[u + 1]
+    total = int(L.rings[r1] - L.rings[r0])
+    step = max(1, -(-total // limit))
+    out = []
+    for r in range(r0, r1):
+        s, e = L.rings[r], L.rings[r + 1]
+        xs, ys = L.x[s:e:step].astype(float), L.y[s:e:step].astype(float)
+        if len(xs) >= 3:
+            out.append([[round(x, 5), round(y, 5)] for x, y in zip(xs.tolist(), ys.tolist())])
+    return out
+
+
+def bounds_of(country: str) -> list[float] | None:
+    """[west, south, east, north] of a country's units (the mainland and islands alike)."""
+    L = layer()
+    if L is None:
+        return None
+    units = L.units_of("country", country)
+    if not len(units):
+        return None
+    b = L.bbox[units]
+    return [float(b[:, 0].min()), float(b[:, 1].min()), float(b[:, 2].max()), float(b[:, 3].max())]

@@ -2,6 +2,7 @@
 'use strict';
 import { S, $, api, esc, mKey, methodLabel, familyLabel, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
 import { locList } from './views/daten.js';
+import { placeHtml, mountPlace } from './place.js';
 
 let onPick = null;
 let onChoose = null;
@@ -52,8 +53,17 @@ export function openNewProject(np) {
   renderDialog(); showDlg(); setTimeout(() => $('nprjName')?.focus(), 30);
 }
 
+// a process's place on the map of the regionalization layer (place.js)
+export function openPlacePicker(a) {
+  const pl = a.place || {};
+  S.place = { id: a.id, name: a.name, location: a.location || '', lat: pl.lat ?? null, lon: pl.lon ?? null, had: pl.lat ?? null,
+    setLoc: false, unit: null, outline: null, view: null, drawn: null };
+  S.picker = S.mpicker = S.chooser = S.confirm = S.newp = null;
+  renderDialog(); showDlg();
+}
+
 function showDlg() { const d = $('dlg'); if (!d.open) d.showModal(); }
-export function closeDialog() { const d = $('dlg'); if (d.open) d.close(); S.picker = S.mpicker = S.chooser = S.confirm = S.newp = null; onPick = onChoose = onConfirm = onAlt = null; }
+export function closeDialog() { const d = $('dlg'); if (d.open) d.close(); S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = null; onPick = onChoose = onConfirm = onAlt = null; }
 
 export function renderDialog() {
   const body = $('dlgBody');
@@ -62,6 +72,7 @@ export function renderDialog() {
   else if (S.chooser) body.innerHTML = chooserHtml();
   else if (S.confirm) body.innerHTML = confirmHtml();
   else if (S.newp) body.innerHTML = newProjectHtml();
+  else if (S.place) { body.innerHTML = placeHtml(); mountPlace(); }
 }
 
 const closeBtn = () => `<button class="iconbtn" data-act="dlg-close" aria-label="${t('Schliessen')}">×</button>`;

@@ -12,7 +12,8 @@ import { loadCw, traceSpec } from './views/crosswalk.js';
 import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, openNewProject } from './dialogs.js';
+import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, openNewProject, openPlacePicker } from './dialogs.js';
+import { setPoint, zoom as placeZoom } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
 // ---------- projects ----------
@@ -705,6 +706,22 @@ const A = {
 
   // dialogs
   'dlg-close'() { closeDialog(); },
+  // a process's place on the map of the regionalization layer
+  'place-pick'() { const a = currentSheet(); if (a) openPlacePicker(a); },
+  'pl-zoom'(k) { placeZoom(k); },
+  async 'pl-apply'() {
+    const p = S.place; if (!p) return;
+    const fields = { lca_wrench_lat: p.lat ?? '', lca_wrench_lon: p.lon ?? '' };
+    if (p.setLoc && p.unit?.country) fields.location = p.unit.country;
+    await api('/api/models/process/update', { id: p.id, fields });
+    closeDialog(); await afterModelChange(); render();
+    toast(p.lat == null ? t('Koordinaten entfernt.') : t('Ort gesetzt: {lat}, {lon}{unit}.', { lat: p.lat, lon: p.lon, unit: p.unit ? ' · ' + t('Einheit {id}', { id: p.unit.unit }) : '' }));
+  },
+  async 'pl-clear'() {
+    const p = S.place; if (!p) return;
+    await api('/api/models/process/update', { id: p.id, fields: { lca_wrench_lat: '', lca_wrench_lon: '' } });
+    closeDialog(); await afterModelChange(); render(); toast(t('Koordinaten entfernt.'));
+  },
   async 'pk-pick'(k) { const amt = parseFloat($('pkAmt')?.value ?? '1'); await picked(S.picker.results[+k], isFinite(amt) ? amt : 1); },
   async 'ch-pick'(k) { await chosen(k, false); },
   'mp-all'(k, el, ev) {
@@ -875,6 +892,11 @@ document.addEventListener('change', ev => {
     else if (el.dataset.extype) {
       await api('/api/models/exchange/update', { exchange: el.dataset.extype, kind: el.value }); await afterModelChange(); render();
     }
+    else if ((el.id === 'plLat' || el.id === 'plLon') && S.place) {
+      const lat = parseFloat($('plLat').value), lon = parseFloat($('plLon').value);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) await setPoint(lat, lon);
+    }
+    else if (el.id === 'plSetLoc' && S.place) S.place.setLoc = el.checked;
     else if (el.dataset.pf) {
       const a = currentSheet();
       await api('/api/models/process/update', { id: a.id, fields: { [el.dataset.pf]: el.value } }); await afterModelChange(); render();
@@ -971,7 +993,7 @@ document.addEventListener('input', ev => {
 document.addEventListener('toggle', ev => {
   const d = ev.target; if (d.classList?.contains('mfam') && S.mpicker) { d.open ? S.mpicker.open.add(d.dataset.fam) : S.mpicker.open.delete(d.dataset.fam); }
 }, true);
-$('dlg').addEventListener('close', () => { S.picker = S.mpicker = S.chooser = S.confirm = S.newp = null; });
+$('dlg').addEventListener('close', () => { S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = null; });
 // Esc must not hide a running copy or import
 $('dlg').addEventListener('cancel', ev => { if (S.confirm?.running || (S.newp?.job?.state === 'läuft' && !['premise', 'premise-setup', 'exiobase'].includes(S.newp.job.source))) ev.preventDefault(); });
 

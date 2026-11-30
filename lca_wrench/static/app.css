@@ -267,6 +267,12 @@ input[type=text]{min-width:0}
 .sk-node text{paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
 dialog#dlg{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);padding:18px 20px;width:min(640px,calc(100vw - 32px));max-height:min(80vh,760px)}
 dialog#dlg::backdrop{background:rgb(0 0 0 / .35)}
+dialog#dlg:has(.plmap){width:min(980px,calc(100vw - 32px));max-height:min(92vh,980px)}
+.plmap{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#cfe1ee;touch-action:none}
+.plmap svg{display:block;width:100%;aspect-ratio:2/1;cursor:crosshair;user-select:none}
+.plzoom{position:absolute;top:8px;right:8px;display:flex;flex-direction:column;gap:4px}
+.plzoom .iconbtn{background:var(--surface);border:1px solid var(--line);width:30px;height:30px}
+.plbusy{position:absolute;left:10px;bottom:8px;font-size:12px;background:var(--surface);padding:2px 6px;border-radius:6px}
 .npsrcs{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
 .npsrc{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:9px;cursor:pointer;font-size:14px}
 .npsrc:has(input:checked){border-color:var(--accent)}

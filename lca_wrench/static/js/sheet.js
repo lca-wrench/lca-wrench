@@ -1,6 +1,7 @@
 // Data sheet of one process. Read-only for background data, a live editor for own models.
 'use strict';
 import { S, esc, nf, pct, signedPct, U, methodInfo, methodLabel, shareBar, unitChoices, t } from './core.js';
+import { locList } from './views/daten.js';
 
 const typeLabel = type => type === 'substitution' ? t('Gutschrift') : t('Input');
 
@@ -31,10 +32,9 @@ function placeFields(a) {
   const coords = reg.layer?.ready || p.lat != null || p.lon != null;
   const water = (S.st.glam?.methods || 0) > 0 || p.freshwater;
   const u = p.unit;
-  const unit = u ? `<span class="muted" style="font-size:12.5px;align-self:flex-end;padding-bottom:7px">${esc([u.country, u.ecoregion_name || u.ecoregion, u.watershed ? t('Einzugsgebiet {id}', { id: u.watershed }) : '', u.urban ? t('städtisch') : ''].filter(Boolean).join(' · '))}</span>` : '';
+  const unit = u ? `<span class="muted" style="font-size:12.5px;align-self:flex-end;padding-bottom:7px">${esc([t('Einheit {id}', { id: u.unit }), u.country, u.ecoregion_name || u.ecoregion, u.watershed ? t('Einzugsgebiet {id}', { id: u.watershed }) : '', u.urban ? t('städtisch') : ''].filter(Boolean).join(' · '))}</span>` : '';
   const types = [['', t('GLAM-Mittel')], ['neutral', t('neutral, mittlere Härte und DOC')], ['alkaline', t('alkalisch, hoher bis mittlerer DOC')], ['acidic', t('sauer, wenig Härte und DOC')]];
-  return `${coords ? `<label class="f" title="${t('Breite in Grad (WGS84), z.B. 47.37. Mit geladener Regionalisierungsschicht gilt der Faktor der räumlichen Einheit an diesem Punkt.')}">${t('Breite')}<input type="number" step="any" min="-90" max="90" data-pf="lca_wrench_lat" value="${p.lat ?? ''}" style="width:100px"></label>
-      <label class="f" title="${t('Länge in Grad (WGS84), z.B. 8.54.')}">${t('Länge')}<input type="number" step="any" min="-180" max="180" data-pf="lca_wrench_lon" value="${p.lon ?? ''}" style="width:100px"></label>${unit}` : ''}
+  return `${coords ? unit : ''}
     ${water ? `<label class="f" title="${t('GLAM gibt für Metallionen Faktoren nach Art des aufnehmenden Gewässers. Ohne Angabe gilt das Mittel von GLAM.')}">${t('Gewässertyp (GLAM)')}<select data-pf="lca_wrench_freshwater">${types.map(([v, l]) => `<option value="${v}" ${(p.freshwater || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}`;
 }
 
@@ -121,7 +121,8 @@ export function sheet(a, { showAllTech, showAllBio }) {
       <label class="f wide">${t('Name')}<input type="text" data-pf="name" value="${esc(a.name)}"></label>
       <label class="f">${t('Referenzprodukt')}<input type="text" data-pf="reference product" value="${esc(a.product || '')}"></label>
       <label class="f">${t('Einheit')}<select data-pf="unit">${units.map(([v, l]) => `<option value="${v}" ${v === a.unit_raw ? 'selected' : ''}>${l}</option>`).join('')}${units.some(([v]) => v === a.unit_raw) ? '' : `<option value="${esc(a.unit_raw)}" selected>${esc(a.unit)}</option>`}</select></label>
-      <label class="f">${t('Ort')}<input type="text" data-pf="location" value="${esc(a.location || '')}" maxlength="40" style="width:90px"></label>
+      <label class="f">${t('Ort')}<input type="text" data-pf="location" list="sheetLocList" value="${esc(a.location || '')}" maxlength="40" style="width:110px" autocomplete="off">${locList('sheetLocList')}</label>
+      <button class="btn small" data-act="place-pick" style="align-self:flex-end" title="${t('Den Ort auf der Karte der Regionalisierungsschicht setzen: Koordinaten und die räumliche Einheit dort.')}">${a.place?.lat != null ? t('Karte: {lat}, {lon}', { lat: a.place.lat, lon: a.place.lon }) : t('Auf der Karte …')}</button>
       ${placeFields(a)}
       <label class="f wide">${t('Beschreibung')}<textarea data-pf="comment" rows="2">${esc(a.comment)}</textarea></label>
     </div>`
