@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import TEST_PROJECT
-from lca_wrench import models, regional, regions, unit_tables
+from lca_wrench import completion, models, regional, regions, unit_tables
 from lca_wrench.api import app
 from test_regional import BIO, jrc_workbook
 from test_spatial import UNITS, area_of, layer  # noqa: F401 - the fixture
@@ -101,6 +101,7 @@ def test_pm_table(layer, tmp_path, cleanup):  # noqa: F811
         assert rows[i] == pytest.approx(glob / 2, rel=1e-12)
     T = regional.table(method)
     assert T.units() == {"unit": 5 * len([i for i in rows if i in T.spatial])}
+    assert completion.candidates(method) == {}  # the stratosphere keeps no factor: no completion from ('air',)
 
     models.create_database(MODEL_DB)
 
@@ -286,7 +287,9 @@ def test_aware_method_of_its_own(layer, tmp_path, water_copy, cleanup):  # noqa:
     rows = {row[0]: row[1] for row in bd.Method(unit_tables.AWARE_METHOD).load()}
     assert rows == pytest.approx({w: 42.95, r: -42.95, copy: ch}, rel=1e-12)  # not the flow at 1.34, not evaporation
     meta = bd.methods[unit_tables.AWARE_METHOD]
-    assert meta["unit"] == unit_tables.AWARE_UNIT and meta["lca_wrench_units"]["flows"] == {str(w): 1.0, str(r): -1.0}
+    link = meta["lca_wrench_units"]
+    assert meta["unit"] == unit_tables.AWARE_UNIT and link["flows"] == {str(w): 1.0, str(r): -1.0, str(copy): 1.0}
+    assert link["homes"] == {str(copy): "CH"}  # the copy is Switzerland's water
 
     models.create_database(MODEL_DB)
 
@@ -302,7 +305,8 @@ def test_aware_method_of_its_own(layer, tmp_path, water_copy, cleanup):  # noqa:
     cases = {proc("withdrawal at a point", "DE", w, (46.5, 7.0)): 10.0,
              proc("release at a point", "DE", r, (46.5, 7.0)): -10.0,
              in_ch: ch, proc("withdrawal in DE", "DE", w): 20.0, proc("withdrawal in GR", "GR", w): 42.95, glo: 42.95,
-             copy_ch: ch, proc("Swiss copy at a point", "DE", copy, (46.5, 7.0)): ch,  # its country, not the point
+             copy_ch: ch, proc("Swiss copy at a point in CH", "DE", copy, (46.5, 7.0)): 10.0,  # inside its country
+             proc("Swiss copy at a point in DE", "CH", copy, (47.5, 9.0)): ch,  # outside: its country's mean
              proc("evaporation", "CH", x["evap"]): 0.0}
     S = models.system()
     for p, want in cases.items():
@@ -326,9 +330,89 @@ def test_aware_method_of_its_own(layer, tmp_path, water_copy, cleanup):  # noqa:
         factor_files.unload("ef3.1")
 
 
-def test_aware_without_a_water_use_method(layer, tmp_path, cleanup):  # noqa: F811
-    """No water use method at AWARE's world factor in the project: no flows for AWARE's method, and the answer says so."""
+def bafu_flow(name, cats):
+    return next(f.id for f in bd.Database(BIO) if f["name"] == name and tuple(f["categories"]) == tuple(cats))
+
+
+def test_aware_by_name_and_compartment(layer, tmp_path, cleanup):  # noqa: F811
+    """Without a water use method at the world factor (BAFU 2025 has Ecological Scarcity only), AWARE's flows by name
+    and compartment, as AWARE counts consumption: withdrawals +, releases to freshwater -, per m3 (kilograms per
+    1000), turbine water withdrawn and released alike; not sea or salt water or water to air. A flow named after a
+    country is that
+    country's water wherever the process is, and a point refines it only inside that country; one named after a
+    region gets the mean over its countries. Where only normal factors count, as bw2calc computes it."""
     bd.projects.set_current(TEST_PROJECT)
+    unit_tables.store(unit_tables.read(aware_xlsx(tmp_path)), "AWARE_watersheds_v12_20240531.xlsx")
+    written = unit_tables.write_methods()
+    assert written["methods"] == [list(unit_tables.AWARE_METHOD)] and written["without"] == []
+    res = ("resources", "in water")
+    f = {"CH": bafu_flow("Water, unspecified natural origin, CH", res),
+         "ES": bafu_flow("Water, unspecified natural origin, ES", res),
+         "RER": bafu_flow("Water, unspecified natural origin, RER", res),
+         "Europe": bafu_flow("Water, unspecified, Europe", res),
+         "river": bafu_flow("Water, river", res),
+         "release CH": bafu_flow("Water, CH", ("emissions to water", "river")),
+         "release kg": bafu_flow("Water", ("emissions to water", "river")),  # in kilograms
+         "process kg": bafu_flow("Water, process, unspecified natural origin/kg", ("resources",)),
+         "turbine": bafu_flow("Water, turbine use, unspecified natural origin", res),
+         "fossil": bafu_flow("Water, fossil", res)}
+    left_out = [bafu_flow("Water, salt, ocean", res), bafu_flow("Water, CH", ("emissions to air",)),
+                bafu_flow("Water", ("emissions to water", "ocean"))]
+    a2, a3 = area_of(1), area_of(2)
+    w1, w2 = 1.0, 3.0 * a2 / (a2 + a3)  # watershed 200's consumption shared by area between CH and DE
+    ch = (10.0 * w1 + 20.0 * w2) / (w1 + w2)
+    rer = regions.members("RER")
+    rer_mean = (ch + 20.0 + (len(rer) - 2) * 42.95) / len(rer)  # of its countries only CH and DE have a factor
+    rows = {row[0]: row[1] for row in bd.Method(unit_tables.AWARE_METHOD).load()}
+    assert {k: rows[i] for k, i in f.items()} == pytest.approx(
+        {"CH": ch, "ES": 42.95, "RER": rer_mean, "Europe": rer_mean, "river": 42.95, "release CH": -ch,
+         "release kg": -0.04295, "process kg": 0.04295, "turbine": 42.95, "fossil": 42.95}, rel=1e-12)
+    assert not set(left_out) & set(rows)
+    homes = bd.methods[unit_tables.AWARE_METHOD]["lca_wrench_units"]["homes"]
+    assert homes[str(f["CH"])] == "CH" and homes[str(f["Europe"])] == "RER" and str(f["river"]) not in homes
+
+    models.create_database(MODEL_DB)
+
+    def proc(label, loc, flow, amount=1.0, point=None):
+        p = int(models.create_process(MODEL_DB, label, "cubic meter", loc))
+        models.add_exchange(p, flow, amount)
+        if point:
+            models.update_process(p, {"lca_wrench_lat": point[0], "lca_wrench_lon": point[1]})
+        return p
+
+    glo, swiss_de = proc("river water, GLO", "GLO", f["river"]), proc("Swiss water in DE", "DE", f["CH"])
+    cases = {glo: 42.95, swiss_de: ch,
+             proc("Swiss water at a point in CH", "DE", f["CH"], point=(46.5, 7.0)): 10.0,  # inside its country
+             proc("Swiss water at a point in DE", "CH", f["CH"], point=(47.5, 9.0)): ch,  # outside: its country's
+             proc("river water in DE", "DE", f["river"]): 20.0,
+             proc("river water at a point", "DE", f["river"], point=(46.5, 7.0)): 10.0,
+             proc("European water in CH", "CH", f["RER"]): rer_mean,
+             proc("release to a river in CH", "CH", f["release kg"], 1000.0): -ch,  # 1000 kg are 1 m3
+             proc("process water in DE", "DE", f["process kg"], 1000.0): 20.0,
+             proc("Swiss release in GR", "GR", f["release CH"]): -ch,
+             proc("salt water", "CH", left_out[0]): 0.0}
+    # water released to the sea is no release to freshwater: no factor, also not completed from the release to water
+    assert completion.candidates(unit_tables.AWARE_METHOD) == {}
+    cases[proc("release to the sea", "CH", left_out[2], 1000.0)] = 0.0
+    # a hydropower plant as BAFU 2025 records it: turbine water taken in m3, given back as "Water" in kilograms
+    hydro = int(models.create_process(MODEL_DB, "hydropower in CH", "kilowatt hour", "CH"))
+    models.add_exchange(hydro, f["turbine"], 9.0)
+    models.add_exchange(hydro, f["release kg"], 9000.0)
+    cases[hydro] = 0.0
+    S = models.system()
+    for p, want in cases.items():  # 1e-7: normal factors reach the matrices as float32
+        assert S.score({p: 1.0}, unit_tables.AWARE_METHOD) == pytest.approx(want, rel=1e-7, abs=1e-9), bd.get_node(id=p)["name"]
+    for p in (glo, swiss_de):  # only normal factors count here: what bw2calc gives
+        lca = bc.LCA({bd.get_node(id=p): 1.0}, unit_tables.AWARE_METHOD)
+        lca.lci()
+        lca.lcia()
+        assert S.score({p: 1.0}, unit_tables.AWARE_METHOD) == pytest.approx(lca.score, rel=1e-7)
+
+
+def test_aware_without_water_flows(layer, tmp_path, cleanup, monkeypatch):  # noqa: F811
+    """No water flows at all: no AWARE method, and the answer says so."""
+    bd.projects.set_current(TEST_PROJECT)
+    monkeypatch.setattr(unit_tables, "_water_by_name", lambda: {})
     unit_tables.store(unit_tables.read(aware_xlsx(tmp_path)), "AWARE_watersheds_v12_20240531.xlsx")
     written = unit_tables.write_methods()
     assert written["count"] == 0 and written["without"] == ["aware"] and unit_tables.AWARE_METHOD not in bd.methods

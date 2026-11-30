@@ -950,7 +950,7 @@ const EN = {
   'ohne globale Faktoren': 'without global factors',
   'AWARE geladen: Methode «AWARE 1.2 · Water scarcity» geschrieben, gilt auch für die Wassernutzung von EF 3.1.': 'AWARE loaded: method “AWARE 1.2 · Water scarcity” written; it also applies to the water use of EF 3.1.',
   'AWARE geladen.': 'AWARE loaded.',
-  'Für AWARE fehlt in diesem Projekt eine Methode zur Wassernutzung mit dem Weltfaktor 42.95 (wie EF 3.1), von der die Wasserflüsse kämen.': 'For AWARE, this project lacks a water use method with the world factor 42.95 (as EF 3.1) to take the water flows from.',
+  'AWARE findet in diesem Projekt keine Wasserflüsse (Entnahmen oder Rückgaben von Süsswasser).': 'AWARE finds no water flows in this project (withdrawals or releases of freshwater).',
   '{n} Einheiten': '{n} units',
   '{n} Flüsse': '{n} flows',
   'Methoden der Tabellen in dieses Projekt übernehmen': 'Add the methods of the tables to this project',

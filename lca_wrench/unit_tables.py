@@ -13,8 +13,10 @@ Two kinds, both read here and kept next to lca-wrench.json (never in a project, 
 - **Water scarcity per watershed, AWARE 1.2** (WULCA; Boulay et al. 2018): "AWARE_watersheds_v12_….xlsx", sheet
   AWARE100, the annual factor for unspecified use (YR_TOT) of 11,050 WaterGAP watersheds (BAS34S_ID, the layer's
   watersheds), and each watershed's water consumption. One method, AWARE_METHOD, on the flows of the project's water
-  use method with AWARE's world factor ±42.95 (EF 3.1: withdrawals positive, releases negative), normal factor 42.95;
-  a country copy of such a flow gets its country's mean. The factors also apply to the EF 3.1 water use methods of the
+  use method with AWARE's world factor ±42.95 (EF 3.1: withdrawals positive, releases negative); without one (BAFU
+  2025), on its water flows by name and compartment, withdrawals minus releases to freshwater. Normal factor 42.95; a
+  flow named after a country ("Water, unspecified natural origin, ES") or a country copy is that country's water: its
+  mean, a point refines it only inside that country. The factors also apply to the EF 3.1 water use methods of the
   project, on the same flows. A country's mean is weighted by consumption (a watershed's consumption shared among its
   units by area), as AWARE's country factors are.
 - **Land use per ecoregion** (Scherer, Rosa, Sun et al. 2023, "Biodiversity impact assessment considering land use
@@ -69,6 +71,14 @@ KEYS = {"bas34s_id": "watershed", "watershed": "watershed", "basin": "watershed"
 AWARE_WORLD = 42.95  # AWARE's world factor for unspecified use, EF 3.1's water use factor
 AWARE_METHOD = ("AWARE 1.2", "Water scarcity", "Annual, unspecified use")
 AWARE_UNIT = "m3 world eq. deprived"
+# AWARE's flows by name and compartment, where no water use method gives them (_water_by_name): water withdrawn and
+# water released to freshwater, not sea or salt water, long-term releases or water to air (evaporation is the
+# difference); per m3, a flow in kilograms or litres per 1000. Turbine and fossil water count withdrawn and released
+# alike: BAFU 2025 releases turbine water as plain "Water" (in kilograms), so leaving out its withdrawal would count
+# a hydropower plant's release as negative consumption.
+WATER_NAME = re.compile(r"^(water|fresh ?water|ground ?water|lake water|river water|surface water)\b", re.I)
+NOT_FRESHWATER = re.compile(r"\b(salt|sea\w*|ocean|sole|brackish|embodied)\b|long-term|\bin air\b", re.I)
+VOLUME = {"cubic meter": 1.0, "m3": 1.0, "kilogram": 1e-3, "kg": 1e-3, "litre": 1e-3, "liter": 1e-3, "l": 1e-3}
 LAND_FAMILY = "Scherer et al. 2023"
 LAND_CATEGORY = "Land use, biodiversity"
 # the factor columns of Scherer et al.'s tables: (kind, approach, scale)
@@ -110,12 +120,14 @@ _cache: dict = {}
 
 
 class Values:
-    """Factors of a level as a mapping {id: factor}, times a sign (a transformation from a class counts negative), with
-    the weights of the ids for country means (AWARE: each watershed's consumption). Too many to list row by row."""
+    """Factors of a level as a mapping {id: factor}, times a number (a transformation from a class counts negative; for
+    AWARE a release, and a flow in kilograms per 1000), with the weights of the ids for country means (AWARE: each
+    watershed's consumption) and the place the flow is of (home: "Water, …, ES" is Spain's water, wherever the process
+    is). Too many to list row by row."""
     bulk = True
 
-    def __init__(self, base: dict, sign: float = 1.0, weights: dict | None = None):
-        self.base, self.sign, self.weights = base, sign, weights
+    def __init__(self, base: dict, sign: float = 1.0, weights: dict | None = None, home: str | None = None):
+        self.base, self.sign, self.weights, self.home = base, sign, weights, home
 
     def __contains__(self, key) -> bool:
         return key in self.base
@@ -720,16 +732,20 @@ def _world(cf: float) -> bool:
     return bool(cf) and abs(abs(cf) - AWARE_WORLD) <= 1e-3 * AWARE_WORLD
 
 
-def _water_flows() -> tuple[tuple | None, dict[int, float], dict[int, tuple[str, float]]]:
-    """The flows of AWARE's method, from the project's water use method with the most flows at AWARE's world factor
-    (EF 3.1: withdrawals +42.95, releases -42.95; ecoinvent's EF 3.1: water evaporated): (that method, {flow id:
-    sign}, {country copy of such a flow: (its location, the sign)}). One method only: two water use methods may count
-    consumption on different flows (withdrawals and releases, or evaporation), and both together would count it twice."""
+def _water_flows() -> tuple[tuple | None, dict[int, tuple[float, str | None]]]:
+    """The flows of AWARE's method and where they come from: (the method, {flow id: (number, the place the flow is of
+    or None)}). The number is +1 for water withdrawn, -1 for water released (or a method's own sign), per 1000 for a
+    flow in kilograms.
+
+    From the project's water use method with the most flows at AWARE's world factor (EF 3.1: withdrawals +42.95,
+    releases -42.95; ecoinvent's EF 3.1: water evaporated), with the country copies of those flows. One method only:
+    two water use methods may count consumption on different flows, and both together would count it twice. Without
+    such a method (BAFU 2025 has Ecological Scarcity only): by name and compartment, and the method is None."""
     import bw2data as bd
 
     from . import overview, regional
 
-    best: tuple = (None, {}, {})
+    best, best_n = None, 0
     for m in sorted(bd.methods):
         if (bd.methods.get(m) or {}).get("lca_wrench_units") or overview.topic(m) != "water":
             continue
@@ -738,34 +754,110 @@ def _water_flows() -> tuple[tuple | None, dict[int, float], dict[int, tuple[str,
             if regional.is_global(row):
                 fid = regional._flow_id(row[0])
                 normal[fid] = normal.get(fid, 0.0) + regional._amount(row[1])
-        copies = {copy: (loc, 1.0 if normal[generic] > 0 else -1.0)
-                  for generic, loc, _cf, copy in regional._copies(normal) if _world(normal[generic])}
-        flows = {fid: 1.0 if cf > 0 else -1.0 for fid, cf in normal.items() if _world(cf) and fid not in copies}
-        if len(flows) > len(best[1]):
-            best = (m, flows, copies)
-    return best
+        signs = {fid: 1.0 if cf > 0 else -1.0 for fid, cf in normal.items() if _world(cf)}
+        flows: dict[int, tuple[float, str | None]] = {fid: (s, None) for fid, s in signs.items()}
+        for generic, loc, _cf, copy in regional._copies(normal):
+            if generic in signs:  # a country copy ("Water, AT"): that country's water
+                flows[copy] = (signs[generic], loc)
+        n = sum(1 for _s, home in flows.values() if home is None)
+        if n > best_n:
+            best, best_n = (m, flows), n
+    return best if best else (None, _water_by_name())
+
+
+def _water_by_name() -> dict[int, tuple[float, str | None]]:
+    """The project's water flows as AWARE counts consumption, by name and compartment: withdrawn (resources) +1,
+    released to freshwater (rivers, lakes, groundwater, unspecified) -1, per m3 (VOLUME); not those NOT_FRESHWATER
+    names, nor water to air. The place a flow is of: its location of its own, or a country or region its name ends
+    with (BAFU 2025: "Water, unspecified natural origin, ES"); None for GLO and generic flows."""
+    from bw2data.backends import ActivityDataset as AD
+
+    from .engine import BIOSPHERE_NODE_TYPES
+
+    out = {}
+    for i, name, loc, data in (AD.select(AD.id, AD.name, AD.location, AD.data)
+                               .where(AD.type << list(BIOSPHERE_NODE_TYPES)).tuples().iterator()):
+        name = (name or "").strip()
+        if not WATER_NAME.match(name):
+            continue
+        data = data or {}
+        cats = [str(c).strip().lower() for c in data.get("categories") or ()]
+        if cats[:1] in (["resources"], ["natural resource"], ["resource"]):
+            sign = 1.0
+        elif cats[:1] in (["emissions to water"], ["water"]) or cats[:2] == ["emissions", "emissions to water"]:
+            sign = -1.0
+        else:
+            continue  # water to air, to soil …
+        if NOT_FRESHWATER.search(name) or NOT_FRESHWATER.search(" / ".join(cats)):
+            continue
+        k = VOLUME.get(str(data.get("unit") or "").strip().lower())
+        if k is not None:
+            out[int(i)] = (sign * k, _home(name, loc))
+    return out
+
+
+def _home(name: str, location: str | None) -> str | None:
+    """The place a water flow is of: its location of its own, else a country or region its name ends with ("Water,
+    CH", "Water, unspecified, Europe" is RER); None for GLO, RoW and names that end otherwise ("Water, river")."""
+    from . import regions
+
+    for code in (location, name.rsplit(", ", 1)[1].strip() if ", " in name else None):
+        if not code:
+            continue
+        c = regions.resolve(code)
+        if c in ("GLO", "ROW", "RoW"):
+            return None
+        if regions.is_country(c) or regions.members(c) or re.fullmatch(r"[A-Z][A-Z0-9-]{1,5}", code):
+            return c  # OECD and other codes without countries: the world factor
+    return None
+
+
+def _place_mean(means: dict[str, float], code: str) -> float:
+    """AWARE's factor for the water of a place: a country's mean (by consumption), the mean over a region's countries
+    (each counted once; one without a factor at the world factor), else the world factor."""
+    from . import regional, regions
+
+    def country(c):
+        return next((means[a] for a in (c, *regional.ALIASES.get(c, ())) if a in means), None)
+
+    v = country(code)
+    if v is not None:
+        return v
+    vals = [country(c) for c in regions.members(code) or ()]
+    if any(x is not None for x in vals):
+        return float(np.mean([AWARE_WORLD if x is None else x for x in vals]))
+    return AWARE_WORLD
 
 
 def _write_aware(e: dict, table: dict) -> list[tuple]:
-    """AWARE's own method, linked to the table: ±42.95 on the flows of the project's water use method (_water_flows),
-    by watershed from the table. A country copy of a flow is that country's water: its country's mean, as a country
-    gets it (by consumption)."""
+    """AWARE's own method, linked to the table: on the flows of _water_flows, the world factor 42.95 times their number
+    as normal factor, the watershed's factor at a point, a country's mean by consumption. A flow of a place of its own
+    has that place's factor as normal factor, and a point refines it only inside that country (regional.Table.home)."""
     import bw2data as bd
 
     from . import spatial
 
-    source, flows, copies = _water_flows()
+    source, flows = _water_flows()
     if not flows:
         return []
     L = spatial.layer()
     means = (L.means("watershed", Values(table["factors"], 1.0, table["consumption"]), AWARE_WORLD)
-             if L is not None and copies else {})
-    data = [(i, s * AWARE_WORLD) for i, s in flows.items()]
-    data += [(i, s * means.get(loc, AWARE_WORLD)) for i, (loc, s) in copies.items()]
-    _register(AWARE_METHOD, AWARE_UNIT, {"table": e["id"], "flows": {str(i): s for i, s in flows.items()}},
+             if L is not None and any(home for _k, home in flows.values()) else {})
+    data, link, homes = [], {}, {}
+    for i, (k, home) in sorted(flows.items()):
+        data.append((i, k * (AWARE_WORLD if home is None else _place_mean(means, home))))
+        link[str(i)] = k
+        if home is not None:
+            homes[str(i)] = home
+    how = (f"Flows and signs as in {' · '.join(source)}" if source else
+           "Flows by name and compartment: water withdrawn minus water released to freshwater (not sea or salt water, "
+           "long-term releases or water to air; turbine water counts withdrawn and released), per m3 (kilograms and "
+           "litres per 1000)")
+    _register(AWARE_METHOD, AWARE_UNIT, {"table": e["id"], "flows": link, "homes": homes},
               "Water scarcity, AWARE 1.2 (WULCA; Boulay et al. 2018): the annual factor for unspecified use per "
               f"WaterGAP watershed, from {e['file']}. Normal factor: AWARE's world factor {AWARE_WORLD:g}; a country: "
-              f"the mean over its watersheds weighted by consumption. Flows and signs as in {' · '.join(source)}.")
+              f"the mean over its watersheds weighted by consumption. {how}; a flow named after a country or region, "
+              "or with a location of its own, is that place's water.")
     bd.Method(AWARE_METHOD).write(data)
     return [AWARE_METHOD]
 
@@ -808,8 +900,9 @@ def factors_for(method: tuple, normal: dict[int, float] | None = None):
                 eco = table["ecoregions"].get(habitat, {}).get(col)
                 if eco:
                     yield int(fid), "ecoregion", Values(eco, float(sign))
-            elif table["kind"] == "aware":  # AWARE's own method: the sign of a withdrawal (+1) or a release (-1)
-                yield int(fid), "watershed", Values(table["factors"], float(ref), table["consumption"])
+            elif table["kind"] == "aware":  # AWARE's own method: withdrawal +, release -, kilograms per 1000
+                home = (link.get("homes") or {}).get(fid)
+                yield int(fid), "watershed", Values(table["factors"], float(ref), table["consumption"], home)
             else:
                 for level, values in table["flows"].get(ref, {}).get("levels", {}).items():
                     yield int(fid), level, values

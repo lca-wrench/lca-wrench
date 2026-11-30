@@ -245,7 +245,8 @@ columns are in the Excel and CSV export. Details: [completed-factors.md](complet
 Some method implementations (the Ecological Scarcity 2021 methods of the Brightway template BAFU-2025-v2) carry most
 factors only on the flow without sub-compartment. LCA Wrench completes them at calculation time: a flow without a factor
 takes the factor of the flow with the same name, the same top-level compartment, no sub-compartment and the same
-unit. Existing factors, including explicit zeros, are never overwritten; long-term sub-compartments are never completed;
+unit. Existing factors, including explicit zeros, are never overwritten; long-term sub-compartments and the methods
+written from tables by spatial unit are never completed;
 stored methods are not modified. The completion is on by default, visibly marked in the result, and can be switched off.
 The list of added factors is shown and can be exported. Details: [completed-factors.md](completed-factors.md).
 
@@ -271,7 +272,8 @@ the factor of the unit at its point, any other place the area-weighted mean over
 chooses the unit or the location code for processes with coordinates. Tables of factors per unit, watershed or
 ecoregion are loaded from a file: the PM health impacts of Oberschelp et al. (2020) for every unit of the layer
 (PM2.5, SO2, NOx, NH3 by emission height; one method per effect model), AWARE 1.2 per watershed (a method of its own,
-"AWARE 1.2 · Water scarcity", and on the EF 3.1 water use methods), the land use factors of Scherer et al. (2023) per ecoregion (the land use model of GLAM;
+"AWARE 1.2 · Water scarcity", on the flows of the project's EF 3.1 water use or, without one, on the water flows by
+name and compartment, withdrawals minus releases to freshwater; and on the EF 3.1 water use methods), the land use factors of Scherer et al. (2023) per ecoregion (the land use model of GLAM;
 four methods), or a table of your own keyed by BAS34S_ID or eco_code.
 
 **GLAM toxicity by freshwater type**: Start → Add methods reads GLAM's toxicity workbooks (UNEP Life Cycle

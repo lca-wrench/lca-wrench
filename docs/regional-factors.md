@@ -178,13 +178,33 @@ ecoinvent's EF 3.1: water evaporated); of several such methods the one with the 
 may count consumption on different flows and both together would count it twice. The normal factor is the world
 factor 42.95. A process with coordinates gets its watershed's factor (near Zurich 0.761 instead of 42.95). A country
 gets the mean over its units weighted by consumption, a watershed's consumption shared among its units by area
-(Switzerland 1.71); a country copy of a flow ("Water, AT") gets its country's mean. The method takes its factors from
-the AWARE table alone: the JRC's EF 3.1 country factors do not apply to it. In a project without such a water use
-method, loading writes no AWARE method and says so; **Add the methods of the tables to this project** (Start) writes
-it later, as in a project opened after loading.
+(Switzerland 1.71). The method takes its factors from the AWARE table alone: the JRC's EF 3.1 country factors do not
+apply to it. **Add the methods of the tables to this project** (Start) writes it into a project opened after loading.
+
+Without such a water use method (BAFU 2025 has only Ecological Scarcity 2021), the flows are found by name and
+compartment, as AWARE counts consumption: water withdrawn (resources) +1, water released to freshwater (rivers, lakes,
+groundwater, unspecified) -1, per m3; a flow in kilograms or litres counts per 1000 (BAFU 2025 releases plain "Water"
+in kilograms). Water released to the sea, sea and salt water, long-term releases and water to air (the evaporation is
+the difference) count not. Turbine water counts withdrawn and released alike: BAFU 2025 gives the turbine water of a
+hydropower plant back as plain "Water", so leaving out its withdrawal would turn the release into negative
+consumption. In BAFU 2025, 216 flows: 195 named after a country or region.
+
+A flow named after a country ("Water, unspecified natural origin, ES", BAFU 2025) or with a location of its own (a
+country copy, "Water, AT") is that country's water wherever the process is: its normal factor is the country's mean
+(a region's: the mean over its countries, one without a factor at the world factor; "Europe" is RER), and a point
+refines it only when the point lies in that country (`regional.Table.home`). In BAFU 2025 most such flows sit in
+datasets of other countries: a Belgian dataset carries the water of its Spanish supply chain.
+
+What the data give then: 1 kWh of Swiss low-voltage electricity 0.0120 m3 world eq. with the normal factors and 0.0026
+by place. Where turbine water given back exceeds the turbine water taken (hydropower in the supply chain of primary
+aluminium, RER: about 0.16 m3 per kg more given back), the result by place can turn slightly negative (aluminium
+-0.006 against 0.377). The Spanish strawberries of BAFU 2025 release 7718 m3 of Spanish water per kilogram and take
+0.117 m3: some -604,000 m3 world eq. per kg, a unit error in that dataset (BAFU 2026, with EF 3.1: -331,500).
 
 The same watershed factors apply to the EF 3.1 water use methods of the project too, on their flows with the world
-factor; a country copy of a flow keeps its own factor there. AWARE's own country factors weigh consumption by grid
+factor; a country copy of a flow keeps its own factor there. The methods written from these tables get no completed
+factors ([completed-factors.md](completed-factors.md)): what they leave out (water to the sea, PM emitted into the
+stratosphere) they leave out on purpose. AWARE's own country factors weigh consumption by grid
 cell; where the JRC's EF 3.1 country factors are loaded, they win for a country in EF 3.1, and the watershed factor
 applies to processes with coordinates.
 
@@ -372,8 +392,11 @@ written, their normal factor (the area-weighted mean), processes at a point, in 
 unit, the effect models, removing the table, and the API; an AWARE table on a water use method (watershed at a
 point, withdrawals and releases, the consumption-weighted country mean, a country copy left alone, the world factor
 where no watershed has one) and AWARE's own method (the flows of the water use method with the most flows at the world
-factor, not those of a second one counting evaporation, a country copy with its country's mean, bw2calc's result where
-only normal factors count, no JRC country factors; none without a water use method); Scherer et al.'s tables (eco_id to the WWF code, the global factors by land use weighting,
+factor, not those of a second one counting evaporation, a country copy with its country's mean and refined by a
+point inside its country only, bw2calc's result where only normal factors count, no JRC country factors), AWARE by
+name and compartment on the real BAFU 2025 flow names (withdrawals and releases, kilograms, turbine and fossil water,
+what is left out, flows named after a country or region with and without a point, a hydropower plant at zero, a
+release to the sea without a completed factor; no method without water flows); Scherer et al.'s tables (eco_id to the WWF code, the global factors by land use weighting,
 the four methods, occupation and transformation with their signs, processes at a point and per country). The reading of the real layer (50,626 units; Zurich, Madrid,
 Sydney, Manaus, the North Sea, Simferopol) and of the real GLAM workbooks was checked on this computer; neither is in
 the repository.

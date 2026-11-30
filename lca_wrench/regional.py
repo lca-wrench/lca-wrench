@@ -102,6 +102,9 @@ class Table:
     spatial: dict[int, dict[str, dict[str, float]]] = field(default_factory=dict)
     # flow id -> {country: area-weighted mean of its factors by spatial unit}; only with the layer loaded
     means: dict[int, dict[str, float]] = field(default_factory=dict)
+    # flow id -> the place the flow is of ("Water, unspecified natural origin, ES" in BAFU 2025, a country copy): its
+    # normal factor is that place's wherever the process is; a point refines it only inside that country
+    home: dict[int, str] = field(default_factory=dict)
 
     def lookup(self, flow: int, code: str | None) -> float | None:
         own = self.factors.get(flow)
@@ -120,6 +123,8 @@ class Table:
         v = self.lookup(flow, code)
         if v is not None:
             return v, OWN
+        if flow in self.home:  # the water of a place of its own: its normal factor, wherever the process is
+            return None, NORMAL
         m = self.means.get(flow)
         if m and code:
             for c in (code, *ALIASES.get(code, ())):
@@ -134,6 +139,12 @@ class Table:
             if value in levels.get(level, {}):
                 return levels[level][value]
         return None
+
+    def inside(self, flow: int, country: str | None) -> bool:
+        """Whether a point in this country may refine the flow's factor: always, unless the flow is of another place."""
+        h = self.home.get(flow)
+        return h is None or (country is not None and (country == h or country in ALIASES.get(h, ())
+                                                      or h in ALIASES.get(country, ())))
 
     def at_unit(self, flow: int, layer, unit: int) -> float | None:
         """The factor of the spatial unit at a process's coordinates: its finest level the method has a factor for."""
@@ -271,19 +282,24 @@ def _build(method: tuple) -> Table | None:
         source[(fid, loc)] = file_id
     from . import unit_tables
 
+    home: dict[int, str] = {}
     for fid, level, values in unit_tables.factors_for(method, normal):  # tables by spatial unit (unit_tables.py)
         if level not in by_unit.get(fid, {}):  # the method's own rows win
             by_unit.setdefault(fid, {})[level] = values
+            if getattr(values, "home", None):
+                home[fid] = values.home
     if not factors and not by_unit:
         return None
     means: dict[int, dict[str, float]] = {}
     L = spatial.layer() if by_unit else None
     if L is not None:  # each country's area-weighted mean, from the finest level the flow has factors for
         for fid, levels in by_unit.items():
+            if fid in home:
+                continue  # a flow of a place of its own takes no country's mean
             level = next((lv for lv in spatial.LEVELS if lv in levels), None)
             if level:  # not for classes (freshwater types): they are not areas of the layer
                 means[fid] = L.means(level, levels[level], normal.get(fid, 0.0))
-    return Table(factors, source, skipped, by_unit, means)
+    return Table(factors, source, skipped, by_unit, means, home)
 
 
 def _located_flows() -> frozenset[int]:
@@ -607,7 +623,7 @@ def resolve(T: Table, flows, normal: np.ndarray, places: list[Place], layer=None
                 val[u, i], how[u, i] = v, CLASS
                 continue
             if p.kind == "point":  # the unit's factor, else the country the point lies in
-                v = T.at_unit(f, layer, p.unit)
+                v = T.at_unit(f, layer, p.unit) if T.inside(f, p.weights[0][0] if p.weights else None) else None
                 if v is not None:
                     val[u, i], how[u, i] = v, UNIT
                 elif p.weights:
