@@ -25,7 +25,8 @@ Two kinds, both read here and kept next to lca-wrench.json (never in a project, 
   plantation, managed forest, urban; minimal, light, intense use), occupation and transformation, average and marginal,
   regional and global; with "CF_domain_global.csv" the global factors (weighted by land use, as GLAM). Four methods,
   average and marginal × global and regional. A land use flow's class follows GLAM's matching of the EF 3.1 land use
-  types (LAND_TYPES); ecoinvent's flows through the flow mapping. Transformation from a class counts negative.
+  types (LAND_TYPES); ecoinvent's flows through the flow mapping, BAFU 2025's by the name of the mapping's ecoinvent
+  flow, else by their own name (_land_by_name). Transformation from a class counts negative.
 - **A table of factors per watershed, ecoregion or unit** (TABLE_COLUMNS): a key column named after the level
   (BAS34S_ID, eco_code, OBJECTID …), a flow column (the flow's UUID or code) and a factor column. A row whose key is
   GLO or empty gives the flow's normal factor; without one, the area-weighted mean over the layer's units.
@@ -651,10 +652,40 @@ def _write_table(e: dict, table: dict) -> list[tuple]:
     return [name]
 
 
+# ecoinvent's (and ecoinvent 2's) land use types in the words of EF 3.1, for names the flow mapping does not know
+_LAND_WORDS = ((r"^(arable|annual crop)\b.*\bfallow\b.*", "arable, fallow"), (r"^annual crop\b", "arable"),
+               (r"^permanent crop\b(?!s)", "permanent crops"), (r"^pasture and meadow\b", "pasture/meadow"),
+               (r"^pasture, man made\b", "pasture/meadow"), (r"^tropical rain forest\b", "forest, natural"),
+               (r"^sealed soil\b", "artificial areas"), (r"^unknown\b", "unspecified"))
+_NOT_LAND = re.compile(r"benthos|seabed|sea and ocean|\bocean\b|water bodies|water courses", re.I)
+
+
+def _land_by_name(name: str) -> tuple[str, str, float] | None:
+    """(class, "occ" or "tra", sign) of a land use flow by its own name ("Occupation, annual crop, irrigated" in BAFU
+    2025): its type in the words of EF 3.1 (annual crop is arable, pasture and meadow pasture/meadow …), a country at
+    the end left out, then qualifiers GLAM's matching does not know dropped from the end ("forest, intensive, normal"
+    is "forest, intensive"). None for water and the sea, which Scherer et al.'s terrestrial classes do not cover."""
+    m = re.match(r"^(occupation|transformation), (from |to )?(.+)$", (name or "").strip(), re.I)
+    if not m or _NOT_LAND.search(name):
+        return None
+    kind = "occ" if m.group(1).lower() == "occupation" else "tra"
+    if kind == "tra" and not m.group(2):
+        return None
+    sign = -1.0 if (m.group(2) or "").strip().lower() == "from" else 1.0
+    label = re.sub(r"\s*\(.*?\)", "", re.sub(r", [A-Z]{2}$", "", m.group(3).strip())).strip().lower()
+    for pattern, word in _LAND_WORDS:
+        label = re.sub(pattern, word, label)
+    while label:
+        if label in LAND_TYPES:
+            return LAND_TYPES[label], kind, sign
+        label = label.rsplit(", ", 1)[0] if ", " in label else ""
+    return None
+
+
 def _land_flows() -> list[tuple[int, str, str, float]]:
     """(id, class of Scherer et al., "occ" or "tra", sign) of the project's land use flows: EF 3.1 flows by their name
     (occupation "forest, natural"; transformation "from arable" negative, "to arable" positive), ecoinvent's through
-    the flow mapping to EF 3.1."""
+    the flow mapping to EF 3.1, BAFU 2025's by the name of the mapping's ecoinvent flow, else by their own name."""
     from bw2data.backends import ActivityDataset as AD
 
     from . import flowmap
@@ -668,14 +699,23 @@ def _land_flows() -> list[tuple[int, str, str, float]]:
                 ef_names[r["source"]["uuid"]] = (str(r["target"]["name"]), ctx[1])
     except (OSError, ValueError, KeyError, EOFError):
         pass
+    named = flowmap.named()
     out = []
     for i, code, name, data in (AD.select(AD.id, AD.code, AD.name, AD.data)
                                 .where(AD.type << list(BIOSPHERE_NODE_TYPES)).tuples().iterator()):
         cats = [str(c).strip().lower() for c in (data or {}).get("categories") or ()]
+        target = (named.get(i) or (None, None))[0]
         if cats[:1] == ["land use"] and len(cats) > 1:
             ef = (name or "", cats[1])
         elif code in ef_names:
             ef = ef_names[code]
+        elif target and (target.get("context") or [""])[0] == "Land use" and len(target["context"]) > 1:
+            ef = (str(target.get("name") or ""), target["context"][1])
+        elif (name or "").startswith(("Occupation, ", "Transformation, ")):
+            hit = _land_by_name(name)  # a name the flow mapping does not know (BAFU 2025)
+            if hit:
+                out.append((i, *hit))
+            continue
         else:
             continue
         label, kind = ef[0].strip().lower(), ("occ" if "occupation" in ef[1].lower() else "tra")

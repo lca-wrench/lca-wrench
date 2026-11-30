@@ -279,7 +279,8 @@ four methods), or a table of your own keyed by BAS34S_ID or eco_code.
 **GLAM toxicity by freshwater type**: Start → Add methods reads GLAM's toxicity workbooks (UNEP Life Cycle
 Initiative, beta) into methods of the project; with GLAM's researcher workbooks, metal ions get factors for three
 kinds of receiving freshwater (neutral, alkaline, acidic), and a model process gets the factor of the type chosen in
-its data sheet, else GLAM's average.
+its data sheet, else GLAM's average. GLAM's and Scherer et al.'s methods reach BAFU 2025's flows too (codes of their
+own) by the names of the flow mapping's ecoinvent flows, GLAM's also by CAS number, land use also by the flow's name.
 
 **Result by location**: Result, Contributions, "by location" lists the impact by the location of the activities that
 cause it, with what the factors by location change there and how each factor was found; also in the export. Details:

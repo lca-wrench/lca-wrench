@@ -218,8 +218,13 @@ GLAM uses them; without it, the normal factor is the area-weighted mean over the
 "Scherer et al. 2023 · Land use, biodiversity · Average / Marginal, global / regional PDF" (PDF·yr). A land use flow's
 class follows GLAM's matching of the EF 3.1 land use types (`unit_tables.LAND_TYPES`, from GLAM's matching table
 V1.0.2024.10): EF 3.1 flows by name ("Forest, Natural" occupation, "From Arable" and "To Arable" transformation), the
-ecoinvent flows through the flow mapping to EF 3.1. Transformation from a class counts negative, to a class
-positive. Land use types GLAM does not match (glacier, water bodies, seabed) get no factor. Near Zurich (Western
+ecoinvent flows through the flow mapping to EF 3.1, BAFU 2025's flows (codes of their own) by the name of the
+mapping's ecoinvent flow ([flow-mapping.md](flow-mapping.md)), else by their own name in EF 3.1's words
+(`unit_tables._land_by_name`: annual crop is arable, pasture and meadow pasture/meadow, tropical rain forest natural
+forest, sealed soil artificial areas; a country at the end left out, then qualifiers GLAM's matching does not know,
+so "forest, intensive, normal" is "forest, intensive"). In BAFU 2025, 139 of its 152 land use flows get a class.
+Transformation from a class counts negative, to a class positive. Land use types GLAM does not match (glacier, water
+bodies, seabed and other marine areas) get no factor. Near Zurich (Western
 European broadleaf forests, PA0445), intensive arable land occupies 1.14e-15 PDF·yr per m²·yr (global PDF, average).
 
 GLAM's own files (the public 1.1 beta, the researcher files and the 1.0 release V1.0.2024.10) give land use and water
@@ -242,8 +247,12 @@ toxicity (Excel) …** reads them and writes the methods (a few minutes per file
 - **The public workbooks** ("GLAM_HH_Human_Toxicity.xlsx", "GLAM_EQ_FW_Ecotoxicity.xlsx") become Brightway methods
   of the open project, family "GLAM": human toxicity midpoint (cancer, non-cancer general, non-cancer reproductive and
   developmental), damage (total) and the damage by effect "for analysis only"; freshwater ecotoxicity midpoint and
-  damage. Their flows are found by the EF 3.1 UUID and, through the flow mapping, as ecoinvent flows. Factors without
-  an EF 3.1 flow (new substances, applications to products) have no Brightway flow and are left out.
+  damage. Their flows are found by the EF 3.1 UUID and, through the flow mapping, as ecoinvent flows. The flows of
+  BAFU 2025 (codes of their own) are found by the name of the mapping's ecoinvent flow ([flow-mapping.md](flow-mapping.md)),
+  else by CAS number and compartment where the workbook has exactly one EF flow with them: in BAFU 2025 about 500
+  flows for ecotoxicity and human toxicity each; each factor reached by name equals that of its EF flow in a BAFU 2026
+  project (checked on all 444 and 434). Factors without an EF 3.1 flow (new substances, applications to products)
+  have no Brightway flow and are left out.
 - **The researcher workbooks** ("GLAM_researcher_…", given on request) give the factors of metal ions (15 for
   ecotoxicity, 9 for human toxicity) for three kinds of receiving freshwater, by water chemistry: world neutral with
   medium hardness and DOC; alkaline with high to medium DOC; acidic with low hardness and DOC. The public workbook

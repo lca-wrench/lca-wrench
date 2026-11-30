@@ -44,12 +44,18 @@ def workbook(sheets: dict[str, list[list]]) -> bytes:
     return out.getvalue()
 
 
+PUBLIC_HEAD = ["FLOW_uuid", "FLOW_name", "FLOW_casnumber", "LCIAMethod_location", "LCIAMethod_location_name",
+               "LCIAMethod_location_ISO2", "CF", "Unit", "FLOW_class0", "FLOW_class1", "FLOW_class2", "Scenario",
+               "LCIAMethod_type", "LCIAMethod_name"]
+
+
+def row(u, name, cas, cf, c1, c2):
+    """A row of GLAM's public midpoint sheet."""
+    return [u, name, cas, "GLO", "Global", "GLO", cf, "PAF.m3.d/kg", "Emissions", c1, c2, None, "Midpoint", CAT]
+
+
 def public_xlsx() -> bytes:
-    head = ["FLOW_uuid", "FLOW_name", "FLOW_casnumber", "LCIAMethod_location", "LCIAMethod_location_name",
-            "LCIAMethod_location_ISO2", "CF", "Unit", "FLOW_class0", "FLOW_class1", "FLOW_class2", "Scenario",
-            "LCIAMethod_type", "LCIAMethod_name"]
-    row = lambda u, name, cas, cf, c1, c2: [u, name, cas, "GLO", "Global", "GLO", cf, "PAF.m3.d/kg", "Emissions", c1, c2,  # noqa: E731
-                                            None, "Midpoint", CAT]
+    head = PUBLIC_HEAD
     return workbook({"CF_GLAM_midpoint": [head,
                                           row(U_WATER, "cadmium (ii)", "0" + CD, "8.0000E+00", "Emissions to water", "Emissions to fresh water"),
                                           row(U_AIR, "cadmium (ii)", "0" + CD, 5.0, "Emissions to air", "Emissions to air, unspecified"),
@@ -166,3 +172,33 @@ def test_api(flows):
     ids = [f["id"] for f in r.json()["glam"]["files"]]
     assert c.post("/api/glam/unload", json={"name": ids[0]}).status_code == 200
     assert len(c.post("/api/glam/write").json()["glam"]["files"]) == 1
+
+
+# ---------- BAFU 2025's flows: codes of their own, ecoinvent's names (flowmap.named) ----------
+
+BAFU_BIO = "BAFU-2025-biosphere"
+BENZENE_EF = "08a91e70-3ddc-11dd-9207-0050c2490048"  # benzene, emissions to fresh water, in the EF 3.1 flow list
+U_XYLENE, U_EB1, U_EB2 = (str(uuid.uuid5(uuid.NAMESPACE_URL, f"lca-wrench-test-glam-{n}")) for n in ("xyl", "eb1", "eb2"))
+
+
+def bafu(name, cats):
+    return next(f.id for f in bd.Database(BAFU_BIO) if f["name"] == name and tuple(f["categories"]) == tuple(cats))
+
+
+def test_bafu_flows_by_name_and_cas(flows):
+    """BAFU 2025's flows reach GLAM's EF flows by the name of the flow mapping's ecoinvent flow (benzene to a river is
+    ecoinvent's benzene to surface water, EF's to fresh water), else by CAS number and compartment where the workbook
+    has one EF flow with them (xylene); with two (ethylbenzene) none, and none in another compartment."""
+    water = ("Emissions to water", "Emissions to fresh water")
+    book = workbook({"CF_GLAM_midpoint": [PUBLIC_HEAD, row(BENZENE_EF, "benzene", "0000071-43-2", 2.5, *water),
+                                          row(U_XYLENE, "xylene", "0001330-20-7", 4.0, *water),
+                                          row(U_EB1, "ethylbenzene", "0000100-41-4", 1.0, *water),
+                                          row(U_EB2, "ethylbenzene, other", "0000100-41-4", 2.0, *water)]})
+    glam.store(glam.read(book), "GLAM_EQ_FW_Ecotoxicity.xlsx")
+    assert glam.write_methods()["methods"] == [list(METHOD)]
+    got = {r[0]: r[1] for r in bd.Method(METHOD).load()}
+    river = ("emissions to water", "river")
+    assert got[bafu("Benzene", river)] == pytest.approx(2.5)  # by name
+    assert got[bafu("Xylene", river)] == pytest.approx(4.0)  # by CAS number and compartment
+    assert bafu("Benzene, ethyl-", river) not in got  # two EF flows with that CAS number: which one is unsure
+    assert bafu("Xylene", ("emissions to air", "high. pop.")) not in got  # the workbook has no factor to air here

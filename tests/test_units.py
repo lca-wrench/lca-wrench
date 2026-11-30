@@ -473,6 +473,29 @@ def land_flows():
         del bd.databases[db]
 
 
+def test_land_use_flows_of_bafu_2025():
+    """BAFU 2025's land use flows, codes of their own: by the name of the flow mapping's ecoinvent flow, else by their
+    own name in EF 3.1's words; none for water and the sea."""
+    bd.projects.set_current(TEST_PROJECT)
+    got = {i: (h, k, s) for i, h, k, s in unit_tables._land_flows()}
+
+    def classes(name):
+        ids = [f.id for f in bd.Database(BIO) if f["name"] == name]
+        assert ids, name
+        return {got.get(i) for i in ids}
+
+    assert classes("Occupation, annual crop, non-irrigated, intensive") == {("Cropland_Intense", "occ", 1.0)}
+    assert classes("Transformation, from forest, natural") == {("Managed_forest_Minimal", "tra", -1.0)}
+    assert classes("Occupation, traffic area, rail network, CH") == {("Urban_Intense", "occ", 1.0)}  # a country at the end
+    assert classes("Occupation, forest, intensive, normal") == {("Managed_forest_Intense", "occ", 1.0)}  # ecoinvent 2
+    assert classes("Transformation, from pasture and meadow") == {("Pasture_Intense", "tra", -1.0)}
+    assert classes("Occupation, seabed, infrastructure") == {None}
+    assert unit_tables._land_by_name("Transformation, from annual crop, non-irrigated, fallow") == (
+        "Cropland_Minimal", "tra", -1.0)
+    assert unit_tables._land_by_name("Occupation, water bodies, artificial") is None
+    assert len(got) > 100  # of BAFU 2025's 152 land use flows (and the EF ones of other tests' lists)
+
+
 def test_land_use_by_ecoregion(layer, tmp_path, cleanup, land_flows):  # noqa: F811
     eco, glo = scherer_csvs(tmp_path)
     t = unit_tables.read(eco)
@@ -487,7 +510,9 @@ def test_land_use_by_ecoregion(layer, tmp_path, cleanup, land_flows):  # noqa: F
     rows = {r[0]: r[1] for r in bd.Method(method).load()}
     f = land_flows
     # the global factors weighted by land use (not by ecoregion area); transformation from a class negative
-    assert rows == {f["occ-arable"]: 5.0, f["from-forest"]: -2.0 * 30.0, f["to-arable"]: 5.0 * 30.0}
+    # (the method also holds the land use flows of BAFU 2025, test_land_use_flows_of_bafu_2025)
+    assert {i: rows.get(i) for i in f.values()} == {f["occ-arable"]: 5.0, f["from-forest"]: -2.0 * 30.0,
+                                                   f["to-arable"]: 5.0 * 30.0, f["occ-glacier"]: None}
     models.create_database(MODEL_DB)
 
     def proc(label, loc, flow, point=None):

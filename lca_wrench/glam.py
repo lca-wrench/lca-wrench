@@ -13,7 +13,9 @@ category (beta 1.1, Zenodo record 20630461, 24 June 2026, CC BY 4.0):
   researcher's average factors of the compartments behind it, COMPARTMENTS).
 
 LCA Wrench reads a public workbook into Brightway methods of the open project (family "GLAM"): the EF 3.1 flows by
-their UUID, ecoinvent's through the flow mapping. With the researcher workbook of the same category loaded too, each
+their UUID, ecoinvent's through the flow mapping, the flows of a list with ecoinvent's names but codes of its own
+(BAFU 2025) by the name of the ecoinvent flow (flowmap.named), else by their CAS number and compartment where the
+workbook has one EF flow with them. With the researcher workbook of the same category loaded too, each
 metal flow also gets one row per freshwater type, ``(flow, factor, ("freshwater", type))``: GLAM's own construction
 of the public factor (the mean over the compartments behind it) with the type's factors instead of the average. A
 process gets the factor of its freshwater type (``lca_wrench_freshwater``: neutral, alkaline or acidic; regional.py);
@@ -309,22 +311,23 @@ def write_methods(category: str | None = None) -> dict:
         uuids = {row[0] for rows in table["methods"].values() for row in rows}
         codes = {u: [u, *factor_files._mapped(u)] for u in uuids}
         ids = factor_files._flow_ids({c for cs in codes.values() for c in cs})
+        extra = _named_flows(table)  # BAFU 2025's flows: by ecoinvent's name, else by CAS number and compartment
         for key, rows in table["methods"].items():
             data, seen, n_typed = [], set(), 0
             for uuid, cf, cas_no, compartment, _name, loc in rows:
+                targets = [fid for c in codes[uuid] for fid in ids.get(c, ())] + extra.get(uuid, [])
                 if loc:  # a factor for a country (GLAM's regionalized categories): a row with that location
-                    data.extend((fid, cf, loc) for c in codes[uuid] for fid in ids.get(c, ()))
+                    data.extend((fid, cf, loc) for fid in targets)
                     continue
                 types = by_type(res, key, cas_no, compartment, cf) if res else {}
-                for c in codes[uuid]:
-                    for fid in ids.get(c, ()):
-                        if fid in seen:
-                            continue  # two EF flows mapped onto one ecoinvent flow: the first one's factor
-                        seen.add(fid)
-                        data.append((fid, cf))
-                        for t, v in types.items():
-                            data.append((fid, v, (LEVEL, t)))
-                        n_typed += bool(types)
+                for fid in targets:
+                    if fid in seen:
+                        continue  # two EF flows mapped onto one ecoinvent flow: the first one's factor
+                    seen.add(fid)
+                    data.append((fid, cf))
+                    for t, v in types.items():
+                        data.append((fid, v, (LEVEL, t)))
+                    n_typed += bool(types)
             if not data:
                 continue
             name = method_name(table["category"], key, table["methods"])
@@ -344,6 +347,36 @@ def write_methods(category: str | None = None) -> dict:
         regional.forget()
         engine.bump_all()
     return {"methods": written, "flows": flows, "typed": typed}
+
+
+def _named_flows(table: dict) -> dict[str, list[int]]:
+    """{EF 3.1 UUID: [flow ids]} of the flows of lists with ecoinvent's names but codes of their own (BAFU 2025): by
+    the name of the mapping's ecoinvent flow, else by CAS number and the EF compartment their compartment translates
+    to, where the workbook has exactly one EF flow with that CAS number in that compartment."""
+    from bw2data.backends import ActivityDataset as AD
+
+    from . import flowmap
+
+    named = flowmap.named()
+    out: dict[str, list[int]] = {}
+    for i, (t, _c) in named.items():
+        if t:
+            out.setdefault(t["uuid"], []).append(i)
+    rest = [i for i, (t, c) in named.items() if not t and c]
+    if not rest:
+        return out
+    by_cas: dict[tuple, set] = {}
+    for rows in table["methods"].values():
+        for uuid, _cf, cas_no, compartment, _name, loc in rows:
+            if cas_no and not loc:
+                by_cas.setdefault((cas_no, compartment), set()).add(uuid)
+    for k in range(0, len(rest), 900):
+        for i, data in AD.select(AD.id, AD.data).where(AD.id << rest[k:k + 900]).tuples():
+            c = cas((data or {}).get("CAS number"))
+            hit = by_cas.get((c, named[i][1][-1])) if c else None
+            if hit and len(hit) == 1:
+                out.setdefault(next(iter(hit)), []).append(int(i))
+    return out
 
 
 def info() -> dict:
