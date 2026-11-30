@@ -80,6 +80,10 @@ For each flow with factors by location, the activity's location decides; the fir
    2. the output of the dataset's industry in each country, from the project's EXIOBASE (see below);
    3. equal weights (BAFU without EXIOBASE, a dataset without a sure industry).
 
+   An EXIOBASE dataset in one of EXIOBASE's five rest-of-world regions (WA, WE, WF, WL, WM) is such a region as
+   well: the countries of that region, weighted by their GDP, the same countries and shares as below. Only datasets
+   of an EXIOBASE database count, since WF is also the country code of Wallis and Futuna.
+
    A country of the region without a factor of its own counts with the method's normal factor.
 4. **GLO, RoW and unknown locations** keep the method's **normal factor**: the result without factors by location.
    For RoW this is the world average; BAFU uses OCE for the oceans (ships), so OCE is not taken as Oceania.

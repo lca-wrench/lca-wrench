@@ -91,7 +91,7 @@ function locTable(r) {
   const max = Math.max(...rows.map(x => Math.abs(x.value)), 1e-300);
   const sign = v => v > 0 ? '+' : v < 0 ? '−' : '';
   const num = v => Math.abs(v) >= 1e-4 || !v ? nf(v) : v.toExponential(2).replace('e', ' e');  // tiny changes readable
-  const weighting = { volume: t('nach Produktionsmenge'), exiobase: t('nach Produktion der Branche laut EXIOBASE'), equal: t('gleich gewichtet'), mixed: t('je nach Datensatz anders gewichtet') };
+  const weighting = { volume: t('nach Produktionsmenge'), exiobase: t('nach Produktion der Branche laut EXIOBASE'), gdp: t('nach BIP'), equal: t('gleich gewichtet'), mixed: t('je nach Datensatz anders gewichtet') };
   const how = x => x.how === 'own' ? t('Faktor des Orts') : x.how === 'country' ? t('Faktor des Landes')
     : x.how === 'region' ? t('Mittel der Länder, {w}', { w: weighting[x.weighting] || weighting.equal })
       : x.kind === 'rest' || x.kind === 'global' ? t('normaler Faktor (Weltmittel)') : t('normaler Faktor');

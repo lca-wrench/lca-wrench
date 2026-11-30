@@ -628,3 +628,40 @@ def test_region_weighted_by_exiobase_output(exio_like):
     equal = np.mean([10.0 if c == "DE" else 2.0 if c == "FR" else 1.0 for c in members])
     assert S.score({odd: 1.0}, M_PV) == pytest.approx(equal, rel=1e-12)
     assert S.bg.places().column(S.bg.act_col[odd]).weighting == "equal"
+
+
+def test_exiobase_rest_of_world_location(co2):
+    """An EXIOBASE dataset in "RoW Europe" (WE): the average over that region's countries, weighted by GDP. Elsewhere
+    WF stays a country code (Wallis and Futuna)."""
+    from lca_wrench import sectors
+
+    bd.projects.set_current(TEST_PROJECT)
+    exio = "zz EXIOBASE rest test"
+    if exio in bd.databases:
+        del bd.databases[exio]
+    name = sectors.data()["exiobase_sectors"][STEEL]
+    f = bd.get_node(id=co2[0]).key
+    bd.Database(exio).write({(exio, loc): {
+        "name": name, "reference product": name, "location": loc, "unit": "million €", "type": "process",
+        "production volume": v, "exchanges": [{"input": (exio, loc), "amount": 1.0, "type": "production"},
+                                              {"input": f, "amount": 1.0, "type": "biosphere"}]}
+        for loc, v in (("DE", 300.0), ("WE", 150.0))})
+    mt = ("zz Regional Test", "CO2 rest of Europe")
+    bd.Method(mt).register(unit="kg CO2")
+    bd.Method(mt).write([(co2[0], 1.0), (co2[0], 5.0, "UA"), (co2[0], 10.0, "DE")])
+    try:
+        S = engine.alone(exio)
+        we, de = (bd.get_node(database=exio, code=c).id for c in ("WE", "DE"))
+        members = sectors.output_weights().members["WE"]
+        total = sum(regions.gdp(c) or 0.0 for c in members)
+        assert "DE" not in members and "UA" in members
+        assert S.score({we: 1.0}, mt) == pytest.approx(1.0 + 4.0 * regions.gdp("UA") / total, rel=1e-12)
+        assert S.score({de: 1.0}, mt) == pytest.approx(10.0, rel=1e-12)  # an EXIOBASE country: its own factor
+        place = S.bg.places().column(S.bg.act_col[we])
+        assert place.kind == "region" and place.weighting == "gdp"
+        loc = {r["location"]: r for r in analysis.contributions(S, we, 1.0, mt)["by_location"]}
+        assert loc["WE"]["name"] == "RoW Europe" and loc["WE"]["how"] == "region"
+        assert regional.place_of("WF").kind == "country"  # outside EXIOBASE: Wallis and Futuna
+    finally:
+        bd.Method(mt).deregister()
+        del bd.databases[exio]

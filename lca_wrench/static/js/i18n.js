@@ -834,6 +834,7 @@ const EN = {
   'nach Produktionsmenge': 'by production volume',
   'gleich gewichtet': 'weighted equally',
   'nach Produktion der Branche laut EXIOBASE': 'by the output of its industry in EXIOBASE',
+  'nach BIP': 'by GDP',
   'je nach Datensatz anders gewichtet': 'weighted differently by dataset',
   'Faktor des Orts': 'Factor of the location',
   'Faktor des Landes': 'Factor of the country',

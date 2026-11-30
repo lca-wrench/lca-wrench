@@ -85,6 +85,15 @@ def contributions(S: System, node_id: int, amount: float, method: tuple, top: in
     }
 
 
+def _place_name(p) -> str | None:
+    """A country's name, or an EXIOBASE rest-of-world region's ("RoW Europe") where it is one."""
+    from . import sectors
+
+    if p.kind == "region" and p.location in sectors.REST.values():
+        return sectors.data()["exiobase_regions"].get(p.location)
+    return regions.name(p.location)
+
+
 PLACE_HOW = {regional.OWN: "own", regional.COUNTRY: "country", regional.REGION: "region", regional.NORMAL: "normal"}
 
 
@@ -120,7 +129,7 @@ def by_location(S: System, method: tuple, x: np.ndarray, by_col: np.ndarray | No
     out = []
     for k in np.flatnonzero(count):
         p, w = first[int(k)], weightings.get(int(k), set())
-        out.append({"location": p.location, "name": regions.name(p.location), "kind": p.kind, "value": float(value[k]),
+        out.append({"location": p.location, "name": _place_name(p), "kind": p.kind, "value": float(value[k]),
                     "regional": float(part[k]), "processes": int(count[k]), "how": PLACE_HOW[int(best[k])],
                     "weighting": "mixed" if len(w) > 1 else (next(iter(w)) if w else None)})
     out.sort(key=lambda r: -abs(r["value"]))

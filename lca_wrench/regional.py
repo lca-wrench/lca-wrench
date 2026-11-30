@@ -21,7 +21,8 @@ The factor of a flow for an activity follows the activity's location; the first 
 3. a region (RER, ENTSO-E, RAS …) without a factor of its own: the average over its countries (regions.members),
    weighted by the production volumes of the datasets with the same name and product in those countries (ecoinvent
    records them), else by the output of the dataset's industry in each country from the project's EXIOBASE
-   (sectors.OutputWeights), else equally. A country without a factor counts with the normal factor;
+   (sectors.OutputWeights), else equally. An EXIOBASE dataset in one of its rest-of-world regions (WA, WE, WF, WL,
+   WM) is a region too: its countries weighted by GDP. A country without a factor counts with the normal factor;
 4. GLO, RoW and anything else: the method's normal factor, the result without this module.
 
 The normal factor is the one the calculation uses anyway (the method's global factor, with the flow mapping and the
@@ -246,14 +247,15 @@ class Place:
     location: str
     kind: str  # "country", "subnational", "region", "global", "rest", "unknown"
     weights: tuple[tuple[str, float], ...] = ()
-    weighting: str | None = None  # region: "volume", "exiobase" or "equal"
+    weighting: str | None = None  # region: "volume", "exiobase", "gdp" (EXIOBASE's rest of the world) or "equal"
 
 
 def place_of(location: str | None, volumes: dict[str, float] | None = None,
-             output: dict[str, float] | None = None) -> Place:
+             output: dict[str, float] | None = None, members=None, output_kind: str = "exiobase") -> Place:
     """The place of an activity at `location`. For a region, its countries are weighted by `volumes` (production
     volume by country of the datasets with the same name and product), else by `output` (the output of the dataset's
-    sector by country, from EXIOBASE), else equally."""
+    sector by country, from EXIOBASE; or `output_kind`), else equally. `members`: the countries of a region the code
+    does not name by itself (EXIOBASE's rest-of-world regions)."""
     loc = (location or "").strip()
     if not loc:
         return Place("", "unknown")
@@ -261,17 +263,18 @@ def place_of(location: str | None, volumes: dict[str, float] | None = None,
         return Place(loc, "global")
     if loc == REST:
         return Place(loc, "rest")
-    if regions.is_country(loc):
-        return Place(loc, "country")
-    country = regions.country_of(loc)
-    if country:
-        return Place(loc, "subnational", ((country, 1.0),))
-    members = regions.members(loc)
+    if members is None:
+        if regions.is_country(loc):
+            return Place(loc, "country")
+        country = regions.country_of(loc)
+        if country:
+            return Place(loc, "subnational", ((country, 1.0),))
+        members = regions.members(loc)
     if not members:
         return Place(loc, "unknown")
     w, how = {c: v for c, v in (volumes or {}).items() if c in members and v > 0}, "volume"
     if not w:
-        w, how = {c: v for c, v in (output or {}).items() if c in members and v > 0}, "exiobase"
+        w, how = {c: v for c, v in (output or {}).items() if c in members and v > 0}, output_kind
     if not w:
         w, how = {c: 1.0 for c in members}, "equal"
     total = sum(w.values())
@@ -282,10 +285,10 @@ class Places:
     """The places of a matrix's activity columns; columns at the same place share one entry."""
 
     def __init__(self, act_ids, info: dict[int, tuple], volumes: dict[int, float] | None = None, output=None,
-                 data: dict[int, dict] | None = None):
+                 data: dict[int, dict] | None = None, mrio: set[str] | frozenset[str] = frozenset()):
         """info: {activity id: (database, name, product, location)}; volumes: {activity id: production volume};
         output: sectors.OutputWeights of the project's EXIOBASE, with `data` (ISIC class, category) of the activities
-        in a region."""
+        in a region; mrio: the input-output databases (EXIOBASE), whose rest-of-world regions are regions."""
         by_product: dict[tuple, dict[str, float]] = {}  # (database, name, product) -> {country: production volume}
         for a, v in (volumes or {}).items():
             if not v or v <= 0 or a not in info:
@@ -300,11 +303,17 @@ class Places:
         self.index = np.zeros(len(act_ids), dtype=np.int64)
         for j, a in enumerate(act_ids):
             db, name, product, loc = info.get(int(a)) or (None, None, None, None)
-            vol, out = by_product.get((db, name, product)), None
-            members = regions.members(loc) if output is not None else None
-            if members and not any(c in members for c in (vol or ())):
-                out = _output(output, (data or {}).get(int(a)) or {}, name, product, members)
-            p = place_of(loc, vol, out)
+            if output is not None and db in mrio and loc in output.members:
+                # an EXIOBASE rest-of-world region (WF is also Wallis and Futuna's code, so only in EXIOBASE): its
+                # countries, weighted by GDP as when its output is shared among them
+                ms = output.members[loc]
+                p = place_of(loc, None, {c: output.share.get(c, 0.0) for c in ms}, frozenset(ms), "gdp")
+            else:
+                vol, out = by_product.get((db, name, product)), None
+                members = regions.members(loc) if output is not None else None
+                if members and not any(c in members for c in (vol or ())):
+                    out = _output(output, (data or {}).get(int(a)) or {}, name, product, members)
+                p = place_of(loc, vol, out)
             if p not in seen:
                 seen[p] = len(self.places)
                 self.places.append(p)
@@ -368,17 +377,20 @@ def places_for(act_ids, info: dict[int, tuple] | None = None, volumes: bool = Tr
     databases with an activity in a region; without, regions are weighted equally (enough to group by location).
     databases: the databases the activities are in, if known (quicker)."""
     info = info if info is not None else activity_info(act_ids, full=volumes, databases=databases)
-    vol, output, data = {}, None, {}
+    vol, output, data, mrio = {}, None, {}, set()
     if volumes:
+        from . import backgrounds, sectors
+
         dbs = {db for db, _n, _p, loc in info.values() if db and regions.members(loc)}
         vol = production_volumes(dbs) if dbs else {}
-        if dbs:
-            from . import sectors
-
+        # EXIOBASE datasets in one of its rest-of-world regions (WA, WE, WF, WL, WM)
+        rest = set(sectors.REST.values())
+        mrio = {db for db, _n, _p, loc in info.values() if loc in rest and backgrounds.kind(db) == "mrio"}
+        if dbs or mrio:
             output = sectors.output_weights()
             if output is not None:  # the ISIC class and category of the datasets in a region, for their industry
                 data = activity_data([a for a, (_db, _n, _p, loc) in info.items() if regions.members(loc)])
-    return Places(act_ids, info, vol, output, data)
+    return Places(act_ids, info, vol, output, data, mrio)
 
 
 def activity_data(ids) -> dict[int, dict]:
