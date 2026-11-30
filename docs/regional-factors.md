@@ -141,6 +141,34 @@ units are the loaded layer's (their watersheds agree).
   global counterpart of the table's location-unweighted factors. A process with coordinates gets its unit's factor, a
   country the area-weighted mean over its units, a region the average of its countries, GLO and RoW the global mean.
 
+**Water scarcity per watershed, AWARE 1.2** (WULCA; Boulay et al. 2018): "AWARE_watersheds_v12_….xlsx", sheet
+AWARE100, the annual factor for unspecified use (`YR_TOT`) of the 11,050 WaterGAP watersheds (`BAS34S_ID`, the
+layer's watersheds; 10,337 with data) and each watershed's water consumption. It writes no method of its own: it
+applies to the EF 3.1 water use methods of the project, on their flows with AWARE's world factor ±42.95
+(withdrawals positive, releases negative, as EF counts them); a country copy of a flow keeps its own factor. A process
+with coordinates gets its watershed's factor (near Zurich 0.761 instead of 42.95). A country gets the mean over its
+units weighted by consumption, a watershed's consumption shared among its units by area (Switzerland 1.71). AWARE's
+own country factors weigh consumption by grid cell; where the JRC's EF 3.1 country factors are loaded, they win for a
+country, and the watershed factor applies to processes with coordinates.
+
+**Land use per ecoregion** (Scherer, Rosa, Sun, Michelsen, De Laurentiis, Marques 2023, "Biodiversity impact
+assessment considering land use intensities and fragmentation", data on Zenodo, doi 10.5281/zenodo.10114493,
+CC BY 4.0; the land use model of GLAM): "CF_domain.csv" gives the potentially disappeared fraction of species
+(all eukaryotes) per WWF ecoregion (825; `eco_id` 10101 in realm AA is `AA0101`) and land use class (cropland,
+pasture, plantation, managed forest, urban; minimal, light or intense use), for occupation and transformation,
+average and marginal, regional and global. "CF_domain_global.csv" adds the global factors weighted by land use, as
+GLAM uses them; without it, the normal factor is the area-weighted mean over the layer. Loading writes four methods,
+"Scherer et al. 2023 · Land use, biodiversity · Average / Marginal, global / regional PDF" (PDF·yr). A land use flow's
+class follows GLAM's matching of the EF 3.1 land use types (`unit_tables.LAND_TYPES`, from GLAM's matching table
+V1.0.2024.10): EF 3.1 flows by name ("Forest, Natural" occupation, "From Arable" and "To Arable" transformation), the
+ecoinvent flows through the flow mapping to EF 3.1. Transformation from a class counts negative, to a class
+positive. Land use types GLAM does not match (glacier, water bodies, seabed) get no factor. Near Zurich (Western
+European broadleaf forests, PA0445), intensive arable land occupies 1.14e-15 PDF·yr per m²·yr (global PDF, average).
+
+GLAM's own files (the public 1.1 beta, the researcher files and the 1.0 release V1.0.2024.10) give land use and water
+consumption only per country; the native data they name are Scherer et al. (ecoregions) and, for water, Pierrat et
+al. 2023 on basins of their own, which are not the layer's watersheds.
+
 **A table of your own** (CSV with `,` or `;`, or XLSX): a key column `BAS34S_ID` (watershed), `eco_code` (WWF
 terrestrial ecoregion, e.g. PA0445; numbers there read as marine ecoregions, as `ECO_CODE` in the layer), `OBJECTID`
 (unit) or `F_CODE` (FAO area); a column `flow` with the flow's UUID or code (ecoinvent flows also through the flow
@@ -304,16 +332,19 @@ written, the factors by type (GLAM's mean over the compartments behind a public 
 (exact), that bw2calc keeps GLAM's average, and the API. `tests/test_units.py` writes a PM table in Oberschelp's
 layout and a table by watershed for the same stand-in layer and checks the heights by compartment, the methods
 written, their normal factor (the area-weighted mean), processes at a point, in a country, in a region and without a
-unit, the effect models, removing the table, and the API. The reading of the real layer (50,626 units; Zurich, Madrid,
+unit, the effect models, removing the table, and the API; an AWARE table on a water use method (watershed at a
+point, withdrawals and releases, the consumption-weighted country mean, a country copy left alone, the world factor
+where no watershed has one); Scherer et al.'s tables (eco_id to the WWF code, the global factors by land use weighting,
+the four methods, occupation and transformation with their signs, processes at a point and per country). The reading of the real layer (50,626 units; Zurich, Madrid,
 Sydney, Manaus, the North Sea, Simferopol) and of the real GLAM workbooks was checked on this computer; neither is in
 the repository.
 
 ## Not yet
 
 - A map of the result by location (the location picker for activities is designed separately).
-- Real tables by watershed or ecoregion (AWARE, LC-IMPACT, GLAM's researcher files) are not loaded yet: the loader
-  is there, tested on made-up tables. Area weights for the country means; AWARE's own country factors weigh by
-  consumption.
+- Country means are area-weighted (AWARE: consumption by watershed, shared by area); the published country factors
+  weigh by grid cell, so they differ (AWARE Switzerland: 1.71 here).
+- Water consumption per watershed for ecosystems (GLAM, Pierrat et al. 2023): its basins are not the layer's.
 - PM by month or by day and night (the PM table has them); only the annual averages are kept.
 - Freshwater types by place: a map of GLAM's types by watershed would give every process its type from its location.
 - RoW as the countries the sibling datasets leave out, instead of the world average.

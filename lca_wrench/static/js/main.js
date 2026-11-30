@@ -815,13 +815,17 @@ document.addEventListener('change', ev => {
       resetErgebnis(); S.setupRes = null; await loadView(); render();
     }
     else if (el.id === 'unitsFile') {
-      const f = el.files[0]; el.value = ''; if (!f) return;
-      toast(t('Lese «{name}» … (einige Minuten)', { name: f.name }));
-      const r = await fetch(`/api/units/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: f });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+      const files = [...el.files]; el.value = ''; if (!files.length) return;
+      let d = null, count = 0;
+      for (const f of files) {  // e.g. Scherer et al.'s ecoregion and global tables together
+        toast(t('Lese «{name}» … (einige Minuten)', { name: f.name }));
+        const r = await fetch(`/api/units/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: f });
+        d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+        count = d.written.count;
+      }
       await loadState(d.state); resetErgebnis(); S.setupRes = null; await loadView(); render();
-      toast(t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(d.written.count) }));
+      toast(d.entry.kind === 'aware' ? t('AWARE geladen: gilt für die Wassernutzung von EF 3.1.') : t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(count) }));
     }
     else if (el.id === 'glamFile') {
       const files = [...el.files]; el.value = ''; if (!files.length) return;

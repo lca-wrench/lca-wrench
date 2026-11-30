@@ -554,8 +554,19 @@ class Layer:
         cuniq, cinv = self.levels["country"]
         ok = cinv >= 0
         k = len(cuniq)
-        total = np.bincount(cinv[ok], weights=self.weight[ok], minlength=k)
-        weighted = np.bincount(cinv[ok], weights=(np.where(known, per_unit, normal) * self.weight)[ok], minlength=k)
+        w = self.weight
+        ids_weight = getattr(values, "weights", None)
+        if ids_weight is not None and level in self.levels:  # e.g. AWARE: each watershed's consumption, by area
+            uniq, inv = self.levels[level]
+            has = inv >= 0
+            wv = np.array([ids_weight.get(str(i), 0.0) for i in uniq], dtype=float)
+            area = np.bincount(inv[has], weights=self.weight[has], minlength=len(uniq))
+            w2 = np.zeros(self.n)
+            w2[has] = wv[inv[has]] * self.weight[has] / np.where(area[inv[has]] > 0, area[inv[has]], 1.0)
+            by_country = np.bincount(cinv[ok], weights=w2[ok], minlength=k)
+            w = np.where(by_country[np.maximum(cinv, 0)] > 0, w2, self.weight)  # a country without any: by area
+        total = np.bincount(cinv[ok], weights=w[ok], minlength=k)
+        weighted = np.bincount(cinv[ok], weights=(np.where(known, per_unit, normal) * w)[ok], minlength=k)
         some = np.bincount(cinv[ok & known], minlength=k) > 0
         return {str(cuniq[j]): float(weighted[j] / total[j]) for j in np.flatnonzero(some & (total > 0))}
 

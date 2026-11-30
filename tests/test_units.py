@@ -167,3 +167,164 @@ def test_api(layer, tmp_path, cleanup):  # noqa: F811
     fid = r.json()["entry"]["id"]
     assert c.post("/api/units/write").json()["written"]["count"] == 3
     assert c.post("/api/units/unload", json={"name": fid}).json()["files"] == []
+
+
+# ---------- AWARE per watershed, on a water use method with EF's world factor ----------
+
+def aware_xlsx(tmp_path):
+    """The layout of AWARE_watersheds_v12: sheet AWARE100, YR_TOT per BAS34S_ID, the consumption, -99999 for no data."""
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    wb.active.title = "Info"
+    ws = wb.create_sheet("AWARE100")
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    ws.append(["FID", "BAS34S_ID", "BASIN0_ID", "CONSUMPTION", "Area m2", "FILTER", *months, "YR_NONIRRI", "YR_IRRI",
+               "YR_TOT", "YR_IRRI_isweighted"])
+    for fid, (basin, cons, cf) in enumerate(((100, 1.0, 10.0), (200, 3.0, 20.0), (300, 5.0, -99999))):
+        ws.append([fid, basin, basin, cons, 1e8, 1, *[cf] * 12, cf, cf, cf, "false"])
+    path = tmp_path / "AWARE_watersheds_v12_20240531.xlsx"
+    wb.save(path)
+    return path
+
+
+@pytest.fixture
+def co2_flows():
+    bd.projects.set_current(TEST_PROJECT)
+    return [f.id for f in bd.Database(BIO) if f["name"] == "Carbon dioxide, fossil"]
+
+
+@pytest.fixture
+def water_method(co2_flows):
+    """A water use method as EF 3.1 counts it: a withdrawal at +42.95, a release at -42.95, a country copy at 1.34."""
+    name = ("zz Units Test", "EF v3.1", "Water use")
+    w, r, other = co2_flows[:3]
+    m = bd.Method(name)
+    m.register(unit="m3 world eq. deprived")
+    m.write([(w, 42.95), (r, -42.95), (other, 1.34)])
+    yield name, w, r, other
+    bd.Method(name).deregister()
+
+
+def test_aware_on_water_use(layer, tmp_path, cleanup, water_method):  # noqa: F811
+    name, w, r, other = water_method
+    t = unit_tables.read(aware_xlsx(tmp_path))
+    assert t["kind"] == "aware" and t["factors"] == {"100": 10.0, "200": 20.0}  # no data: left out
+    unit_tables.store(t, "AWARE_watersheds_v12_20240531.xlsx")
+    assert unit_tables.write_methods()["count"] == 0  # no method of its own
+    T = regional.table(name)
+    assert set(T.spatial) == {w, r}  # the flows with the world factor; the country copy keeps its own
+    models.create_database(MODEL_DB)
+
+    def proc(label, loc, flow, point=None):
+        p = int(models.create_process(MODEL_DB, label, "cubic meter", loc))
+        models.add_exchange(p, flow, 1.0)
+        if point:
+            models.update_process(p, {"lca_wrench_lat": point[0], "lca_wrench_lon": point[1]})
+        return p
+
+    a2, a3 = area_of(1), area_of(2)
+    # a country's mean weighted by consumption: watershed 200's consumption shared by area between CH and DE
+    w1, w2 = 1.0, 3.0 * a2 / (a2 + a3)
+    ch = (10.0 * w1 + 20.0 * w2) / (w1 + w2)
+    cases = {proc("withdrawal at a point", "DE", w, (46.5, 7.0)): 10.0,
+             proc("release at a point", "DE", r, (46.5, 7.0)): -10.0,
+             proc("withdrawal in CH", "CH", w): ch, proc("withdrawal in DE", "DE", w): 20.0,
+             proc("withdrawal in GR", "GR", w): 42.95,  # no watershed with a factor there: the world factor
+             proc("country copy at a point", "DE", other, (46.5, 7.0)): 1.34}
+    S = models.system()
+    for p, want in cases.items():
+        rel = 1e-7 if want in (42.95, 1.34) else 1e-9
+        assert S.score({p: 1.0}, name) == pytest.approx(want, rel=rel), bd.get_node(id=p)["name"]
+
+
+# ---------- land use per ecoregion (Scherer et al. 2023) ----------
+
+LAND = {"Cropland_Intense": {"PA0445": 2.0, "PA0402": 4.0, "PA1201": 6.0},
+        "Managed_forest_Minimal": {"PA0445": 1.0, "PA0402": 1.0, "PA1201": 3.0}}
+LAND_GLOBAL = {"Cropland_Intense": 5.0, "Managed_forest_Minimal": 2.0}
+SCALE = {"CF_occ_avg_glo": 1.0, "CF_occ_avg_reg": 1e3, "CF_occ_mar_glo": 1.5, "CF_occ_mar_reg": 1.5e3,
+         "CF_tra_avg_glo": 30.0, "CF_tra_avg_reg": 3e4, "CF_tra_mar_glo": 45.0, "CF_tra_mar_reg": 4.5e4}
+
+
+def _q(s):
+    return '"' + s + '"'
+
+
+def scherer_csvs(tmp_path):
+    cols = list(SCALE)
+    eco = tmp_path / "CF_domain.csv"
+    head = ["realm", "biome", "eco_id", "eco_name", "species_group", "kingdom", "habitat_id", "habitat", *cols,
+            "quality_reg", "quality_glo"]
+    lines = [",".join(_q(h) for h in head)]
+    for habitat, by_eco in LAND.items():
+        for code, v in by_eco.items():
+            eco_id = 80000 + int(code[2:])
+            lines.append(",".join([_q(code[:2]), code[2:4], str(eco_id), _q("Forêts"), _q("Eukaryota"), "NA", "2",
+                                   _q(habitat), *(repr(v * SCALE[c]) for c in cols), _q("original"), _q("original")]))
+    eco.write_bytes("\n".join(lines).encode("cp1252"))  # Scherer's ecoregion names are not UTF-8
+    glo = tmp_path / "CF_domain_global.csv"
+    ghead = ["species_group", "kingdom", "habitat_id", "habitat", *cols, "quality", "weighting"]
+    rows = [",".join([_q("Eukaryota"), "NA", "2", _q(h), *(repr(g * SCALE[c] * (1.0 if wt == "land_use" else 9.0))
+                                                           for c in cols), _q("original"), _q(wt)])
+            for h, g in LAND_GLOBAL.items() for wt in ("land_use", "ecoregion_area")]
+    glo.write_text("\n".join([",".join(_q(h) for h in ghead), *rows]), encoding="utf-8")
+    return eco, glo
+
+
+@pytest.fixture
+def land_flows():
+    """Land use flows named as in the EF 3.1 flow list."""
+    bd.projects.set_current(TEST_PROJECT)
+    db = "zz-units-land"
+    if db in bd.databases:
+        del bd.databases[db]
+    occ, tra = ("Land use", "Land occupation"), ("Land use", "Land transformation")
+    bd.Database(db).write({
+        (db, "occ-arable"): {"name": "Arable", "categories": occ, "unit": "square meter-year", "type": "natural resource"},
+        (db, "from-forest"): {"name": "From Forest, Natural", "categories": tra, "unit": "square meter", "type": "natural resource"},
+        (db, "to-arable"): {"name": "To Arable", "categories": tra, "unit": "square meter", "type": "natural resource"},
+        (db, "occ-glacier"): {"name": "Glacier", "categories": occ, "unit": "square meter-year", "type": "natural resource"},
+    })
+    yield {k: bd.get_node(database=db, code=k).id for k in ("occ-arable", "from-forest", "to-arable", "occ-glacier")}
+    bd.projects.set_current(TEST_PROJECT)
+    if db in bd.databases:
+        del bd.databases[db]
+
+
+def test_land_use_by_ecoregion(layer, tmp_path, cleanup, land_flows):  # noqa: F811
+    eco, glo = scherer_csvs(tmp_path)
+    t = unit_tables.read(eco)
+    assert t["part"] == "ecoregions" and t["ecoregions"]["Cropland_Intense"]["CF_occ_avg_glo"]["PA0445"] == 2.0
+    unit_tables.store(t, "CF_domain.csv")
+    entry = unit_tables.store(unit_tables.read(glo), "CF_domain_global.csv")
+    assert entry["global"] and entry["files"] == ["CF_domain.csv", "CF_domain_global.csv"]
+    w = unit_tables.write_methods(entry["id"])
+    assert [m[2] for m in w["methods"]] == ["Average, global PDF", "Average, regional PDF", "Marginal, global PDF",
+                                            "Marginal, regional PDF"]
+    method = (unit_tables.LAND_FAMILY, unit_tables.LAND_CATEGORY, "Average, global PDF")
+    rows = {r[0]: r[1] for r in bd.Method(method).load()}
+    f = land_flows
+    # the global factors weighted by land use (not by ecoregion area); transformation from a class negative
+    assert rows == {f["occ-arable"]: 5.0, f["from-forest"]: -2.0 * 30.0, f["to-arable"]: 5.0 * 30.0}
+    models.create_database(MODEL_DB)
+
+    def proc(label, loc, flow, point=None):
+        p = int(models.create_process(MODEL_DB, label, "kilogram", loc))
+        models.add_exchange(p, flow, 1.0)
+        if point:
+            models.update_process(p, {"lca_wrench_lat": point[0], "lca_wrench_lon": point[1]})
+        return p
+
+    cases = {proc("arable in PA0445", "DE", f["occ-arable"], (46.5, 7.0)): 2.0,
+             proc("arable in DE (PA0402)", "DE", f["occ-arable"]): 4.0,
+             proc("arable in CH", "CH", f["occ-arable"]): 2.0,  # both Swiss units lie in PA0445
+             proc("arable in GR", "GR", f["occ-arable"]): 6.0,  # both Greek units lie in PA1201
+             proc("arable in FR", "FR", f["occ-arable"]): 5.0,  # no unit: the global factor
+             proc("forest cleared in PA0445", "DE", f["from-forest"], (46.5, 7.0)): -1.0 * 30.0}
+    S = models.system()
+    for p, want in cases.items():
+        rel = 1e-7 if bd.get_node(id=p)["location"] == "FR" else 1e-9
+        assert S.score({p: 1.0}, method) == pytest.approx(want, rel=rel), bd.get_node(id=p)["name"]
+    marginal = (unit_tables.LAND_FAMILY, unit_tables.LAND_CATEGORY, "Marginal, regional PDF")
+    assert S.score({list(cases)[0]: 1.0}, marginal) == pytest.approx(2.0 * 1.5e3, rel=1e-9)

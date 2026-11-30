@@ -270,8 +270,9 @@ copy: a model process with coordinates (latitude and longitude in its data sheet
 the factor of the unit at its point, any other place the area-weighted mean over its country's units. A switch
 chooses the unit or the location code for processes with coordinates. Tables of factors per unit, watershed or
 ecoregion are loaded from a file: the PM health impacts of Oberschelp et al. (2020) for every unit of the layer
-(PM2.5, SO2, NOx, NH3 by emission height; one method per effect model), or a table of your own keyed by BAS34S_ID or
-eco_code.
+(PM2.5, SO2, NOx, NH3 by emission height; one method per effect model), AWARE 1.2 per watershed (applied to the
+EF 3.1 water use methods), the land use factors of Scherer et al. (2023) per ecoregion (the land use model of GLAM;
+four methods), or a table of your own keyed by BAS34S_ID or eco_code.
 
 **GLAM toxicity by freshwater type**: Start → Add methods reads GLAM's toxicity workbooks (UNEP Life Cycle
 Initiative, beta) into methods of the project; with GLAM's researcher workbooks, metal ions get factors for three

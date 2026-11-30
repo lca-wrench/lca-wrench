@@ -791,7 +791,7 @@ async def post_units_load(request: Request, name: str = ""):
     """Load a table of factors by spatial unit (the user's file, as the body; streamed to disk, as the PM table of
     the universal layer is some 600 MB) and write its methods into the open project (unit_tables.py)."""
     unit_tables.folder().mkdir(parents=True, exist_ok=True)
-    tmp = unit_tables.folder() / f"upload-{uuid.uuid4().hex}.tmp"
+    tmp = unit_tables.folder() / f"upload-{uuid.uuid4().hex}{Path(name).suffix.lower() or '.tmp'}"
     digest, size = hashlib.sha256(), 0
     try:
         with open(tmp, "wb") as f:

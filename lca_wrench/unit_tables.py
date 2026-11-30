@@ -10,12 +10,25 @@ Two kinds, both read here and kept next to lca-wrench.json (never in a project, 
   method per effect model into the project. A flow's height follows its compartment (HEIGHTS); air without a height
   counts as ground level. The method's normal factor is the area-weighted mean over all units with a factor, the
   global counterpart of the table's location-unweighted factors.
+- **Water scarcity per watershed, AWARE 1.2** (WULCA; Boulay et al. 2018): "AWARE_watersheds_v12_….xlsx", sheet
+  AWARE100, the annual factor for unspecified use (YR_TOT) of 11,050 WaterGAP watersheds (BAS34S_ID, the layer's
+  watersheds), and each watershed's water consumption. No method of its own: the factors apply to the EF 3.1 water use
+  methods of the project, on their flows with the AWARE world factor ±42.95 (withdrawals positive, releases negative,
+  as EF counts them). A country's mean is weighted by consumption (a watershed's consumption shared among its units
+  by area), as AWARE's country factors are.
+- **Land use per ecoregion** (Scherer, Rosa, Sun et al. 2023, "Biodiversity impact assessment considering land use
+  intensities and fragmentation", ES&T, data Zenodo 10114493, CC BY 4.0; the land use model of GLAM): "CF_domain.csv",
+  potentially disappeared fraction of species (Eukaryota) per WWF ecoregion and land use class (cropland, pasture,
+  plantation, managed forest, urban; minimal, light, intense use), occupation and transformation, average and marginal,
+  regional and global; with "CF_domain_global.csv" the global factors (weighted by land use, as GLAM). Four methods,
+  average and marginal × global and regional. A land use flow's class follows GLAM's matching of the EF 3.1 land use
+  types (LAND_TYPES); ecoinvent's flows through the flow mapping. Transformation from a class counts negative.
 - **A table of factors per watershed, ecoregion or unit** (TABLE_COLUMNS): a key column named after the level
   (BAS34S_ID, eco_code, OBJECTID …), a flow column (the flow's UUID or code) and a factor column. A row whose key is
   GLO or empty gives the flow's normal factor; without one, the area-weighted mean over the layer's units.
 
 The methods written carry a link to their table (metadata ``lca_wrench_units``); regional.py reads the factors by
-unit through `factors_for`. Both need the regionalization layer loaded (spatial.py).
+unit through `factors_for`. All need the regionalization layer loaded (spatial.py).
 """
 
 from __future__ import annotations
@@ -52,8 +65,70 @@ KEYS = {"bas34s_id": "watershed", "watershed": "watershed", "basin": "watershed"
         "ecoregion": "ecoregion", "objectid": "unit", "marine": "marine", "meow": "marine", "f_code": "fishing",
         "fishing area": "fishing", "fao": "fishing"}
 
+AWARE_WORLD = 42.95  # AWARE's world factor for unspecified use, EF 3.1's water use factor
+LAND_FAMILY = "Scherer et al. 2023"
+LAND_CATEGORY = "Land use, biodiversity"
+# the factor columns of Scherer et al.'s tables: (kind, approach, scale)
+LAND_COLUMNS = {f"CF_{k}_{a}_{s}": (k, a, s) for k in ("occ", "tra") for a in ("avg", "mar") for s in ("glo", "reg")}
+# GLAM's matching of the EF 3.1 land use types to the land use classes of Scherer et al. (GLAM matching table
+# V1.0.2024.10, sheet EQ_Flow, impact category EQ_Land_Use)
+LAND_TYPES = {
+    "agriculture": "Cropland_Intense", "agriculture, mosaic": "Cropland_Minimal", "arable": "Cropland_Intense",
+    "arable, fallow": "Cropland_Minimal", "arable, flooded crops": "Cropland_Intense", "arable, greenhouse": "Urban_Light",
+    "arable, irrigated": "Cropland_Intense", "arable, irrigated, extensive": "Cropland_Light",
+    "arable, irrigated, intensive": "Cropland_Intense", "arable, non-irrigated": "Cropland_Intense",
+    "arable, non-irrigated, extensive": "Cropland_Minimal", "arable, non-irrigated, intensive": "Cropland_Intense",
+    "field margins/hedgerows": "Cropland_Minimal", "permanent crops": "Cropland_Intense",
+    "permanent crops, irrigated": "Cropland_Intense", "permanent crops, irrigated, extensive": "Cropland_Light",
+    "permanent crops, irrigated, intensive": "Cropland_Intense", "permanent crops, non-irrigated": "Cropland_Intense",
+    "permanent crops, non-irrigated, extensive": "Cropland_Minimal",
+    "permanent crops, non-irrigated, intensive": "Cropland_Intense",
+    "grassland": "Pasture_Minimal", "grassland, for livestock grazing": "Pasture_Minimal",
+    "grassland, not used": "Pasture_Minimal", "unspecified, natural": "Pasture_Minimal",
+    "pasture/meadow, extensive": "Pasture_Light", "pasture/meadow": "Pasture_Intense",
+    "grassland/pasture/meadow": "Pasture_Intense", "pasture/meadow, intensive": "Pasture_Intense",
+    "forest, primary": "Managed_forest_Minimal", "forest, natural": "Managed_forest_Minimal",
+    "shrub land": "Managed_forest_Minimal", "forest, extensive": "Managed_forest_Light",
+    "forest, secondary": "Managed_forest_Light", "forest, intensive": "Managed_forest_Intense",
+    "forest": "Managed_forest_Intense", "forest, used": "Managed_forest_Intense",
+    "plantation_forest_minimal": "Plantation_Minimal", "plantation_forest_light": "Plantation_Light",
+    "plantation_forest_intense": "Plantation_Intense",
+    "urban, green areas": "Urban_Minimal", "urban, discontinuously built": "Urban_Light",
+    "traffic area, rail/road embankment": "Urban_Light", "urban/industrial fallow": "Urban_Light",
+    "unspecified": "Urban_Intense", "unspecified, used": "Urban_Intense", "urban": "Urban_Intense",
+    "urban, continuously built": "Urban_Intense", "industrial area": "Urban_Intense",
+    "mineral extraction site": "Urban_Intense", "dump site": "Urban_Intense", "construction site": "Urban_Intense",
+    "traffic area": "Urban_Intense", "traffic area, road network": "Urban_Intense",
+    "traffic area, rail network": "Urban_Intense", "artificial areas": "Urban_Intense",
+}
+
 _lock = threading.RLock()
 _cache: dict = {}
+
+
+class Values:
+    """Factors of a level as a mapping {id: factor}, times a sign (a transformation from a class counts negative), with
+    the weights of the ids for country means (AWARE: each watershed's consumption). Too many to list row by row."""
+    bulk = True
+
+    def __init__(self, base: dict, sign: float = 1.0, weights: dict | None = None):
+        self.base, self.sign, self.weights = base, sign, weights
+
+    def __contains__(self, key) -> bool:
+        return key in self.base
+
+    def __getitem__(self, key) -> float:
+        return self.sign * self.base[key]
+
+    def get(self, key, default=None):
+        v = self.base.get(key)
+        return default if v is None else self.sign * v
+
+    def __len__(self) -> int:
+        return len(self.base)
+
+    def items(self):
+        return ((k, self.sign * v) for k, v in self.base.items())
 
 
 def height(compartment: tuple) -> str | None:
@@ -79,6 +154,7 @@ def height(compartment: tuple) -> str | None:
 
 class UnitArray:
     """Factors by unit of the layer, indexed by its OBJECTID: a mapping {"42309": factor} over a numpy array."""
+    bulk = True
 
     def __init__(self, values: np.ndarray):
         self.values = values  # index: OBJECTID; NaN where the table has no factor
@@ -126,16 +202,104 @@ def read(path: str | Path, name: str = "") -> dict:
     path = Path(path)
     with path.open("rb") as f:
         head = f.read(4)
+    if head[:2] == b"PK" and "AWARE100" in _sheets(path):
+        return read_aware(path)
     if head[:2] != b"PK":
         with path.open(encoding="utf-8-sig", errors="replace", newline="") as f:
             first = f.readline()
         if first.startswith("Value;OBJECTID;") and "Characterization_factor_" in first:
             return read_pm(path)
+        if '"habitat"' in first or ",habitat," in first:
+            return read_landuse(path)
     rows = _xlsx_rows(path) if head[:2] == b"PK" else _csv_rows(path)
     try:
         return read_table(rows)
     finally:
         rows.close()  # closes the file at once, also after an error (Windows cannot delete an open file)
+
+
+def _workbook(fh):
+    """openpyxl on an open file: a path is refused unless it ends in .xlsx (an upload is kept as .tmp)."""
+    import openpyxl
+
+    try:
+        return openpyxl.load_workbook(fh, read_only=True, data_only=True)
+    except Exception as e:  # noqa: BLE001 - zip, XML or openpyxl errors: not a workbook
+        raise ValueError(_("Das ist keine Excel-Datei, die sich lesen lässt ({error}).", error=type(e).__name__)) from e
+
+
+def _sheets(path: Path) -> list[str]:
+    with path.open("rb") as fh:
+        try:
+            wb = _workbook(fh)
+        except ValueError:
+            return []  # not a workbook: the generic reader says so
+        try:
+            return list(wb.sheetnames)
+        finally:
+            wb.close()
+
+
+def read_aware(path: Path) -> dict:
+    """AWARE's annual factor for unspecified use (YR_TOT) and the water consumption of each watershed (BAS34S_ID)."""
+    fh = path.open("rb")
+    wb = _workbook(fh)
+    try:
+        rows = wb["AWARE100"].iter_rows(values_only=True)
+        head = [str(h).strip() if h is not None else "" for h in next(rows, ())]
+        if any(h not in head for h in ("BAS34S_ID", "YR_TOT", "CONSUMPTION")):
+            raise ValueError(_("Im Blatt «{sheet}» fehlen Spalten ({error}).", sheet="AWARE100",
+                               error="BAS34S_ID, YR_TOT, CONSUMPTION"))
+        i_ws, i_cf, i_cons = head.index("BAS34S_ID"), head.index("YR_TOT"), head.index("CONSUMPTION")
+        factors, consumption = {}, {}
+        for r in rows:
+            ws, cf = _num(r[i_ws]), _num(r[i_cf])
+            if np.isnan(ws) or np.isnan(cf) or cf < 0:  # no data: -99999
+                continue
+            factors[str(int(ws))] = float(cf)
+            c = _num(r[i_cons])
+            consumption[str(int(ws))] = 0.0 if np.isnan(c) else float(c)
+    finally:
+        wb.close()
+        fh.close()
+    if not factors:
+        raise ValueError(_("In der Tabelle stehen keine Faktoren."))
+    return {"kind": "aware", "factors": factors, "consumption": consumption}
+
+
+def read_landuse(path: Path) -> dict:
+    """Scherer et al.'s land use factors: per ecoregion (CF_domain.csv; eco_id to the WWF code, e.g. 10101 in AA to
+    AA0101) or global (CF_domain_global.csv, weighted by land use as GLAM does)."""
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252")  # the ecoregion names
+    rows = list(csv.DictReader(text.splitlines()))
+    if not rows or "habitat" not in rows[0]:
+        raise ValueError(_("In der Tabelle stehen keine Faktoren."))
+    if "species_group" in rows[0]:  # one taxon only: the domain (all eukaryotes), as GLAM
+        rows = [r for r in rows if r["species_group"] == "Eukaryota"]
+    cols = [c for c in LAND_COLUMNS if c in rows[0]] if rows else []
+    if not rows or not cols:
+        raise ValueError(_("Erwartet wird CF_domain.csv oder CF_domain_global.csv von Scherer et al. (2023)."))
+    out: dict = {}
+    if "eco_id" in rows[0]:
+        for r in rows:
+            code = f"{r['realm'].strip()}{int(float(r['eco_id'])) % 10000:04d}"
+            for c in cols:
+                v = _num(r[c])
+                if not np.isnan(v):
+                    out.setdefault(r["habitat"], {}).setdefault(c, {})[code] = v
+        return {"kind": "landuse", "part": "ecoregions", "ecoregions": out}
+    for r in rows:
+        if r.get("weighting", "land_use") != "land_use":
+            continue
+        for c in cols:
+            v = _num(r[c])
+            if not np.isnan(v):
+                out.setdefault(r["habitat"], {})[c] = v
+    return {"kind": "landuse", "part": "global", "global": out}
 
 
 def _csv_rows(path: Path):
@@ -147,17 +311,13 @@ def _csv_rows(path: Path):
 
 
 def _xlsx_rows(path: Path):
-    import openpyxl
-
-    try:
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    except Exception as e:  # noqa: BLE001 - zip, XML or openpyxl errors: not a workbook
-        raise ValueError(_("Das ist keine Excel-Datei, die sich lesen lässt ({error}).", error=type(e).__name__)) from e
-    try:
-        for r in wb.worksheets[0].iter_rows(values_only=True):
-            yield ["" if v is None else str(v) for v in r]
-    finally:
-        wb.close()
+    with path.open("rb") as fh:
+        wb = _workbook(fh)
+        try:
+            for r in wb.worksheets[0].iter_rows(values_only=True):
+                yield ["" if v is None else str(v) for v in r]
+        finally:
+            wb.close()
 
 
 def _num(s) -> float:
@@ -263,9 +423,25 @@ def store(table: dict, filename: str, sha256: str = "") -> dict:
     from . import registry
 
     stem = re.sub(r"[^a-z0-9.-]+", "-", Path(filename or "table").stem.lower()).strip("-") or "table"
-    fid = ("pm-" if table["kind"] == "pm" else "table-") + stem
+    fid = {"pm": "pm-" + stem, "aware": "aware", "landuse": "landuse-scherer-2023"}.get(table["kind"], "table-" + stem)
     folder().mkdir(parents=True, exist_ok=True)
-    if table["kind"] == "pm":
+    if table["kind"] == "landuse":  # two files, one table: the ecoregions and the global factors
+        old = _entry(fid)
+        kept = (_load(old) or {}) if old else {}
+        table = {"kind": "landuse", "ecoregions": table.get("ecoregions", kept.get("ecoregions", {})),
+                 "global": table.get("global", kept.get("global", {}))}
+        files = sorted({*((old or {}).get("files") or []), filename})
+    if table["kind"] in ("aware", "landuse"):
+        path = folder() / f"{fid}.json.gz"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(gzip.compress(json.dumps({"format": FORMAT, **table}, ensure_ascii=False).encode("utf-8")))
+        tmp.replace(path)
+        if table["kind"] == "aware":
+            extra = {"watersheds": len(table["factors"])}
+        else:
+            extra = {"ecoregions": len({c for h in table["ecoregions"].values() for v in h.values() for c in v}),
+                     "global": bool(table["global"]), "files": files}
+    elif table["kind"] == "pm":
         path = folder() / f"{fid}.npz"
         tmp = folder() / f"{fid}.tmp.npz"
         np.savez_compressed(tmp, objectid=table["objectid"], values=table["values"],
@@ -385,8 +561,10 @@ def write_methods(fid: str | None = None) -> dict:
             continue
         if table["kind"] == "pm":
             written += _write_pm(e, table)
-        else:
-            written += _write_table(e, table)
+        elif table["kind"] == "landuse":
+            written += _write_landuse(e, table)
+        elif table["kind"] == "table":
+            written += _write_table(e, table)  # AWARE writes none: it applies to the EF 3.1 water use methods
     if written:
         regional.forget()
         engine.bump_all()
@@ -457,6 +635,82 @@ def _write_table(e: dict, table: dict) -> list[tuple]:
     return [name]
 
 
+def _land_flows() -> list[tuple[int, str, str, float]]:
+    """(id, class of Scherer et al., "occ" or "tra", sign) of the project's land use flows: EF 3.1 flows by their name
+    (occupation "forest, natural"; transformation "from arable" negative, "to arable" positive), ecoinvent's through
+    the flow mapping to EF 3.1."""
+    from bw2data.backends import ActivityDataset as AD
+
+    from . import flowmap
+    from .engine import BIOSPHERE_NODE_TYPES
+
+    ef_names = {}
+    try:
+        for r in json.loads(gzip.decompress(flowmap.MAPPING.read_bytes()))["replace"]:
+            ctx = r["target"].get("context") or []
+            if ctx[:1] == ["Land use"] and len(ctx) > 1:
+                ef_names[r["source"]["uuid"]] = (str(r["target"]["name"]), ctx[1])
+    except (OSError, ValueError, KeyError, EOFError):
+        pass
+    out = []
+    for i, code, name, data in (AD.select(AD.id, AD.code, AD.name, AD.data)
+                                .where(AD.type << list(BIOSPHERE_NODE_TYPES)).tuples().iterator()):
+        cats = [str(c).strip().lower() for c in (data or {}).get("categories") or ()]
+        if cats[:1] == ["land use"] and len(cats) > 1:
+            ef = (name or "", cats[1])
+        elif code in ef_names:
+            ef = ef_names[code]
+        else:
+            continue
+        label, kind = ef[0].strip().lower(), ("occ" if "occupation" in ef[1].lower() else "tra")
+        sign = 1.0
+        if kind == "tra":
+            if label.startswith("from "):
+                label, sign = label[5:], -1.0
+            elif label.startswith("to "):
+                label = label[3:]
+            else:
+                continue
+        habitat = LAND_TYPES.get(label)
+        if habitat:
+            out.append((i, habitat, kind, sign))
+    return out
+
+
+def _write_landuse(e: dict, table: dict) -> list[tuple]:
+    """Four methods (average and marginal × global and regional PDF), linked to the table."""
+    import bw2data as bd
+
+    from . import spatial
+
+    L = spatial.layer()
+    flows = _land_flows()
+    written = []
+    for approach, label in (("avg", "Average"), ("mar", "Marginal")):
+        for scale, slabel in (("glo", "global"), ("reg", "regional")):
+            data, link = [], {}
+            for i, habitat, kind, sign in flows:
+                col = f"CF_{kind}_{approach}_{scale}"
+                g = (table.get("global") or {}).get(habitat, {}).get(col)
+                eco = (table.get("ecoregions") or {}).get(habitat, {}).get(col)
+                if g is None and eco and L is not None:  # no global file: the area-weighted mean over the layer
+                    g = _area_mean(L, "ecoregion", eco)
+                if g is None:
+                    continue
+                data.append((i, sign * g))
+                link[str(i)] = [habitat, col, sign]
+            if not data:
+                continue
+            name = (LAND_FAMILY, LAND_CATEGORY, f"{label}, {slabel} PDF")
+            _register(name, f"{slabel} PDF·yr", {"table": e["id"], "flows": link},
+                      f"Land use (occupation and transformation), {label.lower()} approach, {slabel} potentially "
+                      f"disappeared fraction of species, per WWF ecoregion (Scherer et al. 2023), from {', '.join(e.get('files') or [e['file']])}. "
+                      "Land use classes after GLAM's matching of the EF 3.1 land use types.")
+            bd.Method(name).write(data)
+            written.append(name)
+    return written
+
+
 def _register(name: tuple, unit: str, link: dict, description: str) -> None:
     """Register a method (or update an existing one's metadata) with its link to the table."""
     import bw2data as bd
@@ -478,24 +732,44 @@ def _area_mean(L, level: str, values: dict) -> float | None:
     return float((per_unit[ok] * w).sum() / w.sum()) if w.sum() > 0 else None
 
 
-def factors_for(method: tuple):
-    """(flow id, level, {id: factor}) of the table a method was written from (its metadata ``lca_wrench_units``)."""
+def factors_for(method: tuple, normal: dict[int, float] | None = None):
+    """(flow id, level, {id: factor}) of the table a method was written from (its metadata ``lca_wrench_units``), and
+    of a loaded AWARE table for a water use method with AWARE's world factor (normal: the method's normal factors)."""
     import bw2data as bd
 
     link = (bd.methods.get(tuple(method)) or {}).get("lca_wrench_units")
     e = _entry(link["table"]) if isinstance(link, dict) and link.get("table") else None
     table = _load(e) if e else None
+    if table:
+        for fid, ref in link.get("flows", {}).items():
+            if table["kind"] == "pm":
+                yield int(fid), "unit", table["arrays"][int(ref)]
+            elif table["kind"] == "landuse":
+                habitat, col, sign = ref
+                eco = table["ecoregions"].get(habitat, {}).get(col)
+                if eco:
+                    yield int(fid), "ecoregion", Values(eco, float(sign))
+            else:
+                for level, values in table["flows"].get(ref, {}).get("levels", {}).items():
+                    yield int(fid), level, values
+        return
+    aware = _entry("aware")
+    if aware is None or not normal:
+        return
+    from . import overview
+
+    if overview.topic(tuple(method)) != "water":
+        return
+    table = _load(aware)
     if not table:
         return
-    for fid, ref in link.get("flows", {}).items():
-        if table["kind"] == "pm":
-            yield int(fid), "unit", table["arrays"][int(ref)]
-        else:
-            for level, values in table["flows"].get(ref, {}).get("levels", {}).items():
-                yield int(fid), level, values
+    for fid, cf in normal.items():  # EF 3.1: withdrawals +42.95, releases -42.95
+        if cf and abs(abs(cf) - AWARE_WORLD) <= 1e-3 * AWARE_WORLD:
+            yield int(fid), "watershed", Values(table["factors"], 1.0 if cf > 0 else -1.0, table["consumption"])
 
 
 def info() -> dict:
     import bw2data as bd
+
 
     return {"files": files(), "methods": sum(1 for m in bd.methods if (bd.methods.get(m) or {}).get("lca_wrench_units"))}

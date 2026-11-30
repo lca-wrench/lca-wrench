@@ -343,6 +343,8 @@ EN = {
     "Die Tabelle braucht eine Spalte für die Einheit (z.B. BAS34S_ID oder eco_code), eine für den Fluss (flow) und eine für den Faktor (factor).":
         "The table needs a column for the unit (e.g. BAS34S_ID or eco_code), one for the flow (flow) and one for the factor (factor).",
     "In der Tabelle stehen keine Faktoren.": "The table has no factors.",
+    "Erwartet wird CF_domain.csv oder CF_domain_global.csv von Scherer et al. (2023).":
+        "Expected is CF_domain.csv or CF_domain_global.csv of Scherer et al. (2023).",
     "Diese Tabelle mit Faktoren nach räumlicher Einheit ist nicht geladen.": "This table of factors by spatial unit is not loaded.",
     "«{v}» ist kein Gewässertyp (erlaubt: {values}).": "“{v}” is not a freshwater type (allowed: {values}).",
     "Die Koordinate {v} liegt ausserhalb von ±{limit:g}°.": "The coordinate {v} lies outside ±{limit:g}°.",
