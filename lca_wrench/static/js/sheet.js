@@ -121,7 +121,8 @@ export function sheet(a, { showAllTech, showAllBio }) {
       <label class="f wide">${t('Name')}<input type="text" data-pf="name" value="${esc(a.name)}"></label>
       <label class="f">${t('Referenzprodukt')}<input type="text" data-pf="reference product" value="${esc(a.product || '')}"></label>
       <label class="f">${t('Einheit')}<select data-pf="unit">${units.map(([v, l]) => `<option value="${v}" ${v === a.unit_raw ? 'selected' : ''}>${l}</option>`).join('')}${units.some(([v]) => v === a.unit_raw) ? '' : `<option value="${esc(a.unit_raw)}" selected>${esc(a.unit)}</option>`}</select></label>
-      <label class="f">${t('Ort')}<input type="text" data-pf="location" list="sheetLocList" value="${esc(a.location || '')}" maxlength="40" style="width:110px" autocomplete="off">${locList('sheetLocList')}</label>
+      <label class="f" title="${esc(a.location_info?.label || '')}">${t('Ort')}<input type="text" data-pf="location" list="sheetLocList" value="${esc(a.location || '')}" maxlength="40" style="width:110px" autocomplete="off">${locList('sheetLocList')}</label>
+      ${a.location_info?.label ? `<span class="muted" style="font-size:12.5px;align-self:flex-end;padding-bottom:7px">${esc(a.location_info.label)}</span>` : ''}
       <button class="btn small" data-act="place-pick" style="align-self:flex-end" title="${t('Den Ort auf der Karte der Regionalisierungsschicht setzen: Koordinaten und die räumliche Einheit dort.')}">${a.place?.lat != null ? t('Karte: {lat}, {lon}', { lat: a.place.lat, lon: a.place.lon }) : t('Auf der Karte …')}</button>
       ${placeFields(a)}
       <label class="f wide">${t('Beschreibung')}<textarea data-pf="comment" rows="2">${esc(a.comment)}</textarea></label>

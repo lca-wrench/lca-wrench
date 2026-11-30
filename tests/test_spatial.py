@@ -303,3 +303,91 @@ def test_api(layer, unit_method):
     rows = c.post("/api/regional/factors", json={"method": list(unit_method)}).json()["rows"]
     assert {r["location"] for r in rows} == {"watershed:100", "watershed:200"}
     assert c.post("/api/regional/layer/unload").json()["layer"]["ready"] is False
+
+
+# ---------- place search (OpenStreetMap, opt-in), the location of a process, a copy's point ----------
+
+class _Answer:
+    def __init__(self, data):
+        self.data = data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.data
+
+
+def test_place_search_is_opt_in_and_parsed(monkeypatch):
+    from lca_wrench import geocode, service as s
+
+    sent = []
+
+    def fake_get(url, params=None, timeout=None, headers=None):
+        sent.append((url, dict(params), headers["User-Agent"]))
+        if url.endswith("/search"):
+            return _Answer([{"display_name": "Uster, Bezirk Uster, Zürich, 8610, Schweiz", "lat": "47.3471", "lon": "8.7209",
+                             "category": "boundary", "type": "administrative",
+                             "address": {"town": "Uster", "postcode": "8610", "state": "Zürich", "country": "Schweiz",
+                                         "country_code": "ch"}}])
+        return _Answer({"display_name": "Zürich", "address": {"city": "Zürich", "postcode": "8001", "country_code": "ch"}})
+
+    import requests
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    geocode._cache.clear()
+    geocode.set_allowed(False)
+    with pytest.raises(ValueError):  # nothing leaves the computer before the user allows it
+        s.places_search("8610 Uster")
+    assert not sent
+    geocode.set_allowed(True)
+    try:
+        r = s.places_search("8610 Uster")["results"]
+        assert r == [{"name": "Uster, Bezirk Uster, Zürich, 8610, Schweiz", "lat": 47.3471, "lon": 8.7209,
+                      "kind": "boundary administrative", "place": "Uster", "postcode": "8610", "county": None,
+                      "state": "Zürich", "country": "Schweiz", "country_code": "CH"}]
+        url, params, agent = sent[0]
+        assert url == geocode.URL + "/search" and params["q"] == "8610 Uster" and agent == geocode.USER_AGENT
+        a = s.places_reverse(47.37, 8.54)["address"]
+        assert a["place"] == "Zürich" and a["postcode"] == "8001" and a["country_code"] == "CH"
+        s.places_search("8610 Uster")
+        assert len(sent) == 2  # the same search again: from the cache
+    finally:
+        geocode.set_allowed(False)
+
+
+def test_location_info():
+    from lca_wrench import models
+
+    assert models.location_info("CH") == {"kind": "country", "name": "Schweiz", "label": "Schweiz"}
+    assert models.location_info("CA-QC")["label"] == "Teil von Kanada"
+    rer = models.location_info("RER")
+    assert rer["kind"] == "region" and rer["label"].startswith("Region, ")
+    assert models.location_info("GLO")["label"] == "weltweit" and models.location_info("XYZ")["label"] == "unbekannter Ort"
+
+
+def test_reproject_point(layer):  # noqa: F811
+    """A copy to another region: the original's coordinates stay behind, or the copy's processes get the new point."""
+    from lca_wrench import reproject
+
+    db = "zz-spatial-move"
+    bd.projects.set_current(TEST_PROJECT)
+    for name in (db, f"{db} [DE]"):
+        if name in bd.databases:
+            del bd.databases[name]
+    models.create_database(db)
+    try:
+        p = int(models.create_process(db, "Gerät", "unit", "CH"))
+        models.add_exchange(p, bafu("Electricity, low voltage, at grid", "CH"), 1.0)
+        models.update_process(p, {"lca_wrench_lat": 46.5, "lca_wrench_lon": 7.0, "lca_wrench_freshwater": "acidic"})
+        r = reproject.reproject(db, "DE")
+        moved = next(iter(bd.Database(r["database"])))
+        assert moved["location"] == "DE" and moved.get("lca_wrench_lat") is None and moved.get("lca_wrench_freshwater") is None
+        models.delete_database(r["database"])
+        r = reproject.reproject(db, "DE", point=(47.5, 9.0))
+        moved = next(iter(bd.Database(r["database"])))
+        assert (moved["lca_wrench_lat"], moved["lca_wrench_lon"]) == (47.5, 9.0)
+        models.delete_database(r["database"])
+    finally:
+        if db in bd.databases:
+            models.delete_database(db)

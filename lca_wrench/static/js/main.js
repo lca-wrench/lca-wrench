@@ -13,7 +13,7 @@ import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { mcSignature } from './views/unsicherheit.js';
 import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, openNewProject, openPlacePicker } from './dialogs.js';
-import { setPoint, zoom as placeZoom } from './place.js';
+import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
 // ---------- projects ----------
@@ -437,7 +437,7 @@ const A = {
     const [f, i] = k.split(':').map(Number);
     S.method = S.cats.res.families[f].rows[i].method; S.tab = 'beitraege'; render(); await loadView(); render();
   },
-  'move-db'() { S.move = { location: '', scope: 'electricity', which: 'this', plan: null }; render(); $('moveLoc')?.focus(); },
+  'move-db'() { S.move = { location: '', scope: 'electricity', which: 'this', plan: null, lat: null, lon: null, unit: null }; render(); $('moveLoc')?.focus(); },
   'move-cancel'() { S.move = null; render(); },
   async 'move-preview'() {
     const m = S.move; m.location = $('moveLoc').value.trim(); m.scope = $('moveScope').value; m.which = $('moveWhich')?.value || 'this';
@@ -448,7 +448,7 @@ const A = {
   },
   async 'move-run'() {
     const m = S.move, dbs = m.plan.map(p => p.db);
-    const r = await api('/api/models/reproject', { database: dbs[0], databases: dbs.length > 1 ? dbs : null, location: m.location, scope: m.scope });
+    const r = await api('/api/models/reproject', { database: dbs[0], databases: dbs.length > 1 ? dbs : null, location: m.location, scope: m.scope, lat: m.lat ?? null, lon: m.lon ?? null });
     const made = r.made; await loadState(r.state);
     S.move = null; S.mdb = made[0].database; S.msel = null; S.mact = null; await loadView(); render();
     toast(made.length === 1 ? t('Kopie «{name}» angelegt: {n} Inputs aus {loc}. Das Original ist unverändert.', { name: made[0].database, n: made[0].changed, loc: made[0].target })
@@ -708,9 +708,22 @@ const A = {
   'dlg-close'() { closeDialog(); },
   // a process's place on the map of the regionalization layer
   'place-pick'() { const a = currentSheet(); if (a) openPlacePicker(a); },
+  'move-map'() {
+    const m = S.move; if (!m) return;
+    m.location = $('moveLoc')?.value.trim() ?? m.location;
+    openPlacePicker({ id: null, name: S.mdb, location: m.location, place: { lat: m.lat ?? null, lon: m.lon ?? null } }, 'move');
+  },
+  'move-point-clear'() { Object.assign(S.move, { lat: null, lon: null, unit: null, plan: null }); render(); },
   'pl-zoom'(k) { placeZoom(k); },
+  async 'pl-online'() { await allowOnline(); },
+  async 'pl-result'(k) { await pickResult(k); },
   async 'pl-apply'() {
     const p = S.place; if (!p) return;
+    if (p.mode === 'move') {  // the new place of a copy: its country as the region, the point for its processes
+      Object.assign(S.move, { lat: p.lat, lon: p.lon, unit: p.unit, plan: null, location: p.unit?.country || S.move.location });
+      closeDialog(); document.activeElement?.blur?.(); render();  // the region field had the focus: it shows the new value
+      return;
+    }
     const fields = { lca_wrench_lat: p.lat ?? '', lca_wrench_lon: p.lon ?? '' };
     if (p.setLoc && p.unit?.country) fields.location = p.unit.country;
     await api('/api/models/process/update', { id: p.id, fields });
@@ -762,6 +775,7 @@ document.addEventListener('submit', ev => {
   const f = ev.target; ev.preventDefault();
   guard(async () => {
     if (f.id === 'moveForm') await A['move-preview']();
+    if (f.id === 'plSearch' && S.place) await placeSearch($('plQ').value);
     else if (f.id === 'searchForm') {
       S.q = $('q').value; S.loc = $('loc').value.trim(); S.dbf = $('dbf').value; S.unit = $('unit').value;
       S.results = await api(`/api/search?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&db=${encodeURIComponent(S.dbf)}&unit=${encodeURIComponent(S.unit)}`); render(); $('q').focus();

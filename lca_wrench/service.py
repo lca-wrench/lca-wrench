@@ -33,8 +33,8 @@ from bw2data.backends.schema import ExchangeDataset
 from bw2data.project import ProjectDataset
 from bw_processing import safe_filename
 
-from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, glam, models,
-               montecarlo, overview, regional, regions, registry, repair, setups, spatial, unit_tables)
+from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, geocode, glam, i18n,
+               models, montecarlo, overview, regional, regions, registry, repair, setups, spatial, unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -155,6 +155,7 @@ def _project_state(reg: dict, cur: str) -> dict:
         "regional": regional.info(),
         "glam": glam.info(),
         "unit_tables": unit_tables.info(),
+        "places": {"online": geocode.allowed()},  # place search at OpenStreetMap allowed (geocode.py)
     }
 
 
@@ -981,6 +982,21 @@ def unit_at(lat: float, lon: float, outline: bool = False) -> dict:
     if outline and u >= 0:
         out["outline"] = spatial.outline(u)
     return out
+
+
+def places_search(q: str) -> dict:
+    """Places for a name, an address or a postcode, from OpenStreetMap's Nominatim (geocode.py; opt-in)."""
+    return {"results": geocode.search(q, lang=i18n.LANG.get()), "attribution": geocode.ATTRIBUTION}
+
+
+def places_reverse(lat: float, lon: float) -> dict:
+    """The address at a point, from Nominatim (opt-in)."""
+    return {"address": geocode.reverse(lat, lon, lang=i18n.LANG.get()), "attribution": geocode.ATTRIBUTION}
+
+
+def set_places_online(on: bool) -> dict:
+    geocode.set_allowed(on)
+    return {"online": geocode.allowed()}
 
 
 def layer_map(west: float, south: float, east: float, north: float, width: int, height: int) -> dict:

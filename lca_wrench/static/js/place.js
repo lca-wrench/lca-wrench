@@ -1,6 +1,8 @@
-// A process's place on a map of the regionalization layer: a click sets the coordinates, the dialog names the spatial
-// unit there (its id in the universal layer, country, ecoregion, watershed …), and «Apply» stores them with the
-// process (lca_wrench_lat, lca_wrench_lon). The map is drawn from the user's own loaded layer, so it needs no network.
+// A process's place on a map of the regionalization layer: a click or a search result sets the coordinates, the dialog
+// names the spatial unit there (its id in the universal layer, country, ecoregion, watershed …) and, once the search at
+// OpenStreetMap is allowed, the address there; «Apply» stores them with the process (lca_wrench_lat, lca_wrench_lon)
+// or, when a model is copied to another location, with the copy. The map is drawn from the user's own loaded layer;
+// only the search (the text typed, and the point for its address) goes to OpenStreetMap's Nominatim, once allowed.
 'use strict';
 import { S, $, api, esc, t } from './core.js';
 
@@ -19,10 +21,26 @@ const toPx = (lon, lat, v) => [(lon - v[0]) * W / (v[2] - v[0]), (v[3] - lat) * 
 const color = code => { let h = 0; for (const c of code || '') h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 32% 78%)`; };
 const fmt = x => (Math.round(x * 1e5) / 1e5).toString();
 
+// the search: by name, address or postcode at OpenStreetMap, once allowed
+function searchHtml() {
+  const p = S.place;
+  if (!S.st.places?.online) {
+    return `<div class="row" style="gap:8px;align-items:center;font-size:13px"><span class="muted">${t('Orte und Postleitzahlen suchen: Die Suche schickt den eingegebenen Text (und für die Adresse den Punkt) an OpenStreetMap (Nominatim). Sonst nichts.')}</span>
+      <button class="btn small" data-act="pl-online">${t('Suche bei OpenStreetMap erlauben')}</button></div>`;
+  }
+  const res = p.results;
+  const list = res == null ? '' : !res.length ? `<p class="muted" style="font-size:13px">${t('Kein Ort gefunden.')}</p>`
+    : `<div class="reslist plres">${res.map((r, i) => `<button class="res" data-act="pl-result" data-k="${i}"><span>${esc(r.name)}</span><span class="meta">${esc([r.kind, r.postcode].filter(Boolean).join(' · '))}</span></button>`).join('')}</div>
+      <p class="muted" style="font-size:11.5px;margin:0">${esc(p.attribution || '')}</p>`;
+  return `<form id="plSearch" class="row" style="gap:8px"><input type="search" id="plQ" value="${esc(p.q || '')}" placeholder="${t('Ort, Adresse oder Postleitzahl, z.B. 8610 Uster')}" style="flex:1 1 240px" aria-label="${t('Ort suchen')}" autocomplete="off"><button class="btn" type="submit">${t('Suchen')}</button></form>${list}`;
+}
+
 export function placeHtml() {
   const p = S.place;
   const ready = S.st.regional?.layer?.ready;
-  const head = `<div class="dlghead"><h2>${t('Ort auf der Karte: {name}', { name: esc(p.name) })}</h2><button class="iconbtn" data-act="dlg-close" aria-label="${t('Schliessen')}">×</button></div>`;
+  const title = p.mode === 'move' ? t('Neuer Ort für die Kopie: {name}', { name: esc(p.name) }) : t('Ort auf der Karte: {name}', { name: esc(p.name) });
+  const head = `<div class="dlghead"><h2>${title}</h2><button class="iconbtn" data-act="dlg-close" aria-label="${t('Schliessen')}">×</button></div>
+    <div id="plFind">${searchHtml()}</div>`;
   const coords = `<div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
       <label class="f">${t('Breite')}<input type="number" id="plLat" step="any" min="-90" max="90" value="${p.lat ?? ''}" style="width:120px"></label>
       <label class="f">${t('Länge')}<input type="number" id="plLon" step="any" min="-180" max="180" value="${p.lon ?? ''}" style="width:120px"></label>
@@ -47,9 +65,12 @@ function infoHtml() {
   if (!u) return `<p class="muted" style="font-size:13px">${p.looking ? t('Suche die Einheit …') : t('An diesem Punkt liegt keine Einheit der Schicht.')}</p>`;
   const row = (k, v) => v ? `<tr><td class="muted">${k}</td><td>${v}</td></tr>` : '';
   const country = u.country ? `${esc(u.country)}${u.country_name ? ` <span class="muted">${esc(u.country_name)}</span>` : ''}` : '';
-  const setLoc = u.country && u.country !== p.location
+  const setLoc = u.country && u.country !== p.location && p.mode !== 'move'
     ? `<label class="row" style="gap:6px;font-size:13.5px"><input type="checkbox" id="plSetLoc" ${p.setLoc ? 'checked' : ''}> ${t('Ort des Prozesses auf {code} setzen (jetzt {old})', { code: esc(u.country), old: esc(p.location || '–') })}</label>` : '';
+  const a = p.address;
+  const address = a ? esc([a.place, a.postcode, a.county, a.state].filter(Boolean).join(', ')) : '';
   return `<table class="tbl" style="font-size:13px"><tbody>
+      ${row(t('Adresse (OpenStreetMap)'), address)}
       ${row(t('Einheit (OBJECTID)'), `<b>${esc(u.unit)}</b> <span class="muted">${Math.round(u.area_km2).toLocaleString()} km²${u.urban ? ' · ' + t('städtisch') : ''}</span>`)}
       ${row(t('Land'), country)}
       ${row(t('Ökoregion'), u.ecoregion ? `${esc(u.ecoregion)} <span class="muted">${esc(u.ecoregion_name || '')}</span>` : '')}
@@ -113,14 +134,51 @@ async function locate() {
     const r = await api(`/api/regional/unit?lat=${p.lat}&lon=${p.lon}&outline=true`);
     if (S.place !== p) return;
     p.unit = r.unit; p.outline = r.outline || null;
+    // where a click or the coordinates (not a search result) set the point: its address, once the search is allowed
+    if (S.st.places?.online && !p.address) {
+      const at = [p.lat, p.lon];
+      const a = await api(`/api/places/reverse?lat=${p.lat}&lon=${p.lon}`).catch(() => null);
+      if (S.place === p && p.lat === at[0] && p.lon === at[1]) p.address = a?.address || null;
+    }
   } finally { p.looking = false; }
   if ($('plInfo')) $('plInfo').innerHTML = infoHtml();
+  // without a choice yet, set the location to the point's country where it was empty, global or another place
+  if (p.unit?.country && p.setLoc == null) {
+    p.setLoc = !p.location || ['GLO', 'RoW'].includes(p.location) || p.location !== p.unit.country;
+    if ($('plSetLoc')) $('plSetLoc').checked = p.setLoc;
+  }
   drawPoint();
 }
 
-export async function setPoint(lat, lon) {
+export async function search(q) {
+  const p = S.place;
+  p.q = q;
+  if (!q.trim()) { p.results = null; $('plFind').innerHTML = searchHtml(); return; }
+  const r = await api(`/api/places/search?q=${encodeURIComponent(q)}`);
+  if (S.place !== p) return;
+  p.results = r.results; p.attribution = r.attribution;
+  $('plFind').innerHTML = searchHtml();
+}
+
+export async function pickResult(i) {
+  const p = S.place, r = p.results?.[+i];
+  if (!r) return;
+  p.address = { place: r.place, postcode: r.postcode, county: r.county, state: r.state, country: r.country };
+  p.view = around(r.lat, r.lon, 0.6); later();
+  await setPoint(r.lat, r.lon, true);
+}
+
+export async function allowOnline() {
+  const r = await api('/api/places/online', { enabled: true });
+  S.st.places = { online: r.online };
+  if ($('plFind')) $('plFind').innerHTML = searchHtml();
+  $('plQ')?.focus();
+}
+
+export async function setPoint(lat, lon, keepAddress = false) {
   const p = S.place;
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return;
+  if (!keepAddress) p.address = null;
   p.lat = +fmt(lat); p.lon = +fmt(lon);
   if ($('plLat')) { $('plLat').value = p.lat; $('plLon').value = p.lon; }
   const v = p.view;

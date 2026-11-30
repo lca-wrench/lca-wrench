@@ -53,11 +53,11 @@ export function openNewProject(np) {
   renderDialog(); showDlg(); setTimeout(() => $('nprjName')?.focus(), 30);
 }
 
-// a process's place on the map of the regionalization layer (place.js)
-export function openPlacePicker(a) {
+// a process's place on the map of the regionalization layer (place.js); mode "move": the new place of a copy
+export function openPlacePicker(a, mode = 'process') {
   const pl = a.place || {};
-  S.place = { id: a.id, name: a.name, location: a.location || '', lat: pl.lat ?? null, lon: pl.lon ?? null, had: pl.lat ?? null,
-    setLoc: false, unit: null, outline: null, view: null, drawn: null };
+  S.place = { mode, id: a.id, name: a.name, location: a.location || '', lat: pl.lat ?? null, lon: pl.lon ?? null, had: pl.lat ?? null,
+    setLoc: null, unit: null, outline: null, view: null, drawn: null, address: null, q: '', results: null };
   S.picker = S.mpicker = S.chooser = S.confirm = S.newp = null;
   renderDialog(); showDlg();
 }

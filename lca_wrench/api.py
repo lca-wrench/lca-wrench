@@ -21,7 +21,7 @@ from urllib.parse import quote, urlsplit
 
 import bw2data as bd
 from bw2data.backends.schema import ExchangeDataset
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -266,6 +266,8 @@ class ReprojectIn(BaseModel):
     scope: str = Field("electricity", pattern="^(electricity|all)$")
     name: str | None = Field(None, max_length=120)
     databases: list[str] | None = Field(None, max_length=200)  # several models moved together
+    lat: float | None = Field(None, ge=-90, le=90)  # a point for the processes of the copy (picked on the map)
+    lon: float | None = Field(None, ge=-180, le=180)
 
 
 class CategoriesIn(BaseModel):
@@ -442,10 +444,11 @@ def post_reproject_plan(body: ReprojectIn):
 
 @app.post("/api/models/reproject")
 def post_reproject(body: ReprojectIn):
+    point = (body.lat, body.lon) if body.lat is not None and body.lon is not None else None
     if body.databases:
-        made = run(reproject.reproject_many, body.databases, body.location, body.scope)
+        made = run(reproject.reproject_many, body.databases, body.location, body.scope, point)
         return {**made[0], "made": made, "state": run(s.state)}
-    r = run(reproject.reproject, body.database, body.location, body.scope, body.name)
+    r = run(reproject.reproject, body.database, body.location, body.scope, body.name, None, point)
     return {**r, "made": [r], "state": run(s.state)}
 
 
@@ -853,6 +856,24 @@ def get_regional_unit(lat: float, lon: float, outline: bool = False):
 def get_regional_map(west: float, south: float, east: float, north: float, width: int = 960, height: int = 480):
     """The land units of the regionalization layer in a view, as SVG paths in pixels, one per country."""
     return run(s.layer_map, west, south, east, north, width, height)
+
+
+@app.get("/api/places/search")
+def get_places_search(q: str = Query("", max_length=200)):
+    """Places for a name, an address or a postcode, from OpenStreetMap's Nominatim, once allowed (geocode.py)."""
+    return run(s.places_search, q)
+
+
+@app.get("/api/places/reverse")
+def get_places_reverse(lat: float, lon: float):
+    """The address at a point (municipality, postcode, state, country), from Nominatim, once allowed."""
+    return run(s.places_reverse, lat, lon)
+
+
+@app.post("/api/places/online")
+def post_places_online(body: FlowmapIn):
+    """Allow or forbid the place search at OpenStreetMap."""
+    return run(s.set_places_online, body.enabled)
 
 
 @app.get("/api/regional/bounds")

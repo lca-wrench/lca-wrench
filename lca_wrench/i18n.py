@@ -332,6 +332,14 @@ EN = {
     "In der Datei stehen keine Faktoren mit einem Fluss von EF 3.1.": "The file has no factors with an EF 3.1 flow.",
     "In der Datei stehen keine Faktoren nach Gewässertyp.": "The file has no factors by freshwater type.",
     "Diese Datei von GLAM ist nicht geladen.": "This GLAM file is not loaded.",
+    # place search at OpenStreetMap (geocode.py) and the location of a process (models.location_info)
+    "Die Ortssuche bei OpenStreetMap ist nicht erlaubt.": "The place search at OpenStreetMap is not allowed.",
+    "Die Ortssuche bei OpenStreetMap hat nicht geantwortet ({error}).": "The place search at OpenStreetMap did not answer ({error}).",
+    "Teil von {country}": "Part of {country}",
+    "Region, {n} Länder": "Region, {n} countries",
+    "weltweit": "worldwide",
+    "übrige Welt (je Datensatz)": "rest of the world (per dataset)",
+    "unbekannter Ort": "unknown location",
     # tables of factors by spatial unit (unit_tables.py)
     "Lade zuerst die Regionalisierungsschicht: die Faktoren gelten für ihre Einheiten.":
         "Load the regionalization layer first: the factors are for its units.",

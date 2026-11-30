@@ -852,8 +852,28 @@ def process_detail(node_id: int | str, method: tuple) -> dict:
         "production_exchanges": production, "technosphere": tech, "biosphere": bio,
         "editable": editable, "errors": errors, "calculated_alone": alone,
         "users": users_of(act.id) if editable else [],
-        "place": _place(act),
+        "place": _place(act), "location_info": location_info(act.get("location")),
     }
+
+
+def location_info(code: str | None) -> dict:
+    """What a location code stands for, for the data sheet: a country's name, a region's countries."""
+    from . import regional, regions
+
+    p = regional.place_of(code)
+    name = regions.name(code) if p.kind in ("country", "subnational") else None
+    if p.kind == "subnational":
+        country = p.weights[0][0]
+        label = _("Teil von {country}", country=regions.name(country) or country)
+    elif p.kind == "country":
+        label = name or ""
+    elif p.kind == "region":
+        label = _("Region, {n} Länder", n=len(p.weights))
+    elif p.kind in ("global", "rest"):
+        label = _("weltweit") if p.kind == "global" else _("übrige Welt (je Datensatz)")
+    else:
+        label = _("unbekannter Ort") if code else ""
+    return {"kind": p.kind, "name": name, "label": label}
 
 
 def _place(act) -> dict:

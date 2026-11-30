@@ -102,8 +102,23 @@ units of the view as paths per country, simplified to the pixel (`/api/regional/
 mouse wheel or + and − zoom, dragging moves the map. The dialog outlines the unit at the point and names its ids:
 the unit (OBJECTID of the universal layer), country, ecoregion, watershed (BAS34S_ID), marine ecoregion, FAO
 fishing area. **Apply** stores the coordinates with the process, and, if ticked, sets the location to the unit's
-country. The sheet then shows "Map: lat, lon" and the unit. Only processes of models are read for coordinates (LCA
-Wrench gives them to no other); the map needs the layer loaded, without it the coordinates can be typed in.
+country (ticked by default where the location is empty, global or another place). The sheet then shows "Map: lat,
+lon" and the unit, and next to a location from the list what it stands for (a country's name, "part of Canada",
+"region, 45 countries", "unknown location"). Only processes of models are read for coordinates (LCA Wrench gives them
+to no other); the map needs the layer loaded, without it the coordinates can be typed in.
+
+**Search by place name or postcode** ("8610 Uster", "Stuttgart", an address): OpenStreetMap's Nominatim, through LCA
+Wrench's server (`lca_wrench/geocode.py`). It is off until allowed once in the dialog: then the text typed, and for
+the address at a clicked point the coordinates, go to nominatim.openstreetmap.org with a User-Agent naming the
+application, nothing else (no project, no user); at most one request per second, answers kept for the session.
+Picking a result sets the point and zooms to it; the dialog shows its address (municipality, postcode, district,
+state) beside the unit's ids. Data © OpenStreetMap contributors (ODbL). Google's geocoding would need an API key with
+billing.
+
+**Copying a model to another region** ("Move to another region …"): the region is chosen from the list or with
+**On the map …** (search or click): the region becomes the point's country and the processes of the copy get the
+point. Without a new point, the copy leaves the original's coordinates and freshwater types behind: they belong to the
+original's place.
 
 **Which factor.** For a flow with factors by spatial unit:
 
