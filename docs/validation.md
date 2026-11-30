@@ -80,6 +80,8 @@ Tolerances in `tests/` against plain bw2calc (relative unless noted):
 | Factors by location against an independent calculation from bw2calc's inventory | `tests/test_regional.py` | 1e-9 of the gross impact |
 | Factors by location in Monte Carlo against a bw2calc loop with the same seed | `tests/test_regional.py` | 1e-8 |
 | Methods without factors by location: switch on and off | `tests/test_regional.py` | identical |
+| Factors by spatial unit: areas, points, country means, processes with coordinates, background against an independent calculation | `tests/test_spatial.py` | 1e-12 (areas), 1e-9 |
+| GLAM toxicity: methods, factors by freshwater type, processes by type | `tests/test_glam.py` | exact (1e-12) |
 
 **Why BAFU 2026 has two tolerances.** bw2calc solves once (scipy's SuperLU with the pinned packages) and without iterative
 refinement. The BAFU 2026 technosphere matrix is ill-conditioned, so a single solve is accurate to about

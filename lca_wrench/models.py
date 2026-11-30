@@ -248,7 +248,32 @@ def copy_process(node_id: int | str, database: str) -> str:
 def update_process(node_id: int | str, fields: dict) -> None:
     act = bd.get_node(id=int(node_id))
     _require_model_node(act)
-    allowed = {"name", "unit", "location", "reference product", "comment"}
+    # coordinates (WGS84) of the place, as the location picker stores them; the factors by spatial unit use them
+    from . import regional
+
+    allowed = {"name", "unit", "location", "reference product", "comment", "lca_wrench_lat", "lca_wrench_lon",
+               *(f"lca_wrench_{c}" for c in regional.CLASSES)}  # and classes: the freshwater type (GLAM, glam.py)
+    fields = dict(fields)
+    for c, values in regional.CLASSES.items():
+        k = f"lca_wrench_{c}"
+        if k in fields:
+            v = str(fields[k] or "").strip().lower()
+            if v and v not in values:
+                raise ValueError(_("«{v}» ist kein Gewässertyp (erlaubt: {values}).", v=fields[k], values=", ".join(values)))
+            fields[k] = v or None
+    for k, limit in (("lca_wrench_lat", 90.0), ("lca_wrench_lon", 180.0)):
+        if k in fields:
+            v = fields[k]
+            if v is None or (isinstance(v, str) and not v.strip()):
+                fields[k] = None  # no coordinates
+                continue
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                raise ValueError(_("«{v}» ist keine Koordinate.", v=fields[k])) from None
+            if not -limit <= v <= limit:
+                raise ValueError(_("Die Koordinate {v} liegt ausserhalb von ±{limit:g}°.", v=v, limit=limit))
+            fields[k] = v
     old = {k: act.get(k) for k in fields if k in allowed}
     changed = False
     for k, v in fields.items():
@@ -827,4 +852,16 @@ def process_detail(node_id: int | str, method: tuple) -> dict:
         "production_exchanges": production, "technosphere": tech, "biosphere": bio,
         "editable": editable, "errors": errors, "calculated_alone": alone,
         "users": users_of(act.id) if editable else [],
+        "place": _place(act),
     }
+
+
+def _place(act) -> dict:
+    """Coordinates and freshwater type of a process (regional.py), with the spatial unit at the point if the
+    regionalization layer is loaded (spatial.py)."""
+    from . import regional, spatial
+
+    pt = regional.point_of(act._data)
+    return {"lat": act.get("lca_wrench_lat"), "lon": act.get("lca_wrench_lon"),
+            "freshwater": act.get("lca_wrench_freshwater"),
+            "unit": spatial.unit_at(*pt) if pt and spatial.ready() else None}

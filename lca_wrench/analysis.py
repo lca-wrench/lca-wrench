@@ -94,14 +94,17 @@ def _place_name(p) -> str | None:
     return regions.name(p.location)
 
 
-PLACE_HOW = {regional.OWN: "own", regional.COUNTRY: "country", regional.REGION: "region", regional.NORMAL: "normal"}
+PLACE_HOW = {regional.UNIT: "unit", regional.CLASS: "class", regional.OWN: "own", regional.COUNTRY: "country", regional.AREA: "area",
+             regional.REGION: "region", regional.NORMAL: "normal"}
 
 
 def by_location(S: System, method: tuple, x: np.ndarray, by_col: np.ndarray | None = None) -> dict:
     """Impact by the location of the activities that cause it (their direct emissions and resource uses). Adds up to
     the score. Per location also the part the factors by location change (regional.py) and how the factor was found:
     "own" (the location's own factor), "country" (a part of a country: the country's), "region" (average over the
-    region's countries), "normal" (the method's normal factor)."""
+    region's countries), "area" (a country's area mean of factors by spatial unit), "unit" (the spatial unit at a
+    process's coordinates), "class" (the factor of a class the process is given: its freshwater type), "normal" (the
+    method's normal factor)."""
     if by_col is None:
         by_col = S.direct(method) * x
     R = S.regional(method)

@@ -14,9 +14,19 @@ user loads can add more (factor_files.py: the JRC's EF 3.1 workbook):
 
 A method's own rows win over its country copies, and both over a loaded file.
 
+A method can also give factors for spatial units finer than a country, in rows ``(flow, factor, (geocollection,
+id))``: watersheds, ecoregions, marine ecoregions, fishing areas or the units of the universal regionalization layer
+(spatial.py). They need that layer, which the user loads: a process with coordinates (``lca_wrench_lat``,
+``lca_wrench_lon`` in its data, set by the location picker) gets the factor of the unit it lies in; any other place
+gets the area-weighted mean over its country's units.
+
 The factor of a flow for an activity follows the activity's location; the first that applies wins:
 
-1. the location's own factor, also under an old or new code (RS and ME read CS, CW, SX and BQ read AN …);
+0. a class the process is given (its freshwater type, for GLAM's metal factors; glam.py): the factor of that class;
+   coordinates, when the layer is loaded and the switch is on (spatial.points_enabled): the factor of the unit at the
+   point, else what follows for the country the point lies in;
+1. the location's own factor, also under an old or new code (RS and ME read CS, CW, SX and BQ read AN …), else the
+   area-weighted mean of the factors by spatial unit over the country's units;
 2. a part of a country (CA-QC, US-WECC, CN-SGCC): the country's factor;
 3. a region (RER, ENTSO-E, RAS …) without a factor of its own: the average over its countries (regions.members),
    weighted by the production volumes of the datasets with the same name and product in those countries (ecoinvent
@@ -34,7 +44,7 @@ method without location-dependent factors gives exactly the result it gave befor
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy import sparse
@@ -45,8 +55,13 @@ GLO, REST = "GLO", "RoW"
 # codes that changed: a table with the old code serves the new one and the other way round (EF 3.1 still uses CS, AN)
 ALIASES = {"RS": ("CS",), "ME": ("CS",), "XK": ("RS", "CS"), "CS": ("RS",), "CW": ("AN",), "SX": ("AN",),
            "BQ": ("AN",), "AN": ("CW",), "UK": ("GB",), "GB": ("UK",), "EL": ("GR",), "GR": ("EL",)}
-# how a factor was found, per place and flow (the larger, the more specific)
-NORMAL, REGION, COUNTRY, OWN = 0, 1, 2, 3
+# how a factor was found, per place and flow (the larger, the more specific): AREA is a country's area-weighted mean
+# of factors by spatial unit, CLASS the factor of a class the process is given (its freshwater type), UNIT the factor
+# of the spatial unit at a process's coordinates
+NORMAL, REGION, AREA, COUNTRY, OWN, CLASS, UNIT = 0, 1, 2, 3, 4, 5, 6
+# classes a process can be given in its data (field lca_wrench_<class>), with their values: the freshwater types of
+# GLAM's toxicity factors for metals (glam.py). A method gives their factors in rows (flow, factor, (class, value)).
+CLASSES = {"freshwater": ("neutral", "alkaline", "acidic")}
 
 _lock = threading.RLock()
 _tables: dict = {}  # flowmap._key(method) -> Table | None
@@ -68,9 +83,9 @@ def set_enabled(on: bool) -> None:
 
 
 def info() -> dict:
-    from . import factor_files
+    from . import factor_files, spatial
 
-    return {"enabled": enabled(), "files": factor_files.files()}
+    return {"enabled": enabled(), "files": factor_files.files(), "layer": spatial.info()}
 
 
 # ---------- the factors of a method ----------
@@ -81,8 +96,12 @@ class Table:
     factors: dict[int, dict[str, float]]  # flow id -> {location code: factor}
     # (flow, location) -> where it comes from: None a row with a location, an int the country copy (flow id), a str
     # the id of a loaded file (factor_files.py)
-    source: dict[tuple[int, str], int | str | None]
-    skipped: int = 0  # rows with a spatial unit this module cannot place (a geocollection's feature, e.g. ecoregions)
+    source: dict[tuple[int, str], int | str | None]  # spatial units as "level:id" ("watershed:23596")
+    skipped: int = 0  # rows with a spatial unit this module cannot place (an unknown geocollection)
+    # flow id -> {level: {id: factor}}: factors by spatial unit (watershed, ecoregion …; spatial.py)
+    spatial: dict[int, dict[str, dict[str, float]]] = field(default_factory=dict)
+    # flow id -> {country: area-weighted mean of its factors by spatial unit}; only with the layer loaded
+    means: dict[int, dict[str, float]] = field(default_factory=dict)
 
     def lookup(self, flow: int, code: str | None) -> float | None:
         own = self.factors.get(flow)
@@ -95,8 +114,51 @@ class Table:
                 return own[alt]
         return None
 
+    def at_code(self, flow: int, code: str | None) -> tuple[float | None, int]:
+        """The factor of a location code and how it was found: the method's own (OWN), else the area mean of its
+        factors by spatial unit over a country's units (AREA); (None, NORMAL) without either."""
+        v = self.lookup(flow, code)
+        if v is not None:
+            return v, OWN
+        m = self.means.get(flow)
+        if m and code:
+            for c in (code, *ALIASES.get(code, ())):
+                if c in m:
+                    return m[c], AREA
+        return None, NORMAL
+
+    def at_class(self, flow: int, classes) -> float | None:
+        """The factor of a class the process is given, e.g. ("freshwater", "acidic")."""
+        levels = self.spatial.get(flow)
+        for level, value in classes if levels else ():
+            if value in levels.get(level, {}):
+                return levels[level][value]
+        return None
+
+    def at_unit(self, flow: int, layer, unit: int) -> float | None:
+        """The factor of the spatial unit at a process's coordinates: its finest level the method has a factor for."""
+        levels = self.spatial.get(flow)
+        if not levels or layer is None or unit < 0:
+            return None
+        from . import spatial
+
+        for level in spatial.LEVELS:
+            for i in layer.ids_at(level, unit) if level in levels else ():
+                if i in levels[level]:
+                    return levels[level][i]
+        return None
+
     def locations(self) -> set[str]:
         return {loc for f in self.factors.values() for loc in f}
+
+    def units(self, classes: bool = False) -> dict[str, int]:
+        """Number of factors by spatial unit per level of the layer; classes=True: by class (freshwater type)."""
+        out: dict[str, int] = {}
+        for levels in self.spatial.values():
+            for level, ids in levels.items():
+                if (level in CLASSES) == classes:
+                    out[level] = out.get(level, 0) + len(ids)
+        return out
 
 
 def table(method: tuple) -> Table | None:
@@ -151,7 +213,10 @@ def is_global(row) -> bool:
 def _build(method: tuple) -> Table | None:
     import bw2data as bd
 
+    from . import spatial
+
     factors: dict[int, dict[str, float]] = {}
+    by_unit: dict[int, dict[str, dict[str, float]]] = {}
     source: dict[tuple[int, str], int | str | None] = {}
     normal: dict[int, float] = {}
     skipped = 0
@@ -165,8 +230,23 @@ def _build(method: tuple) -> Table | None:
             normal[fid] = normal.get(fid, 0.0) + cf
             continue
         loc = row[2]
+        if isinstance(loc, (list, tuple)) and len(loc) == 2:  # (geocollection, feature), as bw2regional writes them
+            level = spatial.level_of(loc[0])
+            key = spatial.normal_id(level, loc[1]) if level else None
+            if level is None and str(loc[0]) in CLASSES:  # a class: ("freshwater", "acidic")
+                level, key = str(loc[0]), str(loc[1]).strip().lower()
+                key = key if key in CLASSES[level] else None
+            if key is None:
+                skipped += 1
+                continue
+            if level != "country":
+                per_level = by_unit.setdefault(fid, {}).setdefault(level, {})
+                per_level[key] = per_level.get(key, 0.0) + cf
+                source[(fid, f"{level}:{key}")] = None
+                continue
+            loc = key  # ("world", "CH") is CH
         if not isinstance(loc, str) or not loc.strip():
-            skipped += 1  # (geocollection, feature): needs the spatial data (bw2regional)
+            skipped += 1
             continue
         f = factors.setdefault(fid, {})
         f[loc.strip()] = f.get(loc.strip(), 0.0) + cf  # several rows for one place add up, as in bw2calc
@@ -179,11 +259,26 @@ def _build(method: tuple) -> Table | None:
     from . import factor_files
 
     for fid, loc, cf, file_id in factor_files.factors_for(method, normal):
+        if isinstance(loc, tuple):  # (level, id): a factor by spatial unit
+            level, key = loc
+            if key not in by_unit.get(fid, {}).get(level, {}):  # the method's own rows win
+                by_unit.setdefault(fid, {}).setdefault(level, {})[key] = cf
+                source[(fid, f"{level}:{key}")] = file_id
+            continue
         if loc in factors.get(fid, {}):
             continue  # the method's own factors win over a loaded file
         factors.setdefault(fid, {})[loc] = cf
         source[(fid, loc)] = file_id
-    return Table(factors, source, skipped) if factors else None
+    if not factors and not by_unit:
+        return None
+    means: dict[int, dict[str, float]] = {}
+    L = spatial.layer() if by_unit else None
+    if L is not None:  # each country's area-weighted mean, from the finest level the flow has factors for
+        for fid, levels in by_unit.items():
+            level = next((lv for lv in spatial.LEVELS if lv in levels), None)
+            if level:  # not for classes (freshwater types): they are not areas of the layer
+                means[fid] = L.means(level, levels[level], normal.get(fid, 0.0))
+    return Table(factors, source, skipped, by_unit, means)
 
 
 def _located_flows() -> frozenset[int]:
@@ -224,14 +319,14 @@ def _copies(cf: dict[int, float]):
         if name and name.endswith(", " + loc):
             names.setdefault(name[:-len(loc) - 2], []).append(nid)
     found = set()
-    for field, wanted in ((AD.code, codes), (AD.name, names)):
+    for column, wanted in ((AD.code, codes), (AD.name, names)):
         keys = list(wanted)
         for i in range(0, len(keys), 500):
             for gid, gcode, gname, gloc, gdata in (AD.select(AD.id, AD.code, AD.name, AD.location, AD.data)
-                                                   .where(field << keys[i:i + 500]).tuples()):
+                                                   .where(column << keys[i:i + 500]).tuples()):
                 if gid not in cf or (gloc and gloc != GLO):
                     continue  # the generic flow must have a factor in the method and no location of its own
-                for nid in wanted.get(gcode if field is AD.code else gname, ()):
+                for nid in wanted.get(gcode if column is AD.code else gname, ()):
                     _code, _name, loc, cats, unit = info[nid]
                     if (gid, loc) in found or tuple(gdata.get("categories") or ()) != cats or gdata.get("unit") != unit:
                         continue
@@ -245,9 +340,11 @@ def _copies(cf: dict[int, float]):
 class Place:
     """A column's location as far as the factors go: for a region its countries with their weights (summing to 1)."""
     location: str
-    kind: str  # "country", "subnational", "region", "global", "rest", "unknown"
-    weights: tuple[tuple[str, float], ...] = ()
+    kind: str  # "country", "subnational", "region", "global", "rest", "unknown", "point"
+    weights: tuple[tuple[str, float], ...] = ()  # a point: the country it lies in
     weighting: str | None = None  # region: "volume", "exiobase", "gdp" (EXIOBASE's rest of the world) or "equal"
+    unit: int = -1  # a point: the index of its spatial unit in the layer (spatial.Layer)
+    classes: tuple[tuple[str, str], ...] = ()  # classes the process is given: (("freshwater", "acidic"),)
 
 
 def place_of(location: str | None, volumes: dict[str, float] | None = None,
@@ -285,10 +382,13 @@ class Places:
     """The places of a matrix's activity columns; columns at the same place share one entry."""
 
     def __init__(self, act_ids, info: dict[int, tuple], volumes: dict[int, float] | None = None, output=None,
-                 data: dict[int, dict] | None = None, mrio: set[str] | frozenset[str] = frozenset()):
+                 data: dict[int, dict] | None = None, mrio: set[str] | frozenset[str] = frozenset(),
+                 units: dict[int, int] | None = None, layer=None, classes: dict[int, tuple] | None = None):
         """info: {activity id: (database, name, product, location)}; volumes: {activity id: production volume};
         output: sectors.OutputWeights of the project's EXIOBASE, with `data` (ISIC class, category) of the activities
-        in a region; mrio: the input-output databases (EXIOBASE), whose rest-of-world regions are regions."""
+        in a region; mrio: the input-output databases (EXIOBASE), whose rest-of-world regions are regions; units:
+        {activity id: spatial unit at its coordinates} in `layer` (spatial.Layer); classes: {activity id: classes}."""
+        self.layer = layer
         by_product: dict[tuple, dict[str, float]] = {}  # (database, name, product) -> {country: production volume}
         for a, v in (volumes or {}).items():
             if not v or v <= 0 or a not in info:
@@ -303,7 +403,11 @@ class Places:
         self.index = np.zeros(len(act_ids), dtype=np.int64)
         for j, a in enumerate(act_ids):
             db, name, product, loc = info.get(int(a)) or (None, None, None, None)
-            if output is not None and db in mrio and loc in output.members:
+            u = (units or {}).get(int(a), -1)
+            if u >= 0 and layer is not None:  # coordinates: the unit's factors, else its country's
+                c = layer.id("country", u)
+                p = Place(loc or "", "point", ((c, 1.0),) if c else (), None, u)
+            elif output is not None and db in mrio and loc in output.members:
                 # an EXIOBASE rest-of-world region (WF is also Wallis and Futuna's code, so only in EXIOBASE): its
                 # countries, weighted by GDP as when its output is shared among them
                 ms = output.members[loc]
@@ -314,6 +418,8 @@ class Places:
                 if members and not any(c in members for c in (vol or ())):
                     out = _output(output, (data or {}).get(int(a)) or {}, name, product, members)
                 p = place_of(loc, vol, out)
+            if (classes or {}).get(int(a)):
+                p = replace(p, classes=classes[int(a)])
             if p not in seen:
                 seen[p] = len(self.places)
                 self.places.append(p)
@@ -390,7 +496,82 @@ def places_for(act_ids, info: dict[int, tuple] | None = None, volumes: bool = Tr
             output = sectors.output_weights()
             if output is not None:  # the ISIC class and category of the datasets in a region, for their industry
                 data = activity_data([a for a, (_db, _n, _p, loc) in info.items() if regions.members(loc)])
-    return Places(act_ids, info, vol, output, data, mrio)
+    units, classes, L = {}, {}, None
+    from . import spatial
+
+    marks = activity_marks(act_ids, databases or {db for db, _n, _p, _l in info.values() if db} or None)
+    if marks and spatial.points_enabled():
+        L = spatial.layer()
+    for a, (pt, cl) in marks.items():
+        if pt and L is not None:
+            units[a] = L.unit_at(*pt)
+        if cl:
+            classes[a] = cl
+    return Places(act_ids, info, vol, output, data, mrio, units, L, classes)
+
+
+_marks: dict = {}  # (project, database) -> (modified, {activity id: (point, classes)})
+
+
+def activity_marks(act_ids, databases=None) -> dict[int, tuple]:
+    """{activity id: ((lat, lon) or None, classes)} of the activities that have coordinates (``lca_wrench_lat``,
+    ``lca_wrench_lon``, WGS84) or a class (``lca_wrench_freshwater``) in their data. Only models are read: LCA Wrench
+    gives coordinates and classes to processes of models only. A database is read once per change of it."""
+    import bw2data as bd
+    from bw2data.backends import ActivityDataset as AD
+
+    from . import models
+
+    ids = {int(i) for i in act_ids}
+    mine = {n for n, r in models.roles().items() if r == "model"}
+    if not ids or not mine:
+        return {}
+    if not databases:
+        databases = set()
+        srt = sorted(ids)
+        for i in range(0, len(srt), 900):
+            databases.update(d for (d,) in AD.select(AD.database).where(AD.id << srt[i:i + 900]).distinct().tuples())
+    out = {}
+    for db in sorted(set(databases) & mine):
+        k = (bd.projects.current, db)
+        stamp = str((bd.databases.get(db) or {}).get("modified"))
+        with _lock:
+            hit = _marks.get(k)
+        if not hit or hit[0] != stamp:
+            found = {}
+            for i, data in AD.select(AD.id, AD.data).where(AD.database == db).tuples().iterator():
+                pt, cl = point_of(data), classes_of(data)
+                if pt or cl:
+                    found[i] = (pt, cl)
+            hit = (stamp, found)
+            with _lock:
+                _marks[k] = hit
+        out.update((i, m) for i, m in hit[1].items() if i in ids)
+    return out
+
+
+def classes_of(data) -> tuple[tuple[str, str], ...]:
+    """The classes in an activity's data: (("freshwater", "acidic"),)."""
+    if not isinstance(data, dict):
+        return ()
+    out = []
+    for level, values in CLASSES.items():
+        v = str(data.get(f"lca_wrench_{level}") or "").strip().lower()
+        if v in values:
+            out.append((level, v))
+    return tuple(out)
+
+
+def point_of(data) -> tuple[float, float] | None:
+    """(lat, lon) of an activity's data, None without valid coordinates."""
+    if not isinstance(data, dict):
+        return None
+    lat, lon = data.get("lca_wrench_lat"), data.get("lca_wrench_lon")
+    try:
+        lat, lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return None
+    return (lat, lon) if -90 <= lat <= 90 and -180 <= lon <= 180 else None
 
 
 def activity_data(ids) -> dict[int, dict]:
@@ -406,28 +587,42 @@ def activity_data(ids) -> dict[int, dict]:
 
 # ---------- the factors of a matrix ----------
 
-def resolve(T: Table, flows, normal: np.ndarray, places: list[Place]) -> tuple[np.ndarray, np.ndarray]:
-    """Factor of each flow at each place (NaN: the normal factor applies) and how it was found (OWN … NORMAL).
+def resolve(T: Table, flows, normal: np.ndarray, places: list[Place], layer=None) -> tuple[np.ndarray, np.ndarray]:
+    """Factor of each flow at each place (NaN: the normal factor applies) and how it was found (UNIT … NORMAL).
 
-    normal: the normal factor of each flow, for the countries of a region without a factor of their own."""
+    normal: the normal factor of each flow, for the countries of a region without a factor of their own; layer: the
+    spatial layer the places' units are in (points)."""
     flows = [int(f) for f in flows]
     val = np.full((len(places), len(flows)), np.nan)
     how = np.zeros((len(places), len(flows)), dtype=np.int8)
     for u, p in enumerate(places):
         for i, f in enumerate(flows):
-            v = T.lookup(f, p.location)
-            if v is None and p.kind == "subnational":
-                v = T.lookup(f, p.weights[0][0])
+            v = T.at_class(f, p.classes) if p.classes else None
+            if v is not None:  # a class the process is given (its freshwater type)
+                val[u, i], how[u, i] = v, CLASS
+                continue
+            if p.kind == "point":  # the unit's factor, else the country the point lies in
+                v = T.at_unit(f, layer, p.unit)
                 if v is not None:
-                    val[u, i], how[u, i] = v, COUNTRY
+                    val[u, i], how[u, i] = v, UNIT
+                elif p.weights:
+                    v, h = T.at_code(f, p.weights[0][0])
+                    if v is not None:
+                        val[u, i], how[u, i] = v, h
+                continue
+            v, h = T.at_code(f, p.location)
+            if v is None and p.kind == "subnational":
+                v, h = T.at_code(f, p.weights[0][0])
+                if v is not None:
+                    val[u, i], how[u, i] = v, COUNTRY if h == OWN else h
                 continue
             if v is not None:
-                val[u, i], how[u, i] = v, OWN
+                val[u, i], how[u, i] = v, h
     reg = [u for u, p in enumerate(places) if p.kind == "region"]
     if reg and flows:
         countries = sorted({c for u in reg for c, _w in places[u].weights})
         col = {c: k for k, c in enumerate(countries)}
-        F = np.array([[np.nan if (v := T.lookup(f, c)) is None else v for c in countries] for f in flows])
+        F = np.array([[np.nan if (v := T.at_code(f, c)[0]) is None else v for c in countries] for f in flows])
         has = ~np.isnan(F)
         F = np.where(has, F, np.asarray(normal, dtype=float)[:, None])
         W = np.zeros((len(reg), len(countries)))
@@ -449,16 +644,21 @@ class Part:
     how: np.ndarray  # per place of `places`: the most specific way a flow of this method gets its factor there
 
 
+def _rows(T: Table, bio_ids) -> np.ndarray:
+    """The rows of B whose flow has factors by location or by spatial unit."""
+    return np.array([k for k, f in enumerate(bio_ids) if int(f) in T.factors or int(f) in T.spatial], dtype=np.int64)
+
+
 def matrix(T: Table | None, bio_ids, places: Places, B, c: np.ndarray) -> Part | None:
     """(factor at the column's place - normal factor c) times B, for every entry of B whose flow gets a factor by
     location; None when nothing does. Characterized B is then diag(c) B + R."""
     if T is None or not len(places) or B.shape[1] == 0:
         return None
-    rows = np.array([k for k, f in enumerate(bio_ids) if int(f) in T.factors], dtype=np.int64)
+    rows = _rows(T, bio_ids)
     if not len(rows):
         return None
     normal = np.asarray(c, dtype=float)[rows]
-    val, how = resolve(T, np.asarray(bio_ids)[rows], normal, places.places)
+    val, how = resolve(T, np.asarray(bio_ids)[rows], normal, places.places, getattr(places, "layer", None))
     sub = sparse.csr_matrix(B)[rows].tocoo()
     u = places.index[sub.col]
     v = val[u, sub.row]
@@ -473,12 +673,16 @@ def matrix(T: Table | None, bio_ids, places: Places, B, c: np.ndarray) -> Part |
     return Part(R, used)
 
 
-def factors_at(T: Table, bio_ids, c: np.ndarray, place: Place) -> np.ndarray:
+def factors_at(T: Table, bio_ids, c: np.ndarray, place: Place, layer=None) -> np.ndarray:
     """The factors of all flows of a matrix at one place: c, with the factors by location where they apply."""
     out = np.asarray(c, dtype=float).copy()
-    rows = np.array([k for k, f in enumerate(bio_ids) if int(f) in T.factors], dtype=np.int64)
+    rows = _rows(T, bio_ids)
     if len(rows):
-        val, _how = resolve(T, np.asarray(bio_ids)[rows], out[rows], [place])
+        if layer is None and place.kind == "point":
+            from . import spatial
+
+            layer = spatial.layer()
+        val, _how = resolve(T, np.asarray(bio_ids)[rows], out[rows], [place], layer)
         hit = ~np.isnan(val[0])
         out[rows[hit]] = val[0][hit]
     return out
@@ -490,10 +694,11 @@ def sampled_parts(T: Table | None, bio_ids, places: Places, B, c: np.ndarray):
     sum(B∘V x) - c_s·(B∘M x): the factors by location are fixed, the method's sampled factor applies elsewhere."""
     if T is None or not len(places):
         return None
-    rows = np.array([k for k, f in enumerate(bio_ids) if int(f) in T.factors], dtype=np.int64)
+    rows = _rows(T, bio_ids)
     if not len(rows):
         return None
-    val, _how = resolve(T, np.asarray(bio_ids)[rows], np.asarray(c, dtype=float)[rows], places.places)
+    val, _how = resolve(T, np.asarray(bio_ids)[rows], np.asarray(c, dtype=float)[rows], places.places,
+                        getattr(places, "layer", None))
     sub = (sparse.csr_matrix(B)[rows] != 0).tocoo()
     v = val[places.index[sub.col], sub.row]
     keep = ~np.isnan(v)
@@ -514,21 +719,32 @@ def table_rows(method: tuple) -> list[dict]:
         return []
     from . import factor_files
 
+    from . import spatial
+
     cf = engine.method_cfs(tuple(method))
-    ids = set(T.factors) | {s for s in T.source.values() if isinstance(s, int)}
+    ids = set(T.factors) | set(T.spatial) | {s for s in T.source.values() if isinstance(s, int)}
     info = analysis.node_info(ids)
     names = {e["id"]: e["file"] for e in factor_files.files()}
+    L = spatial.layer() if T.spatial else None
     out = []
-    for f, locs in T.factors.items():
+
+    def add(f, loc, place, v, level=None):
         n = info.get(f, {})
+        src = T.source.get((f, loc))
+        kind = "row" if src is None else "file" if isinstance(src, str) else "copy"
+        out.append({"id": str(f), "name": n.get("name", ""), "categories": n.get("categories", ""), "unit": n.get("unit", ""),
+                    "location": loc, "place": place, "factor": v, "normal": cf.get(f, 0.0), "level": level,
+                    "source": kind, "copy": info.get(src, {}).get("name") if kind == "copy" else None,
+                    "file": names.get(src, src) if kind == "file" else None})
+
+    for f, locs in T.factors.items():
         for loc, v in sorted(locs.items()):
-            src = T.source.get((f, loc))
-            kind = "row" if src is None else "file" if isinstance(src, str) else "copy"
-            out.append({"id": str(f), "name": n.get("name", ""), "categories": n.get("categories", ""), "unit": n.get("unit", ""),
-                        "location": loc, "place": regions.name(loc), "factor": v, "normal": cf.get(f, 0.0),
-                        "source": kind, "copy": info.get(src, {}).get("name") if kind == "copy" else None,
-                        "file": names.get(src, src) if kind == "file" else None})
-    out.sort(key=lambda r: (r["name"], r["categories"], r["location"]))
+            add(f, loc, regions.name(loc), v)
+    for f, levels in T.spatial.items():  # factors by spatial unit: "watershed:23596"
+        for level, units in levels.items():
+            for key, v in sorted(units.items()):
+                add(f, f"{level}:{key}", L.names.get(level, {}).get(key) if L is not None else None, v, level)
+    out.sort(key=lambda r: (r["name"], r["categories"], r["level"] or "", r["location"]))
     return out
 
 
@@ -541,10 +757,16 @@ def summary(method: tuple) -> dict:
     files it uses, and whether loading the EF 3.1 workbook could add some."""
     from . import factor_files, overview
 
+    from . import spatial
+
     T = table(method)
     used = {s for s in T.source.values() if isinstance(s, str)} if T else set()
     files = [{k: e[k] for k in ("id", "file", "loaded")} for e in factor_files.files()]
-    return {"enabled": enabled(), "available": T is not None, "flows": len(T.factors) if T else 0,
+    units, classes = (T.units(), T.units(classes=True)) if T else ({}, {})
+    return {"enabled": enabled(), "available": T is not None, "flows": len(set(T.factors) | set(T.spatial)) if T else 0,
             "locations": len(T.locations()) if T else 0, "skipped": T.skipped if T else 0,
             "files": [f for f in files if f["id"] in used], "loaded_files": files,
-            "loadable": overview.topic(tuple(method)) in LOADABLE}
+            "loadable": overview.topic(tuple(method)) in LOADABLE,
+            # factors by spatial unit (watershed, ecoregion …): usable with the layer loaded
+            "units": units, "layer": spatial.info() if units else {"ready": spatial.ready(), "points": spatial.points_enabled()},
+            "classes": classes}  # factors by class: GLAM's freshwater types

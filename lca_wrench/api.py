@@ -26,7 +26,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import beispiel, crosswalk, ecoinvent, excel, factor_files, i18n, imports, overview, params, reproject, versions
+from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, overview, params, reproject,
+               spatial, versions)
 from . import models as mdl
 from . import service as s
 from . import setups as cs
@@ -225,7 +226,7 @@ class CopyIn(BaseModel):
 
 class ProcessUpdateIn(BaseModel):
     id: str
-    fields: dict[str, str]
+    fields: dict[str, str | float | None]  # coordinates as numbers, or None to remove them
 
 
 class IdIn(BaseModel):
@@ -754,6 +755,61 @@ async def post_regional_load(request: Request, name: str = ""):
 def post_regional_unload(body: NameIn):
     """Remove a loaded file with factors by location."""
     return run(s.unload_factor_file, body.name)
+
+
+@app.post("/api/regional/layer")
+async def post_regional_layer(request: Request, name: str = ""):
+    """Load a file of the universal regionalization layer (the user's copy, as the body): the shapefile zip, the
+    description workbook, or the whole dataset as one zip (spatial.py)."""
+    if int(request.headers.get("content-length") or 0) > spatial.MAX_BYTES:
+        raise HTTPException(413, _("Die Datei ist zu gross (höchstens {n} MB).", n=spatial.MAX_BYTES // (1024 * 1024)))
+    data = await request.body()
+    try:  # reading takes up to half a minute and needs no project: outside the lock
+        parts = await run_in_threadpool(spatial.read, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {**run(s.store_layer, parts, name or "layer", hashlib.sha256(data).hexdigest()), "state": run(s.state)}
+
+
+@app.post("/api/glam/load")
+async def post_glam_load(request: Request, name: str = ""):
+    """Load a GLAM workbook of toxicity (public or researcher; the user's copy, as the body) and write the GLAM
+    methods into the open project (glam.py)."""
+    if int(request.headers.get("content-length") or 0) > glam.MAX_BYTES:
+        raise HTTPException(413, _("Die Datei ist zu gross (höchstens {n} MB).", n=glam.MAX_BYTES // (1024 * 1024)))
+    data = await request.body()
+    try:  # reading takes one to two minutes and needs no project: outside the lock
+        table = await run_in_threadpool(glam.read, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {**run(s.store_glam, table, name or "GLAM", hashlib.sha256(data).hexdigest()), "state": run(s.state)}
+
+
+@app.post("/api/glam/write")
+def post_glam_write():
+    return {**run(s.write_glam), "state": run(s.state)}
+
+
+@app.post("/api/glam/unload")
+def post_glam_unload(body: NameIn):
+    return run(s.unload_glam, body.name)
+
+
+@app.post("/api/regional/layer/unload")
+def post_regional_layer_unload():
+    return run(s.unload_layer)
+
+
+@app.post("/api/regional/points")
+def post_regional_points(body: FlowmapIn):
+    """Processes with coordinates: factors of their spatial unit (on) or of their location code (off)."""
+    return run(s.set_points, body.enabled)
+
+
+@app.get("/api/regional/unit")
+def get_regional_unit(lat: float, lon: float):
+    """The spatial unit at a point (WGS84) with its country, ecoregion, watershed, marine ecoregion, fishing area."""
+    return run(s.unit_at, lat, lon)
 
 
 @app.post("/api/compare")

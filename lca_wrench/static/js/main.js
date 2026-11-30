@@ -519,6 +519,18 @@ const A = {
     S.st.regional = await api('/api/regional/unload', { name: k });
     resetErgebnis(); S.setupRes = null; await loadView(); render();
   },
+  async 'glam-write'() {
+    const d = await api('/api/glam/write', {});
+    await loadState(d.state); render();
+    toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
+  },
+  async 'glam-unload'(k) {
+    S.st.glam = await api('/api/glam/unload', { name: k }); render();
+  },
+  async 'layer-unload'() {
+    S.st.regional = await api('/api/regional/layer/unload', {});
+    resetErgebnis(); S.setupRes = null; await loadView(); render();
+  },
   async 'inv-filter'(k) { S.tab = 'inventar'; S.invF = k; S.invQ = ''; render(); await loadErgebnis(); render(); document.getElementById('invTbl')?.scrollIntoView({ block: 'nearest' }); },
 
   // opening a project: one that Brightway would convert on opening (older Brightway 2.5, e.g. from the Activity Browser 3)
@@ -792,6 +804,36 @@ document.addEventListener('change', ev => {
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
       await loadState(d.state);
       toast(t('Länderfaktoren geladen: {list}.', { list: Object.entries(d.methods).map(([n, m]) => t('{name} ({k} Orte)', { name: n, k: m.locations })).join(', ') }));
+      resetErgebnis(); S.setupRes = null; await loadView(); render();
+    }
+    else if (el.id === 'glamFile') {
+      const files = [...el.files]; el.value = ''; if (!files.length) return;
+      let d = null;
+      for (const f of files) {  // public and researcher workbooks, one after the other
+        toast(t('Lese «{name}» … (einige Minuten)', { name: f.name }));
+        const r = await fetch(`/api/glam/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+        d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+      }
+      await loadState(d.state); resetErgebnis(); S.setupRes = null; await loadView(); render();
+      toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
+    }
+    else if (el.id === 'pointsChk') {
+      S.st.regional = await api('/api/regional/points', { enabled: el.checked });
+      resetErgebnis(); S.setupRes = null; await loadView(); render();
+    }
+    else if (el.id === 'layerFile') {
+      const files = [...el.files]; el.value = ''; if (!files.length) return;
+      let d = null;
+      for (const f of files) {  // the shapefile zip and the description workbook, one after the other
+        toast(t('Lese «{name}» … (etwa eine halbe Minute)', { name: f.name }));
+        const r = await fetch(`/api/regional/layer?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+        d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+      }
+      await loadState(d.state);
+      toast(d.layer.ready ? t('Regionalisierungsschicht geladen: {n} Einheiten.', { n: nf(d.layer.shapes.units) })
+        : d.layer.shapes ? t('Es fehlt noch «Description shapefile layer.xlsx».') : t('Es fehlt noch das Shapefile (zip).'));
       resetErgebnis(); S.setupRes = null; await loadView(); render();
     }
     else if (el.id === 'invF') { S.invF = el.value; render(); }

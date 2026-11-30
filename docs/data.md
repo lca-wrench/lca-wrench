@@ -3,7 +3,8 @@
 Nothing is bundled except the flow mapping (see [flow-mapping.md](flow-mapping.md)), the sector matching for EXIOBASE
 (`lca_wrench/data/sectors`, see [features.md](features.md#other-database-the-same-product-with-another-background-database))
 and GDP by country from the World Bank (`lca_wrench/data/regions`, CC BY 4.0, for the weights of factors by location,
-see [regional-factors.md](regional-factors.md)). All LCA data are downloaded or
+see [regional-factors.md](regional-factors.md)). The universal regionalization layer, the JRC's EF 3.1 workbook and
+GLAM's workbooks are loaded from the user's own copies and kept on that computer only. All LCA data are downloaded or
 imported by the user, under the terms of their publisher. A new project is made from the start page or the project
 selection (**New project**): an empty Brightway project, or one with background data right away. An empty open project
 shows "This project is still empty" with the same imports. Code: `lca_wrench/imports.py` (projects, jobs),
@@ -243,6 +244,8 @@ The test data in `tests/` are made up. When publishing results, cite what was us
 | ecoinvent | Wernet, G. et al. (2016): The ecoinvent database version 3 (part I): overview and methodology. Int J Life Cycle Assess 21(9), 1218–1230. https://doi.org/10.1007/s11367-016-1087-8 |
 | EXIOBASE 3 (CC BY-SA 4.0) | Stadler, K. et al. (2018): EXIOBASE 3: Developing a time series of detailed environmentally extended multi-regional input-output tables. J Ind Ecol 22(3), 502–515. https://doi.org/10.1111/jiec.12715 |
 | premise | Sacchi, R. et al. (2022): PRospective EnvironMental Impact asSEment (premise). Renew Sustain Energy Rev 160, 112311. https://doi.org/10.1016/j.rser.2022.112311 |
+| Regionalization layer (CC BY 4.0) | Sonderegger, T., Pfister, S., Oberschelp, C. (2020): Layer for regionalized LCA data (LCI) and characterization factors (LCIA). Mendeley Data, v2. https://doi.org/10.17632/8zxc3kzwxj.2 |
+| GLAM (CC BY 4.0, beta) | UNEP Life Cycle Initiative: Global Impact Assessment Method (GLAM), beta release of 24 June 2026. Zenodo, record 20630461. The beta "is not intended to be cited": name the release used. |
 | Flow mapping ecoinvent ↔ EF 3.1 (CC BY 4.0) | Mutel, C. and the UNEP Economy Division GLAD mapping task force (2025): ecoinvent-3.11-biosphere-EF-3.1-biosphere, version 1.0.0, randonneur_data. https://github.com/brightway-lca/randonneur_data (based on https://github.com/UNEP-Economy-Division/GLAD-ElementaryFlowResources) |
 | Brightway | Mutel, C. (2017): Brightway: An open source framework for Life Cycle Assessment. J Open Source Softw 2(12), 236. https://doi.org/10.21105/joss.00236 |
 | Activity Browser | Steubing, B. et al. (2020): The Activity Browser — An open source LCA software building on top of the brightway framework. Software Impacts 3, 100012. https://doi.org/10.1016/j.simpa.2019.100012 |

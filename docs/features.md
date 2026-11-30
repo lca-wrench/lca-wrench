@@ -263,6 +263,18 @@ switched off above the result; a method without such factors gives exactly the r
 factors of the JRC's EF 3.1 workbook (water use, land use, acidification, terrestrial eutrophication) are loaded once
 from your own copy and apply to the matching EF 3.1 methods in all projects.
 
+**Spatial units finer than a country** (watersheds, ecoregions, marine ecoregions, fishing areas): a method can give
+factors for them in bw2regional's rows `(flow, factor, (geocollection, id))`. They work with the universal
+regionalization layer of Sonderegger, Pfister and Oberschelp (Mendeley Data, CC BY 4.0), loaded once from your own
+copy: a model process with coordinates (latitude and longitude in its data sheet, or from the location picker) gets
+the factor of the unit at its point, any other place the area-weighted mean over its country's units. A switch
+chooses the unit or the location code for processes with coordinates.
+
+**GLAM toxicity by freshwater type**: Start → Add methods reads GLAM's toxicity workbooks (UNEP Life Cycle
+Initiative, beta) into methods of the project; with GLAM's researcher workbooks, metal ions get factors for three
+kinds of receiving freshwater (neutral, alkaline, acidic), and a model process gets the factor of the type chosen in
+its data sheet, else GLAM's average.
+
 **Result by location**: Result, Contributions, "by location" lists the impact by the location of the activities that
 cause it, with what the factors by location change there and how each factor was found; also in the export. Details:
 [regional-factors.md](regional-factors.md).

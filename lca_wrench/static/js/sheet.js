@@ -24,6 +24,20 @@ const PEDIGREE = {
 const pedLabel = k => ({ 'reliability': t('Zuverlässigkeit'), 'completeness': t('Vollständigkeit'), 'temporal correlation': t('Zeitliche Korrelation'),
   'geographical correlation': t('Geografische Korrelation'), 'further technological correlation': t('Weitere technologische Korrelation') })[k];
 // GSD² of the lognormal: σ = √(ln² basic + Σ ln² factor) / 2, GSD² = e^(2σ)
+// coordinates of a process (for the factors by spatial unit) and its freshwater type (GLAM's metal factors): shown
+// when the regionalization layer or GLAM methods are there, or the process has them already
+function placeFields(a) {
+  const p = a.place || {}, reg = S.st.regional || {};
+  const coords = reg.layer?.ready || p.lat != null || p.lon != null;
+  const water = (S.st.glam?.methods || 0) > 0 || p.freshwater;
+  const u = p.unit;
+  const unit = u ? `<span class="muted" style="font-size:12.5px;align-self:flex-end;padding-bottom:7px">${esc([u.country, u.ecoregion_name || u.ecoregion, u.watershed ? t('Einzugsgebiet {id}', { id: u.watershed }) : '', u.urban ? t('städtisch') : ''].filter(Boolean).join(' · '))}</span>` : '';
+  const types = [['', t('GLAM-Mittel')], ['neutral', t('neutral, mittlere Härte und DOC')], ['alkaline', t('alkalisch, hoher bis mittlerer DOC')], ['acidic', t('sauer, wenig Härte und DOC')]];
+  return `${coords ? `<label class="f" title="${t('Breite in Grad (WGS84), z.B. 47.37. Mit geladener Regionalisierungsschicht gilt der Faktor der räumlichen Einheit an diesem Punkt.')}">${t('Breite')}<input type="number" step="any" min="-90" max="90" data-pf="lca_wrench_lat" value="${p.lat ?? ''}" style="width:100px"></label>
+      <label class="f" title="${t('Länge in Grad (WGS84), z.B. 8.54.')}">${t('Länge')}<input type="number" step="any" min="-180" max="180" data-pf="lca_wrench_lon" value="${p.lon ?? ''}" style="width:100px"></label>${unit}` : ''}
+    ${water ? `<label class="f" title="${t('GLAM gibt für Metallionen Faktoren nach Art des aufnehmenden Gewässers. Ohne Angabe gilt das Mittel von GLAM.')}">${t('Gewässertyp (GLAM)')}<select data-pf="lca_wrench_freshwater">${types.map(([v, l]) => `<option value="${v}" ${(p.freshwater || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}`;
+}
+
 export function pedigreeGsd2(scores, basic) {
   const b = basic > 0 ? basic : 1;
   const ss = Math.log(b) ** 2 + Object.keys(PEDIGREE).reduce((x, k) => x + Math.log(PEDIGREE[k][(scores[k] || 1) - 1]) ** 2, 0);
@@ -108,6 +122,7 @@ export function sheet(a, { showAllTech, showAllBio }) {
       <label class="f">${t('Referenzprodukt')}<input type="text" data-pf="reference product" value="${esc(a.product || '')}"></label>
       <label class="f">${t('Einheit')}<select data-pf="unit">${units.map(([v, l]) => `<option value="${v}" ${v === a.unit_raw ? 'selected' : ''}>${l}</option>`).join('')}${units.some(([v]) => v === a.unit_raw) ? '' : `<option value="${esc(a.unit_raw)}" selected>${esc(a.unit)}</option>`}</select></label>
       <label class="f">${t('Ort')}<input type="text" data-pf="location" value="${esc(a.location || '')}" maxlength="40" style="width:90px"></label>
+      ${placeFields(a)}
       <label class="f wide">${t('Beschreibung')}<textarea data-pf="comment" rows="2">${esc(a.comment)}</textarea></label>
     </div>`
     : `<h2>${esc(a.name)}</h2>${a.product && a.product !== a.name ? `<div class="muted" style="font-size:13.5px">${t('Referenzprodukt')}: ${esc(a.product)}</div>` : ''}${description(a)}`;

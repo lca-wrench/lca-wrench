@@ -4,7 +4,8 @@ Some impacts depend on where an emission or a resource use happens. A cubic metr
 other users more than one taken in Switzerland (EF 3.1 water use, AWARE: 77.7 against 1.34 m³ world eq. per m³), and a
 kilogram of ammonia acidifies differently in each European country. A method with such factors gives each activity the
 factor of its own location. LCA Wrench applies them in its engine; plain bw2calc uses only the global factors of a
-method. Code: `lca_wrench/regional.py`, region lists in `lca_wrench/regions.py`.
+method. Code: `lca_wrench/regional.py`, region lists in `lca_wrench/regions.py`, spatial units in
+`lca_wrench/spatial.py`, GLAM in `lca_wrench/glam.py`.
 
 ## Where the factors come from
 
@@ -26,8 +27,13 @@ more (3.):
 3. **The JRC's EF 3.1 workbook**, loaded once from your own copy (see below).
 
 A row with a location wins over a country copy for the same flow and place, and both win over a loaded file, which
-only adds the places the method has no factor for. Rows with a spatial unit of a geocollection
-(`("ecoregions", "PA0101")`, bw2regional) need the spatial data and are not used.
+only adds the places the method has no factor for.
+
+4. **Rows with a spatial unit**, bw2regional's form `(flow, factor, (geocollection, id))`: a watershed, an ecoregion,
+   a marine ecoregion, a fishing area or a unit of the universal regionalization layer (next section). They need that
+   layer. A geocollection LCA Wrench does not know is skipped (the count is in the method's summary).
+5. **Rows with a class**, `(flow, factor, ("freshwater", "acidic"))`: a factor for processes given that class. GLAM's
+   toxicity factors for metals by freshwater type are written this way (see GLAM below).
 
 ## Loading the EF 3.1 country factors of the JRC
 
@@ -63,12 +69,89 @@ A method that fits neither keeps its normal factors; the result then says that t
 Projects that carry country copies of the water flows for only the countries their data use get the other countries
 from the file, so region averages no longer count missing countries with the default.
 
+## Factors by spatial unit: the universal regionalization layer
+
+Many factors are given for areas finer than a country: AWARE and water stress by watershed, land use by ecoregion,
+marine eutrophication by marine ecoregion, fisheries by FAO area. The "Layer for regionalized LCA data (LCI) and
+characterization factors (LCIA)" of Sonderegger, Pfister and Oberschelp (2020, Mendeley Data,
+doi 10.17632/8zxc3kzwxj.2, CC BY 4.0) intersects these maps: countries (Natural Earth admin 0 subunits), WWF
+terrestrial ecoregions, Natural Earth urban areas, the WaterGAP watersheds of AWARE (`BAS34S_ID`), WWF marine
+ecoregions and FAO fishing areas. Each of its 50,626 units lies in one country, one ecoregion, one watershed and so on.
+
+**Loading.** About 100 MB, so not bundled. Above the result of a method with factors by spatial unit, **Load layer …**
+takes the two files of the dataset at once: "Regionalization shapefile.zip" and "Description shapefile layer.xlsx"
+(or the whole dataset as one zip). LCA Wrench reads the shapefile itself (no GIS library) and keeps a compact index
+next to `lca-wrench.json` (`lca-wrench-regional/layer/`), for all projects. Reading takes about half a minute.
+
+- **Ids.** A unit's country comes from Natural Earth's codes in the description (ADM0_A3 and GU_A3 to ISO alpha-2,
+  `spatial.iso2`; geounits with a code of their own such as French Guiana and Svalbard keep it; Crimea reads UA). Its
+  ecoregion is joined by the WWF object id (`OBJECTID_1`): the shapefile's `FID_terrec` gives another ecoregion than
+  the WWF id for about one unit in eight. "No feature" is written as 0 in most id columns, although 0 is also a
+  feature id (Indonesia): a unit counts as in a country only where it has a Natural Earth id. At sea, a polygon
+  repeats for each FAO level that covers it (27, 27.4, 27.4.a): a point there has the ids of all of them, finest
+  first, and the area counts once.
+- **Areas** are the polygons' areas on the sphere (R = 6371.0088 km): Switzerland 41,326 km², Germany 354,965 km²,
+  the whole layer 513 million km².
+- **A point** is placed by bounding box and ray casting over all rings (holes included), within milliseconds: Zurich
+  (47.377, 8.542) lies in a Swiss urban unit of the Western European broadleaf forests (PA0445), watershed 23596.
+
+**Coordinates of a process.** A process of a model can have coordinates, `lca_wrench_lat` and `lca_wrench_lon`
+(WGS84) in its data, as the location picker stores them. The data sheet of a model process shows latitude and
+longitude when the layer is loaded or the process has them, and below them the unit at the point. Only processes of
+models are read for coordinates (LCA Wrench gives them to no other).
+
+**Which factor.** For a flow with factors by spatial unit:
+
+- a process with coordinates gets the factor of the unit at its point, at the finest level the method has a factor for
+  (unit, watershed, ecoregion, marine ecoregion, fishing area); where the method has none there, the country the point
+  lies in (rules below);
+- any other place gets the **area-weighted mean over its country's units**, a unit without a factor counted with the
+  normal factor; a country without any unit with a factor keeps the normal factor. A region averages its countries as
+  below. The method's own factor for a country wins over the mean.
+
+**The switch "Use the coordinates of processes"** (on by default, registry key `regional_points`) chooses the level for
+processes with coordinates: off, their location code counts as for every other process. Without the layer, factors by
+spatial unit apply nowhere and the method's normal factors do.
+
+`GET /api/regional/unit?lat=…&lon=…` gives the unit at a point (country, ecoregion with name, watershed, marine
+ecoregion, fishing area, urban or not, area), for the location picker.
+
+## GLAM toxicity: factors by freshwater type
+
+GLAM, the Global Impact Assessment Method of the UNEP Life Cycle Initiative (beta 1.1, Zenodo record 20630461, 24 June
+2026, CC BY 4.0), publishes a public and a researcher workbook per impact category. Start → **Add methods → GLAM
+toxicity (Excel) …** reads them and writes the methods (a few minutes per file; several files at once):
+
+- **The public workbooks** ("GLAM_HH_Human_Toxicity.xlsx", "GLAM_EQ_FW_Ecotoxicity.xlsx") become Brightway methods
+  of the open project, family "GLAM": human toxicity midpoint (cancer, non-cancer general, non-cancer reproductive and
+  developmental), damage (total) and the damage by effect "for analysis only"; freshwater ecotoxicity midpoint and
+  damage. Their flows are found by the EF 3.1 UUID and, through the flow mapping, as ecoinvent flows. Factors without
+  an EF 3.1 flow (new substances, applications to products) have no Brightway flow and are left out.
+- **The researcher workbooks** ("GLAM_researcher_…", given on request) give the factors of metal ions (15 for
+  ecotoxicity, 9 for human toxicity) for three kinds of receiving freshwater, by water chemistry: world neutral with
+  medium hardness and DOC; alkaline with high to medium DOC; acidic with low hardness and DOC. The public workbook
+  keeps their average: each public metal factor is the mean of the researcher's average factors of the compartments
+  behind it ("air, unspecified" the mean of urban and rural air, "water, unspecified" of fresh and sea water, and so
+  on; checked on all 270 ecotoxicity and 176 human toxicity rows). With a researcher workbook loaded, each metal flow
+  of the method gets one row per type, `(flow, factor, ("freshwater", type))`: the same mean with that type's
+  factors. (The researcher workbooks are not public: no number of them is quoted here or in the tests.)
+
+A process of a model gets the factor of its **freshwater type** (`lca_wrench_freshwater`: neutral, alkaline or
+acidic), chosen in its data sheet once the project has GLAM methods; without one, GLAM's average applies, as in
+bw2calc. Neither workbook says which type applies where, so no location gets a type by itself. The workbooks are kept
+next to `lca-wrench.json` (`lca-wrench-regional/glam/`) and bundled nowhere; **remove** forgets a workbook, the methods
+written from it stay in the projects. In another project, **Add the GLAM methods to this project** writes them there.
+
 ## Which factor an activity gets
 
 For each flow with factors by location, the activity's location decides; the first rule that applies wins:
 
-1. **The location's own factor.** Codes that changed are read both ways: RS and ME read CS (EF 3.1 still uses Serbia
-   and Montenegro), XK reads RS or CS, CW, SX and BQ read AN, UK reads GB and EL reads GR.
+0. **A class or a point.** A process with a freshwater type gets the factor of its type (GLAM). A process with
+   coordinates, with the layer loaded and the switch on, gets the factor of its spatial unit, else what follows for
+   the country its point lies in.
+1. **The location's own factor**, else, for factors by spatial unit, the area-weighted mean over the country's units.
+   Codes that changed are read both ways: RS and ME read CS (EF 3.1 still uses Serbia and Montenegro), XK reads RS
+   or CS, CW, SX and BQ read AN, UK reads GB and EL reads GR.
 2. **A part of a country** (CA-QC, US-WECC, CN-SGCC, IN-Western grid): the factor of the country.
 3. **A region** (RER, RAS, RLA, ENTSO-E, UCTE, NORDEL, "Europe without Switzerland", "RER w/o CH+DE" …) without a
    factor of its own: the average over its countries, **weighted by production**, from the first source that has
@@ -158,6 +241,12 @@ without factors by location has no R, and every number stays exactly what it was
   factor, normal factor and whether it comes from a row with a location, a country copy or a loaded file.
 - **Load country factors from the EF 3.1 file …** above the result of a method on water, land use, acidification or
   eutrophication; once loaded, the result names the file the method uses, with **remove**.
+- **Load layer …** above the result of a method with factors by spatial unit; once loaded, the switch **Use the
+  coordinates of processes** and **Remove layer**. In the result by location, how a factor was found also reads
+  "factor of the unit at the point", "area mean of the units" or "factor of the freshwater type".
+- **Data sheet of a model process**: latitude and longitude (with the unit at the point), and the freshwater type
+  (GLAM).
+- **Start → Add methods → GLAM toxicity (Excel) …**: the GLAM workbooks, with the methods they gave.
 
 ## Validation
 
@@ -171,8 +260,21 @@ the defaults (a method with other factors gets nothing), the precedence of the m
 the same independent calculation, removing the file and the API. Contributions by activity, by flow and by location add up to the score,
 and the parts by location add up to the difference the factors by location make.
 
+`tests/test_spatial.py` writes a small shapefile and description of the layer's shape (squares in three countries,
+one with a hole and a unit inside it, a sea polygon repeated for two FAO levels) and checks the areas against
+R² Δλ (sin φ2 − sin φ1) to 1e-12, points (inside a hole, at sea, outside every unit), the area-weighted country means,
+model processes with and without coordinates (the unit's factor, the country's mean, a region's average, the switch,
+removing coordinates and the layer), Monte Carlo, a background product against the independent calculation (1e-9),
+and the API. `tests/test_glam.py` writes a public and a researcher workbook of GLAM's shape and checks the methods
+written, the factors by type (GLAM's mean over the compartments behind a public one), processes by freshwater type
+(exact), that bw2calc keeps GLAM's average, and the API. The reading of the real layer (50,626 units; Zurich, Madrid,
+Sydney, Manaus, the North Sea, Simferopol) and of the real GLAM workbooks was checked on this computer; neither is in
+the repository.
+
 ## Not yet
 
 - A map of the result by location (the location picker for activities is designed separately).
-- AWARE 2.0 basin factors with a point for each activity.
+- Tables of factors by spatial unit from a file (AWARE, LC-IMPACT by watershed or ecoregion): for now they come from
+  the method's own rows. Area weights for the country means; AWARE's own country factors weigh by consumption.
+- Freshwater types by place: a map of GLAM's types by watershed would give every process its type from its location.
 - RoW as the countries the sibling datasets leave out, instead of the world average.

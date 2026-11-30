@@ -33,8 +33,8 @@ from bw2data.backends.schema import ExchangeDataset
 from bw2data.project import ProjectDataset
 from bw_processing import safe_filename
 
-from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, models, montecarlo,
-               overview, regional, regions, registry, repair, setups)
+from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, glam, models,
+               montecarlo, overview, regional, regions, registry, repair, setups, spatial)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -153,6 +153,7 @@ def _project_state(reg: dict, cur: str) -> dict:
         "flowmap": flowmap.info(),
         "completion": completion.info(),
         "regional": regional.info(),
+        "glam": glam.info(),
     }
 
 
@@ -917,6 +918,47 @@ def unload_factor_file(fid: str) -> dict:
     """Remove a loaded file with factors by location (factor_files.py)."""
     factor_files.unload(fid)
     return regional.info()
+
+
+def store_layer(parts: dict, filename: str, sha256: str) -> dict:
+    """Keep a part of the universal regionalization layer that was read (spatial.py)."""
+    spatial.store(parts, filename, sha256)
+    return regional.info()
+
+
+def unload_layer() -> dict:
+    spatial.unload()
+    return regional.info()
+
+
+def set_points(on: bool) -> dict:
+    """Processes with coordinates: the factors of their spatial unit (on) or of their location code (off)."""
+    spatial.set_points(on)
+    return regional.info()
+
+
+def store_glam(table: dict, filename: str, sha256: str) -> dict:
+    """Keep a read GLAM workbook and write the GLAM methods into the open project (glam.py)."""
+    entry = glam.store(table, filename, sha256)
+    return {"entry": entry, "written": glam.write_methods(entry["category"]), "glam": glam.info()}
+
+
+def write_glam() -> dict:
+    """The GLAM methods of the loaded workbooks, written (again) into the open project."""
+    return {"written": glam.write_methods(), "glam": glam.info()}
+
+
+def unload_glam(fid: str) -> dict:
+    """Forget a loaded GLAM workbook; the methods written from it stay in the projects."""
+    glam.unload(fid)
+    return glam.info()
+
+
+def unit_at(lat: float, lon: float) -> dict:
+    """The spatial unit at a point: country, ecoregion, watershed …, for the location picker."""
+    if not spatial.ready():
+        raise ValueError(_("Die Regionalisierungsschicht ist nicht geladen."))
+    return {"lat": lat, "lon": lon, "unit": spatial.unit_at(lat, lon)}
 
 
 def completed_factors(method: tuple) -> dict:

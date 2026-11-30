@@ -322,4 +322,32 @@ EN = {
     "In der Datei stehen keine Faktoren, die vom Ort abhängen.": "The file has no factors that depend on the location.",
     "Die Datei ist zu gross (höchstens {n} MB).": "The file is too large (at most {n} MB).",
     "Diese Datei mit Faktoren nach Ort ist nicht geladen.": "This file with factors by location is not loaded.",
+    # factors by spatial unit: the universal regionalization layer (spatial.py)
+    "Flächenmittel der Einheiten": "Area mean of the units",
+    "Faktor der Einheit am Punkt": "Factor of the unit at the point",
+    "Faktor des Gewässertyps": "Factor of the freshwater type",
+    # GLAM toxicity (glam.py)
+    "Das ist keine Datei von GLAM (es fehlen die Blätter «CF_GLAM_midpoint» und «CF_GLAM_damage»).":
+        "This is not a GLAM file (the sheets “CF_GLAM_midpoint” and “CF_GLAM_damage” are missing).",
+    "In der Datei stehen keine Faktoren mit einem Fluss von EF 3.1.": "The file has no factors with an EF 3.1 flow.",
+    "In der Datei stehen keine Faktoren nach Gewässertyp.": "The file has no factors by freshwater type.",
+    "Diese Datei von GLAM ist nicht geladen.": "This GLAM file is not loaded.",
+    "«{v}» ist kein Gewässertyp (erlaubt: {values}).": "“{v}” is not a freshwater type (allowed: {values}).",
+    "Die Koordinate {v} liegt ausserhalb von ±{limit:g}°.": "The coordinate {v} lies outside ±{limit:g}°.",
+    "«{v}» ist keine Koordinate.": "“{v}” is not a coordinate.",
+    "Die Regionalisierungsschicht ist nicht geladen.": "The regionalization layer is not loaded.",
+    "Die Datei .shp ist kein Shapefile.": "The .shp file is not a shapefile.",
+    "Das ist nicht das Shapefile der Regionalisierungsschicht (Spalten {cols} fehlen).":
+        "This is not the shapefile of the regionalization layer (columns {cols} are missing).",
+    "Das Shapefile ist projiziert; erwartet werden Längen und Breiten (WGS84).":
+        "The shapefile is projected; longitudes and latitudes (WGS84) are expected.",
+    "Im Blatt «{sheet}» stehen keine Länder.": "Sheet “{sheet}” lists no countries.",
+    "Das ist weder das Shapefile (zip) noch die Beschreibung (xlsx) der Schicht.":
+        "This is neither the layer's shapefile (zip) nor its description (xlsx).",
+    "Im Zip steht kein Shapefile.": "The zip holds no shapefile.",
+    "In der Datei fehlt das Blatt «{sheet}». Erwartet wird «Description shapefile layer.xlsx» der Regionalisierungsschicht.":
+        "The file has no sheet “{sheet}”. Expected is “Description shapefile layer.xlsx” of the regionalization layer.",
+    "Das Shapefile enthält keine Flächen (Typ {t}).": "The shapefile holds no polygons (type {t}).",
+    "Zum Shapefile fehlt die Tabelle .dbf.": "The shapefile's .dbf table is missing.",
+    "Im Blatt «{sheet}» fehlen Spalten ({error}).": "Sheet “{sheet}” lacks columns ({error}).",
 }
