@@ -534,7 +534,8 @@ const A = {
   async 'units-write'() {
     const d = await api('/api/units/write', {});
     await loadState(d.state); render();
-    toast(t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(d.written.count) }));
+    toast(t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(d.written.count) })
+      + (d.written.without?.includes('aware') ? ' ' + t('Für AWARE fehlt in diesem Projekt eine Methode zur Wassernutzung mit dem Weltfaktor 42.95 (wie EF 3.1), von der die Wasserflüsse kämen.') : ''));
   },
   async 'units-unload'(k) {
     S.st.unit_tables = await api('/api/units/unload', { name: k }); resetErgebnis(); S.setupRes = null; render();
@@ -874,7 +875,9 @@ document.addEventListener('change', ev => {
         count = d.written.count;
       }
       await loadState(d.state); resetErgebnis(); S.setupRes = null; await loadView(); render();
-      toast(d.entry.kind === 'aware' ? t('AWARE geladen: gilt für die Wassernutzung von EF 3.1.') : t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(count) }));
+      toast(d.entry.kind !== 'aware' ? t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(count) })
+        : count ? t('AWARE geladen: Methode «AWARE 1.2 · Water scarcity» geschrieben, gilt auch für die Wassernutzung von EF 3.1.')
+          : t('AWARE geladen.') + ' ' + t('Für AWARE fehlt in diesem Projekt eine Methode zur Wassernutzung mit dem Weltfaktor 42.95 (wie EF 3.1), von der die Wasserflüsse kämen.'));
     }
     else if (el.id === 'glamFile') {
       const files = [...el.files]; el.value = ''; if (!files.length) return;

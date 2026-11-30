@@ -12,10 +12,11 @@ Two kinds, both read here and kept next to lca-wrench.json (never in a project, 
   global counterpart of the table's location-unweighted factors.
 - **Water scarcity per watershed, AWARE 1.2** (WULCA; Boulay et al. 2018): "AWARE_watersheds_v12_….xlsx", sheet
   AWARE100, the annual factor for unspecified use (YR_TOT) of 11,050 WaterGAP watersheds (BAS34S_ID, the layer's
-  watersheds), and each watershed's water consumption. No method of its own: the factors apply to the EF 3.1 water use
-  methods of the project, on their flows with the AWARE world factor ±42.95 (withdrawals positive, releases negative,
-  as EF counts them). A country's mean is weighted by consumption (a watershed's consumption shared among its units
-  by area), as AWARE's country factors are.
+  watersheds), and each watershed's water consumption. One method, AWARE_METHOD, on the flows of the project's water
+  use method with AWARE's world factor ±42.95 (EF 3.1: withdrawals positive, releases negative), normal factor 42.95;
+  a country copy of such a flow gets its country's mean. The factors also apply to the EF 3.1 water use methods of the
+  project, on the same flows. A country's mean is weighted by consumption (a watershed's consumption shared among its
+  units by area), as AWARE's country factors are.
 - **Land use per ecoregion** (Scherer, Rosa, Sun et al. 2023, "Biodiversity impact assessment considering land use
   intensities and fragmentation", ES&T, data Zenodo 10114493, CC BY 4.0; the land use model of GLAM): "CF_domain.csv",
   potentially disappeared fraction of species (Eukaryota) per WWF ecoregion and land use class (cropland, pasture,
@@ -66,6 +67,8 @@ KEYS = {"bas34s_id": "watershed", "watershed": "watershed", "basin": "watershed"
         "fishing area": "fishing", "fao": "fishing"}
 
 AWARE_WORLD = 42.95  # AWARE's world factor for unspecified use, EF 3.1's water use factor
+AWARE_METHOD = ("AWARE 1.2", "Water scarcity", "Annual, unspecified use")
+AWARE_UNIT = "m3 world eq. deprived"
 LAND_FAMILY = "Scherer et al. 2023"
 LAND_CATEGORY = "Land use, biodiversity"
 # the factor columns of Scherer et al.'s tables: (kind, approach, scale)
@@ -552,24 +555,25 @@ def write_methods(fid: str | None = None) -> dict:
 
     from . import engine, regional
 
-    written = []
+    written, without = [], []
     for e in files():
         if fid is not None and e["id"] != fid:
             continue
         table = _load(e)
         if not table:
             continue
-        if table["kind"] == "pm":
-            written += _write_pm(e, table)
-        elif table["kind"] == "landuse":
-            written += _write_landuse(e, table)
-        elif table["kind"] == "table":
-            written += _write_table(e, table)  # AWARE writes none: it applies to the EF 3.1 water use methods
+        write = {"pm": _write_pm, "landuse": _write_landuse, "aware": _write_aware, "table": _write_table}.get(table["kind"])
+        if write is None:
+            continue
+        names = write(e, table)
+        written += names
+        if not names:  # AWARE in a project without a water use method at its world factor, PM without PM flows …
+            without.append(e["id"])
     if written:
         regional.forget()
         engine.bump_all()
-    return {"methods": [list(w) for w in written], "count": len(written), "methods_in_project": sum(
-        1 for m in bd.methods if (bd.methods.get(m) or {}).get("lca_wrench_units"))}
+    return {"methods": [list(w) for w in written], "count": len(written), "without": without,
+            "methods_in_project": sum(1 for m in bd.methods if (bd.methods.get(m) or {}).get("lca_wrench_units"))}
 
 
 def _write_pm(e: dict, table: dict) -> list[tuple]:
@@ -711,6 +715,61 @@ def _write_landuse(e: dict, table: dict) -> list[tuple]:
     return written
 
 
+def _world(cf: float) -> bool:
+    """Plus or minus AWARE's world factor: a flow a water use method counts with AWARE (EF 3.1)."""
+    return bool(cf) and abs(abs(cf) - AWARE_WORLD) <= 1e-3 * AWARE_WORLD
+
+
+def _water_flows() -> tuple[tuple | None, dict[int, float], dict[int, tuple[str, float]]]:
+    """The flows of AWARE's method, from the project's water use method with the most flows at AWARE's world factor
+    (EF 3.1: withdrawals +42.95, releases -42.95; ecoinvent's EF 3.1: water evaporated): (that method, {flow id:
+    sign}, {country copy of such a flow: (its location, the sign)}). One method only: two water use methods may count
+    consumption on different flows (withdrawals and releases, or evaporation), and both together would count it twice."""
+    import bw2data as bd
+
+    from . import overview, regional
+
+    best: tuple = (None, {}, {})
+    for m in sorted(bd.methods):
+        if (bd.methods.get(m) or {}).get("lca_wrench_units") or overview.topic(m) != "water":
+            continue
+        normal: dict[int, float] = {}
+        for row in bd.Method(m).load():
+            if regional.is_global(row):
+                fid = regional._flow_id(row[0])
+                normal[fid] = normal.get(fid, 0.0) + regional._amount(row[1])
+        copies = {copy: (loc, 1.0 if normal[generic] > 0 else -1.0)
+                  for generic, loc, _cf, copy in regional._copies(normal) if _world(normal[generic])}
+        flows = {fid: 1.0 if cf > 0 else -1.0 for fid, cf in normal.items() if _world(cf) and fid not in copies}
+        if len(flows) > len(best[1]):
+            best = (m, flows, copies)
+    return best
+
+
+def _write_aware(e: dict, table: dict) -> list[tuple]:
+    """AWARE's own method, linked to the table: ±42.95 on the flows of the project's water use method (_water_flows),
+    by watershed from the table. A country copy of a flow is that country's water: its country's mean, as a country
+    gets it (by consumption)."""
+    import bw2data as bd
+
+    from . import spatial
+
+    source, flows, copies = _water_flows()
+    if not flows:
+        return []
+    L = spatial.layer()
+    means = (L.means("watershed", Values(table["factors"], 1.0, table["consumption"]), AWARE_WORLD)
+             if L is not None and copies else {})
+    data = [(i, s * AWARE_WORLD) for i, s in flows.items()]
+    data += [(i, s * means.get(loc, AWARE_WORLD)) for i, (loc, s) in copies.items()]
+    _register(AWARE_METHOD, AWARE_UNIT, {"table": e["id"], "flows": {str(i): s for i, s in flows.items()}},
+              "Water scarcity, AWARE 1.2 (WULCA; Boulay et al. 2018): the annual factor for unspecified use per "
+              f"WaterGAP watershed, from {e['file']}. Normal factor: AWARE's world factor {AWARE_WORLD:g}; a country: "
+              f"the mean over its watersheds weighted by consumption. Flows and signs as in {' · '.join(source)}.")
+    bd.Method(AWARE_METHOD).write(data)
+    return [AWARE_METHOD]
+
+
 def _register(name: tuple, unit: str, link: dict, description: str) -> None:
     """Register a method (or update an existing one's metadata) with its link to the table."""
     import bw2data as bd
@@ -749,6 +808,8 @@ def factors_for(method: tuple, normal: dict[int, float] | None = None):
                 eco = table["ecoregions"].get(habitat, {}).get(col)
                 if eco:
                     yield int(fid), "ecoregion", Values(eco, float(sign))
+            elif table["kind"] == "aware":  # AWARE's own method: the sign of a withdrawal (+1) or a release (-1)
+                yield int(fid), "watershed", Values(table["factors"], float(ref), table["consumption"])
             else:
                 for level, values in table["flows"].get(ref, {}).get("levels", {}).items():
                     yield int(fid), level, values
@@ -764,12 +825,18 @@ def factors_for(method: tuple, normal: dict[int, float] | None = None):
     if not table:
         return
     for fid, cf in normal.items():  # EF 3.1: withdrawals +42.95, releases -42.95
-        if cf and abs(abs(cf) - AWARE_WORLD) <= 1e-3 * AWARE_WORLD:
+        if _world(cf):
             yield int(fid), "watershed", Values(table["factors"], 1.0 if cf > 0 else -1.0, table["consumption"])
 
 
 def info() -> dict:
+    """The loaded tables, each with the number of its methods in the open project, and their sum."""
     import bw2data as bd
 
-
-    return {"files": files(), "methods": sum(1 for m in bd.methods if (bd.methods.get(m) or {}).get("lca_wrench_units"))}
+    per_table: dict = {}
+    for m in bd.methods:
+        link = (bd.methods.get(m) or {}).get("lca_wrench_units")
+        if link:
+            k = link.get("table") if isinstance(link, dict) else None
+            per_table[k] = per_table.get(k, 0) + 1
+    return {"files": [{**e, "methods": per_table.get(e["id"], 0)} for e in files()], "methods": sum(per_table.values())}

@@ -6,6 +6,7 @@ unit's factor at a point, a country's area-weighted mean, and the method's norma
 over all units with a factor.
 """
 
+import bw2calc as bc
 import bw2data as bd
 import numpy as np
 import pytest
@@ -14,7 +15,7 @@ from fastapi.testclient import TestClient
 from conftest import TEST_PROJECT
 from lca_wrench import models, regional, regions, unit_tables
 from lca_wrench.api import app
-from test_regional import BIO
+from test_regional import BIO, jrc_workbook
 from test_spatial import UNITS, area_of, layer  # noqa: F401 - the fixture
 
 MODEL_DB = "zz-units-model"
@@ -211,7 +212,7 @@ def test_aware_on_water_use(layer, tmp_path, cleanup, water_method):  # noqa: F8
     t = unit_tables.read(aware_xlsx(tmp_path))
     assert t["kind"] == "aware" and t["factors"] == {"100": 10.0, "200": 20.0}  # no data: left out
     unit_tables.store(t, "AWARE_watersheds_v12_20240531.xlsx")
-    assert unit_tables.write_methods()["count"] == 0  # no method of its own
+    assert unit_tables.write_methods()["methods"] == [list(unit_tables.AWARE_METHOD)]  # and a method of its own
     T = regional.table(name)
     assert set(T.spatial) == {w, r}  # the flows with the world factor; the country copy keeps its own
     models.create_database(MODEL_DB)
@@ -236,6 +237,102 @@ def test_aware_on_water_use(layer, tmp_path, cleanup, water_method):  # noqa: F8
     for p, want in cases.items():
         rel = 1e-7 if want in (42.95, 1.34) else 1e-9
         assert S.score({p: 1.0}, name) == pytest.approx(want, rel=rel), bd.get_node(id=p)["name"]
+        # AWARE's own method: the same on the flows at the world factor; the flow at 1.34 is none of them
+        own = 0.0 if want == 1.34 else want
+        assert S.score({p: 1.0}, unit_tables.AWARE_METHOD) == pytest.approx(own, rel=rel), bd.get_node(id=p)["name"]
+
+
+COPY_DB = "zz-units-copies"
+M_EVAP = ("zz Units Test", "Water use, evaporation")
+
+
+@pytest.fixture
+def water_copy(water_method, co2_flows):
+    """The water use method with a country copy of the withdrawal for Switzerland (as EF 3.1 PEF projects carry them,
+    at the JRC's country factor), and a second water use method counting evaporation, with fewer flows at 42.95."""
+    name, w, r, other = water_method
+    gen = bd.get_node(id=w)
+    if COPY_DB in bd.databases:
+        del bd.databases[COPY_DB]
+    bd.Database(COPY_DB).write({(COPY_DB, f"{gen['code']}_CH"): {
+        "name": f"{gen['name']}, CH", "categories": tuple(gen["categories"]), "unit": gen["unit"], "type": "emission",
+        "location": "CH"}})
+    copy = bd.get_node(database=COPY_DB, code=f"{gen['code']}_CH").id
+    bd.Method(name).write([(w, 42.95), (r, -42.95), (other, 1.34), (copy, 1.34)])
+    bd.Method(M_EVAP).register(unit="m3 world eq. deprived")
+    bd.Method(M_EVAP).write([(co2_flows[3], 42.95)])
+    yield {"name": name, "w": w, "r": r, "copy": copy, "evap": co2_flows[3]}
+    bd.projects.set_current(TEST_PROJECT)
+    bd.Method(M_EVAP).deregister()
+    if COPY_DB in bd.databases:
+        del bd.databases[COPY_DB]
+
+
+def test_aware_method_of_its_own(layer, tmp_path, water_copy, cleanup):  # noqa: F811
+    """AWARE's own method: the flows and signs of the water use method with the most flows at the world factor, the
+    normal factor 42.95, the watershed's factor at a point, a country's mean by consumption, that mean for a country
+    copy; the JRC's country factors stay with EF. Where only normal factors count, as bw2calc computes it."""
+    from lca_wrench import factor_files
+
+    x = water_copy
+    w, r, copy = x["w"], x["r"], x["copy"]
+    res = TestClient(app, base_url="http://127.0.0.1").post(
+        "/api/units/load?name=AWARE_watersheds_v12_20240531.xlsx", content=aware_xlsx(tmp_path).read_bytes()).json()
+    assert res["written"]["methods"] == [list(unit_tables.AWARE_METHOD)] and res["written"]["without"] == []
+    assert [f["methods"] for f in res["state"]["unit_tables"]["files"]] == [1]
+    a2, a3 = area_of(1), area_of(2)
+    w1, w2 = 1.0, 3.0 * a2 / (a2 + a3)  # watershed 200's consumption shared by area between CH and DE
+    ch = (10.0 * w1 + 20.0 * w2) / (w1 + w2)
+    rows = {row[0]: row[1] for row in bd.Method(unit_tables.AWARE_METHOD).load()}
+    assert rows == pytest.approx({w: 42.95, r: -42.95, copy: ch}, rel=1e-12)  # not the flow at 1.34, not evaporation
+    meta = bd.methods[unit_tables.AWARE_METHOD]
+    assert meta["unit"] == unit_tables.AWARE_UNIT and meta["lca_wrench_units"]["flows"] == {str(w): 1.0, str(r): -1.0}
+
+    models.create_database(MODEL_DB)
+
+    def proc(label, loc, flow, point=None):
+        p = int(models.create_process(MODEL_DB, label, "cubic meter", loc))
+        models.add_exchange(p, flow, 1.0)
+        if point:
+            models.update_process(p, {"lca_wrench_lat": point[0], "lca_wrench_lon": point[1]})
+        return p
+
+    glo, in_ch = proc("withdrawal, GLO", "GLO", w), proc("withdrawal in CH", "CH", w)
+    copy_ch = proc("Swiss copy", "CH", copy)
+    cases = {proc("withdrawal at a point", "DE", w, (46.5, 7.0)): 10.0,
+             proc("release at a point", "DE", r, (46.5, 7.0)): -10.0,
+             in_ch: ch, proc("withdrawal in DE", "DE", w): 20.0, proc("withdrawal in GR", "GR", w): 42.95, glo: 42.95,
+             copy_ch: ch, proc("Swiss copy at a point", "DE", copy, (46.5, 7.0)): ch,  # its country, not the point
+             proc("evaporation", "CH", x["evap"]): 0.0}
+    S = models.system()
+    for p, want in cases.items():
+        rel = 1e-9 if want in (10.0, -10.0, 20.0) or p == in_ch else 1e-7  # normal factors reach the matrix as float32
+        assert S.score({p: 1.0}, unit_tables.AWARE_METHOD) == pytest.approx(want, rel=rel), bd.get_node(id=p)["name"]
+    for p in (glo, copy_ch):  # only normal factors count here: what bw2calc gives (its matrices hold float32)
+        lca = bc.LCA({bd.get_node(id=p): 1.0}, unit_tables.AWARE_METHOD)
+        lca.lci()
+        lca.lcia()
+        assert S.score({p: 1.0}, unit_tables.AWARE_METHOD) == pytest.approx(lca.score, rel=1e-7)
+    # the JRC's country factors of EF 3.1 water use: for the EF method on these flows, not for AWARE's own
+    factor_files.load(jrc_workbook([(bd.get_node(id=w)["code"], "Water use", 42.95, {"CH": 1.34, "ES": 77.7}),
+                                    (bd.get_node(id=r)["code"], "Water use", -42.95, {"CH": -1.34, "ES": -77.7})]),
+                      "EF-LCIAMethod_CF(test).xlsx")
+    try:
+        assert regional.table(x["name"]).source[(w, "ES")] == "ef3.1"
+        assert not [s for s in regional.table(unit_tables.AWARE_METHOD).source.values() if isinstance(s, str)]
+        assert not regional.summary(unit_tables.AWARE_METHOD)["loadable"] and regional.summary(x["name"])["loadable"]
+        assert models.system().score({in_ch: 1.0}, unit_tables.AWARE_METHOD) == pytest.approx(ch, rel=1e-9)
+    finally:
+        factor_files.unload("ef3.1")
+
+
+def test_aware_without_a_water_use_method(layer, tmp_path, cleanup):  # noqa: F811
+    """No water use method at AWARE's world factor in the project: no flows for AWARE's method, and the answer says so."""
+    bd.projects.set_current(TEST_PROJECT)
+    unit_tables.store(unit_tables.read(aware_xlsx(tmp_path)), "AWARE_watersheds_v12_20240531.xlsx")
+    written = unit_tables.write_methods()
+    assert written["count"] == 0 and written["without"] == ["aware"] and unit_tables.AWARE_METHOD not in bd.methods
+    assert [f["methods"] for f in unit_tables.info()["files"]] == [0]
 
 
 # ---------- land use per ecoregion (Scherer et al. 2023) ----------

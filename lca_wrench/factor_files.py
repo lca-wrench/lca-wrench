@@ -257,9 +257,15 @@ def factors_for(method: tuple, normal: dict[int, float]):
     By ratio, where no flow is shared: a table whose factors are the default times one ratio per location (water use)
     also fits a method of the same kind of impact whose factors are all plus or minus the table's default, on other
     flows. ecoinvent's EF 3.1 water use counts consumption as water evaporated to air (42.95), which the mapping does
-    not connect to the JRC's withdrawals and releases: each of its flows gets its factor times the location's ratio."""
+    not connect to the JRC's withdrawals and releases: each of its flows gets its factor times the location's ratio.
+
+    A method written from a table by spatial unit (AWARE's own) takes its factors from that table alone."""
+    import bw2data as bd
+
     from . import overview
 
+    if (bd.methods.get(tuple(method)) or {}).get("lca_wrench_units"):
+        return
     for entry in files():
         table = _table(entry)
         if not table:

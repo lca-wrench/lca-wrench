@@ -762,18 +762,20 @@ LOADABLE = {"water", "land", "acidification", "eutrophication"}
 def summary(method: tuple) -> dict:
     """For the result: does the method have factors by location, is it on, how many flows and places, which loaded
     files it uses, and whether loading the EF 3.1 workbook could add some."""
-    from . import factor_files, overview
+    import bw2data as bd
 
-    from . import spatial
+    from . import factor_files, overview, spatial
 
     T = table(method)
+    linked = bool((bd.methods.get(tuple(method)) or {}).get("lca_wrench_units"))
     used = {s for s in T.source.values() if isinstance(s, str)} if T else set()
     files = [{k: e[k] for k in ("id", "file", "loaded")} for e in factor_files.files()]
     units, classes = (T.units(), T.units(classes=True)) if T else ({}, {})
     return {"enabled": enabled(), "available": T is not None, "flows": len(set(T.factors) | set(T.spatial)) if T else 0,
             "locations": len(T.locations()) if T else 0, "skipped": T.skipped if T else 0,
             "files": [f for f in files if f["id"] in used], "loaded_files": files,
-            "loadable": overview.topic(tuple(method)) in LOADABLE,
+            # a method written from a table by spatial unit (AWARE's own) takes no country factors from a workbook
+            "loadable": overview.topic(tuple(method)) in LOADABLE and not linked,
             # factors by spatial unit (watershed, ecoregion …): usable with the layer loaded
             "units": units, "layer": spatial.info() if units else {"ready": spatial.ready(), "points": spatial.points_enabled()},
             "classes": classes}  # factors by class: GLAM's freshwater types

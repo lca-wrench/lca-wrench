@@ -171,13 +171,22 @@ units are the loaded layer's (their watersheds agree).
 
 **Water scarcity per watershed, AWARE 1.2** (WULCA; Boulay et al. 2018): "AWARE_watersheds_v12_….xlsx", sheet
 AWARE100, the annual factor for unspecified use (`YR_TOT`) of the 11,050 WaterGAP watersheds (`BAS34S_ID`, the
-layer's watersheds; 10,337 with data) and each watershed's water consumption. It writes no method of its own: it
-applies to the EF 3.1 water use methods of the project, on their flows with AWARE's world factor ±42.95
-(withdrawals positive, releases negative, as EF counts them); a country copy of a flow keeps its own factor. A process
-with coordinates gets its watershed's factor (near Zurich 0.761 instead of 42.95). A country gets the mean over its
-units weighted by consumption, a watershed's consumption shared among its units by area (Switzerland 1.71). AWARE's
-own country factors weigh consumption by grid cell; where the JRC's EF 3.1 country factors are loaded, they win for a
-country, and the watershed factor applies to processes with coordinates.
+layer's watersheds; 10,337 with data) and each watershed's water consumption. Loading writes the method
+"AWARE 1.2 · Water scarcity · Annual, unspecified use" (m3 world eq. deprived). Its flows and their signs are those
+of the project's water use method with AWARE's world factor ±42.95 (EF 3.1: withdrawals positive, releases negative;
+ecoinvent's EF 3.1: water evaporated); of several such methods the one with the most of these flows, as two methods
+may count consumption on different flows and both together would count it twice. The normal factor is the world
+factor 42.95. A process with coordinates gets its watershed's factor (near Zurich 0.761 instead of 42.95). A country
+gets the mean over its units weighted by consumption, a watershed's consumption shared among its units by area
+(Switzerland 1.71); a country copy of a flow ("Water, AT") gets its country's mean. The method takes its factors from
+the AWARE table alone: the JRC's EF 3.1 country factors do not apply to it. In a project without such a water use
+method, loading writes no AWARE method and says so; **Add the methods of the tables to this project** (Start) writes
+it later, as in a project opened after loading.
+
+The same watershed factors apply to the EF 3.1 water use methods of the project too, on their flows with the world
+factor; a country copy of a flow keeps its own factor there. AWARE's own country factors weigh consumption by grid
+cell; where the JRC's EF 3.1 country factors are loaded, they win for a country in EF 3.1, and the watershed factor
+applies to processes with coordinates.
 
 **Land use per ecoregion** (Scherer, Rosa, Sun, Michelsen, De Laurentiis, Marques 2023, "Biodiversity impact
 assessment considering land use intensities and fragmentation", data on Zenodo, doi 10.5281/zenodo.10114493,
@@ -362,7 +371,9 @@ layout and a table by watershed for the same stand-in layer and checks the heigh
 written, their normal factor (the area-weighted mean), processes at a point, in a country, in a region and without a
 unit, the effect models, removing the table, and the API; an AWARE table on a water use method (watershed at a
 point, withdrawals and releases, the consumption-weighted country mean, a country copy left alone, the world factor
-where no watershed has one); Scherer et al.'s tables (eco_id to the WWF code, the global factors by land use weighting,
+where no watershed has one) and AWARE's own method (the flows of the water use method with the most flows at the world
+factor, not those of a second one counting evaporation, a country copy with its country's mean, bw2calc's result where
+only normal factors count, no JRC country factors; none without a water use method); Scherer et al.'s tables (eco_id to the WWF code, the global factors by land use weighting,
 the four methods, occupation and transformation with their signs, processes at a point and per country). The reading of the real layer (50,626 units; Zurich, Madrid,
 Sydney, Manaus, the North Sea, Simferopol) and of the real GLAM workbooks was checked on this computer; neither is in
 the repository.
