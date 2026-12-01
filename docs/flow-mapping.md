@@ -21,6 +21,18 @@ on `ef-3.1-biosphere` only, so no method covered a BAFU and an ecoinvent product
   mapping is applied in the calculation (engine, cross-check with bw2calc, Monte Carlo and sensitivity) and never
   written into the project. It is on by default; the switch is in Compare and applies to all calculations.
 
+## A list with ecoinvent's names but codes of its own (BAFU 2025)
+
+BAFU 2025's elementary flows carry ecoinvent's names ("Benzene", "Occupation, annual crop, non-irrigated,
+intensive") under codes of their own and with ecoinvent 2's compartments ("emissions to air / high. pop."), so the
+mapping's UUIDs do not reach them. `flowmap.named` finds the mapping's ecoinvent flow of the same name, unit and
+compartment, with the compartments in ecoinvent 3's words ("high. pop." is "urban air close to ground", "low. pop."
+"non-urban air or from high stacks", a river or lake "surface water", groundwater "ground-"), a country at the end of
+a name ("…, CH") also without it, a land use flow in ecoinvent's land, a resource without sub-compartment in the one
+its name has if only one; and through it the EF 3.1 flow. In BAFU 2025 that reaches 1537 of 2678 flows. The methods
+written from GLAM's workbooks and Scherer et al.'s land use tables use it ([regional-factors.md](regional-factors.md));
+the calculation does not fill methods through it.
+
 ## Only where it holds
 
 EF 3.1 is implemented on both lists in such a project, so each direction was checked against the native implementation
@@ -49,7 +61,9 @@ electricity gives 0.20238 kg CO₂-eq, sentier's EF 3.1 natively 0.20251.
 ## Tests
 
 `tests/test_backgrounds.py` uses two small flow lists carrying real UUIDs of the mapping: both directions, water not
-filled, Compare's coverage and method list, the switch, the cross-check and Monte Carlo.
+filled, Compare's coverage and method list, the switch, the cross-check and Monte Carlo. `tests/test_glam.py` and
+`tests/test_units.py` check BAFU 2025's flows by name (benzene to a river reaches EF's benzene to fresh water), by CAS
+number (xylene; not with two EF flows of one CAS number) and its land use flows by name.
 
 A related mechanism, which completes factors within one list for sub-compartments, is described in
 [completed-factors.md](completed-factors.md).

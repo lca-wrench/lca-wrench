@@ -73,6 +73,7 @@ def run_chunk(project: str, fus: list[tuple[int, float]], methods: list[tuple], 
         lca.build_demand_array({nid: amount})
         demands.append(lca.demand_array.copy())
     adds = _mapped(methods, lca)
+    regs = _regional(methods, lca, adds)
     out = np.empty((n, len(fus), len(methods)))
     for i in range(n):
         if i:
@@ -85,10 +86,16 @@ def run_chunk(project: str, fus: list[tuple[int, float]], methods: list[tuple], 
                 next(cm)
         solve = _factorize(lca.technosphere_matrix)
         B = lca.biosphere_matrix
+        # factors by location (regional.py) on this draw's B: fixed factors, the sampled normal factor elsewhere
+        BV = [(np.asarray(B.multiply(r[0]).sum(axis=0)).ravel(), B.multiply(r[1]).tocsr()) if r else None for r in regs]
         for j, f in enumerate(demands):
-            g = np.asarray(B @ solve(f)).ravel()
+            x = solve(f)
+            g = np.asarray(B @ x).ravel()
             for k, cm in enumerate(cms):
-                out[i, j, k] = float((cm.matrix.diagonal() + adds[k]) @ g)
+                c = cm.matrix.diagonal() + adds[k]
+                out[i, j, k] = float(c @ g)
+                if BV[k] is not None:
+                    out[i, j, k] += float(BV[k][0] @ x) - float(c @ (BV[k][1] @ x))
         if progress is not None:
             progress[slot] = i + 1
     return out
@@ -101,6 +108,26 @@ def _mapped(methods: list[tuple], lca) -> list:
 
     ids = _ids(lca.dicts.biosphere)
     return [a if (a := engine.extra_vector(tuple(m), ids)) is not None else 0.0 for m in methods]
+
+
+def _regional(methods: list[tuple], lca, adds) -> list:
+    """Per method (V, M) of regional.sampled_parts over lca's matrices, or None without factors by location. The
+    factors by location have no uncertainty; for a region's countries without one the normal factor is taken as
+    calculated (mean values), as in the engine."""
+    from . import engine, regional
+
+    out, places = [], None
+    bio_ids, act_ids = _ids(lca.dicts.biosphere), _ids(lca.dicts.activity)
+    for k, m in enumerate(methods):
+        T = regional.active(tuple(m))
+        if T is None:
+            out.append(None)
+            continue
+        places = places or regional.places_for(act_ids)
+        cf = engine.method_cfs(tuple(m))  # the stored values, not this draw's
+        c = np.fromiter((cf.get(int(f), 0.0) for f in bio_ids), dtype=float, count=len(bio_ids)) + adds[k]
+        out.append(regional.sampled_parts(T, bio_ids, places, lca.biosphere_matrix, c))
+    return out
 
 
 _progress = None
@@ -272,6 +299,25 @@ def _matrices(lca):
     return lca.technosphere_mm.matrix.tocsr(), lca.biosphere_mm.matrix.tocsr()
 
 
+def _fixed_entries(B, reg) -> tuple[np.ndarray, np.ndarray]:
+    """The entries of B (indices into B.data, in the order of B.tocoo()) whose factor regional.py fixes by location,
+    and those factors; reg is one (V, M) of `_regional`, None without factors by location."""
+    if reg is None:
+        return np.zeros(0, dtype=np.int64), np.zeros(0)
+    V, M = reg
+    Bc = B.tocoo()
+    pos = np.flatnonzero(np.asarray(M[Bc.row, Bc.col]).ravel() != 0)
+    return pos, np.asarray(V[Bc.row[pos], Bc.col[pos]]).ravel()
+
+
+def _entry_factors(c: np.ndarray, rows: np.ndarray, fixed) -> np.ndarray:
+    """The factor of every entry of B: the (sampled) factor of its flow, or its fixed factor by location."""
+    F = np.asarray(c, dtype=float)[rows].copy()
+    pos, val = fixed
+    F[pos] = val
+    return F
+
+
 def _sens_pilot_chunk(project, fu, method, n, seed):
     """n pilot draws: running mean and spread of every data value of A and B; chunk 0 also the sensitivities."""
     bd.projects.set_current(project)
@@ -296,11 +342,16 @@ def _sens_pilot_chunk(project, fu, method, n, seed):
         if i == 0:
             solve = _factorize(A)
             x = solve(lca.demand_array)
-            c = lca.characterization_mm.matrix.diagonal() + _mapped([method], lca)[0]
-            s = np.asarray(_factorize(A.T.tocsr())(np.asarray(B.T @ c).ravel())).ravel()
+            add = _mapped([method], lca)[0]
+            c = lca.characterization_mm.matrix.diagonal() + add
             Ac, Bc = A.tocoo(), B.tocoo()
+            # the factor of each entry of B, with the factors by location (regional.py) where they apply, as in
+            # the engine: the characterized direct impacts per column are then sum over its entries of F B
+            F = _entry_factors(c, Bc.row, _fixed_entries(B, _regional([method], lca, [add])[0]))
+            d = np.bincount(Bc.col, weights=F * Bc.data, minlength=B.shape[1])
+            s = np.asarray(_factorize(A.T.tocsr())(d)).ravel()
             meta = {"Arow": Ac.row, "Acol": Ac.col, "Brow": Bc.row, "Bcol": Bc.col, "x": x, "s": s, "c": c,
-                    "prod_ids": _ids(lca.dicts.product), "act_ids": _ids(lca.dicts.activity),
+                    "cB": F, "prod_ids": _ids(lca.dicts.product), "act_ids": _ids(lca.dicts.activity),
                     "bio_ids": _ids(lca.dicts.biosphere)}
     return stats, meta
 
@@ -332,9 +383,10 @@ def importance(meta, merged):
     """|dh/da| * sd(a) for every entry of A and B: the first-order (Taylor) standard deviation it adds."""
     mA, sA = merged["A"]
     mB, sB = merged["B"]
-    # dh/dA_ij = -s_i x_j, dh/dB_kj = c_k x_j
+    # dh/dA_ij = -s_i x_j, dh/dB_kj = F_kj x_j (F: the entry's factor, by location where it has one)
     impA = np.abs(meta["s"][meta["Arow"]] * meta["x"][meta["Acol"]]) * sA
-    impB = np.abs(meta["c"][meta["Brow"]] * meta["x"][meta["Bcol"]]) * sB
+    F = meta["cB"] if "cB" in meta else meta["c"][meta["Brow"]]
+    impB = np.abs(F * meta["x"][meta["Bcol"]]) * sB
     return np.nan_to_num(impA), np.nan_to_num(impB)
 
 
@@ -367,7 +419,8 @@ def _sens_main_chunk(project, fu, method, n, seed, a_idx, b_idx, sobol=()):
     fab = np.empty((n // 2, len(sobol)))
     cm = lca.characterization_mm
     add = _mapped([method], lca)[0]
-    keep = None
+    reg = _regional([method], lca, [add])[0]  # factors by location: fixed, the sampled factor elsewhere
+    keep, fixed, Brow, Bcol = None, None, None, None
     for i in range(n):
         if i:
             lca._delete_solver_state()
@@ -375,17 +428,22 @@ def _sens_main_chunk(project, fu, method, n, seed, a_idx, b_idx, sobol=()):
             next(lca.biosphere_mm)
             next(cm)
         A, B = _matrices(lca)
+        if fixed is None:  # the pattern of B is the same in every draw, only its values change
+            Bc0 = B.tocoo()
+            Brow, Bcol, fixed = Bc0.row, Bc0.col, _fixed_entries(B, reg)
         solve = _factorize(A)
         c = cm.matrix.diagonal() + add
         x = solve(lca.demand_array)
-        scores[i] = float(c @ np.asarray(B @ x).ravel())
+        F = _entry_factors(c, Brow, fixed)
+        g = np.bincount(Bcol, weights=F * B.data, minlength=B.shape[1])  # characterized direct impacts per column
+        scores[i] = float(g @ x)
         xa[i], xb[i] = A.data[a_idx], B.data[b_idx]
         if not len(sobol):
             continue
         if i % 2 == 0 and i + 1 < n:  # sample a: keep what the rank-one updates need
             Ac = A.tocoo()
             Bc = B.tocoo()
-            s = solve(np.asarray(B.T @ c).ravel(), trans="T")
+            s = solve(g, trans="T")
             u, vals = {}, []
             for kind, idx in sobol:
                 if kind == "A":
@@ -397,15 +455,15 @@ def _sens_main_chunk(project, fu, method, n, seed, a_idx, b_idx, sobol=()):
                     vals.append((A.data[idx], r, int(Ac.col[idx])))
                 else:
                     vals.append((B.data[idx], int(Bc.row[idx]), int(Bc.col[idx])))
-            keep = (scores[i], s, x, c, u, vals)
+            keep = (scores[i], s, x, F, u, vals)
         elif i % 2 == 1:  # sample b: the score of a with one entry from b
-            h, s, xk, ck, u, vals = keep
+            h, s, xk, Fk, u, vals = keep
             for k, ((kind, idx), (va, r, col)) in enumerate(zip(sobol, vals)):
                 d = (A.data[idx] if kind == "A" else B.data[idx]) - va
                 if kind == "A":  # Sherman-Morrison: h' = h - d s_r x_c / (1 + d (A^-1)_cr)
                     fab[i // 2, k] = h - d * s[r] * xk[col] / (1.0 + d * u[r][col])
                 else:
-                    fab[i // 2, k] = h + ck[r] * d * xk[col]
+                    fab[i // 2, k] = h + Fk[idx] * d * xk[col]
     return scores, xa, xb, fab
 
 

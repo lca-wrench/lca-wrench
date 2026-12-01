@@ -198,6 +198,7 @@ EN = {
     "«{name}» ({location}) gibt es in «{database}» nicht eindeutig.": "“{name}” ({location}) does not exist exactly once in “{database}”.",
     "Wähle eine andere Datenbank oder ein anderes Projekt als Vergleich.": "Choose another database or another project to compare with.",
     "Die Datenbank «{name}» gibt es in diesem Projekt nicht.": "The database “{name}” does not exist in this project.",
+    "Der Preis muss grösser als 0 sein.": "The price must be greater than 0.",
     "Das Gegenstück gibt es in «{name}» nicht mehr. Rechne den Vergleich neu.": "The counterpart no longer exists in “{name}”. Run the comparison again.",
     "Diesen Vergleich gibt es nicht mehr. Bitte neu vergleichen.": "This comparison no longer exists. Please compare again.",
     # setups
@@ -303,4 +304,85 @@ EN = {
     "Schätzung, falls gleich bewertet": "Estimate if assessed alike",
     "Ergänzte Faktoren": "Completed factors",
     "Übernommen von": "Taken from",
+    # factors by location (regional.py)
+    "Beiträge nach Ort": "Contributions by location",
+    "Land": "Country",
+    "davon Faktoren nach Ort": "of which factors by location",
+    "Prozesse": "Activities",
+    "Faktor des Orts": "Factor of the location",
+    "Faktor des Landes": "Factor of the country",
+    "Mittel der Länder": "Average of the countries",
+    "normaler Faktor": "normal factor",
+    # loading the JRC's EF 3.1 workbook (factor_files.py)
+    "Das ist keine Excel-Datei, die sich lesen lässt ({error}).": "This is not an Excel file that can be read ({error}).",
+    "In der Datei fehlt das Blatt «{sheet}». Erwartet wird die Excel-Datei der EF-3.1-Faktoren der JRC (EF-LCIAMethod_CF).":
+        "The file has no sheet “{sheet}”. Expected is the JRC's Excel file of the EF 3.1 factors (EF-LCIAMethod_CF).",
+    "Im Blatt «{sheet}» fehlen Spalten (FLOW_uuid, LCIAMethod_name, CF, LCIAMethod_location).":
+        "Sheet “{sheet}” lacks columns (FLOW_uuid, LCIAMethod_name, CF, LCIAMethod_location).",
+    "In der Datei stehen keine Faktoren, die vom Ort abhängen.": "The file has no factors that depend on the location.",
+    "Die Datei ist zu gross (höchstens {n} MB).": "The file is too large (at most {n} MB).",
+    "Diese Datei mit Faktoren nach Ort ist nicht geladen.": "This file with factors by location is not loaded.",
+    # factors by spatial unit: the universal regionalization layer (spatial.py)
+    "Flächenmittel der Einheiten": "Area mean of the units",
+    "Faktor der Einheit am Punkt": "Factor of the unit at the point",
+    "Faktor des Gewässertyps": "Factor of the freshwater type",
+    # GLAM toxicity (glam.py)
+    "Das ist keine Datei von GLAM (es fehlen die Blätter «CF_GLAM_midpoint» und «CF_GLAM_damage»).":
+        "This is not a GLAM file (the sheets “CF_GLAM_midpoint” and “CF_GLAM_damage” are missing).",
+    "In der Datei stehen keine Faktoren mit einem Fluss von EF 3.1.": "The file has no factors with an EF 3.1 flow.",
+    "In der Datei stehen keine Faktoren nach Gewässertyp.": "The file has no factors by freshwater type.",
+    "Diese Datei von GLAM ist nicht geladen.": "This GLAM file is not loaded.",
+    # place search at OpenStreetMap (geocode.py) and the location of a process (models.location_info)
+    "Die Ortssuche bei OpenStreetMap ist nicht erlaubt.": "The place search at OpenStreetMap is not allowed.",
+    "Die Ortssuche bei OpenStreetMap hat nicht geantwortet ({error}).": "The place search at OpenStreetMap did not answer ({error}).",
+    "Teil von {country}": "Part of {country}",
+    "Region, {n} Länder": "Region, {n} countries",
+    "weltweit": "worldwide",
+    "übrige Welt (je Datensatz)": "rest of the world (per dataset)",
+    "unbekannter Ort": "unknown location",
+    # tables of factors by spatial unit (unit_tables.py)
+    "Lade zuerst die Regionalisierungsschicht: die Faktoren gelten für ihre Einheiten.":
+        "Load the regionalization layer first: the factors are for its units.",
+    "Der Kopf der Tabelle ist nicht der von Oberschelp et al. (Zeilen {rows}).":
+        "The table's head is not that of Oberschelp et al. (rows {rows}).",
+    "In der Tabelle stehen keine Jahresmittel.": "The table has no annual averages.",
+    "Die Tabelle passt nicht zur geladenen Regionalisierungsschicht (andere Einheiten).":
+        "The table does not fit the loaded regionalization layer (other units).",
+    "Die Tabelle braucht eine Spalte für die Einheit (z.B. BAS34S_ID oder eco_code), eine für den Fluss (flow) und eine für den Faktor (factor).":
+        "The table needs a column for the unit (e.g. BAS34S_ID or eco_code), one for the flow (flow) and one for the factor (factor).",
+    "In der Tabelle stehen keine Faktoren.": "The table has no factors.",
+    "Erwartet wird CF_domain.csv oder CF_domain_global.csv von Scherer et al. (2023).":
+        "Expected is CF_domain.csv or CF_domain_global.csv of Scherer et al. (2023).",
+    "Diese Tabelle mit Faktoren nach räumlicher Einheit ist nicht geladen.": "This table of factors by spatial unit is not loaded.",
+    # LC-IMPACT 1.3 and AWARE 2.0 from the site data (layer_methods.py)
+    "Im Zip der Standortdaten fehlen Dateien ({files}).": "Files are missing in the zip of the site data ({files}).",
+    "Die Standortdaten lassen sich nicht lesen ({error}).": "The site data cannot be read ({error}).",
+    "«{v}» ist kein Gewässertyp (erlaubt: {values}).": "“{v}” is not a freshwater type (allowed: {values}).",
+    "Die Koordinate {v} liegt ausserhalb von ±{limit:g}°.": "The coordinate {v} lies outside ±{limit:g}°.",
+    "«{v}» ist keine Koordinate.": "“{v}” is not a coordinate.",
+    "Die Regionalisierungsschicht ist nicht geladen.": "The regionalization layer is not loaded.",
+    "Die Datei .shp ist kein Shapefile.": "The .shp file is not a shapefile.",
+    "Das ist nicht das Shapefile der Regionalisierungsschicht (Spalten {cols} fehlen).":
+        "This is not the shapefile of the regionalization layer (columns {cols} are missing).",
+    "Das Shapefile ist projiziert; erwartet werden Längen und Breiten (WGS84).":
+        "The shapefile is projected; longitudes and latitudes (WGS84) are expected.",
+    "Im Blatt «{sheet}» stehen keine Länder.": "Sheet “{sheet}” lists no countries.",
+    "Das ist weder das Shapefile (zip) noch die Beschreibung (xlsx) der Schicht.":
+        "This is neither the layer's shapefile (zip) nor its description (xlsx).",
+    "Im Zip steht kein Shapefile.": "The zip holds no shapefile.",
+    "In der Datei fehlt das Blatt «{sheet}». Erwartet wird «Description shapefile layer.xlsx» der Regionalisierungsschicht.":
+        "The file has no sheet “{sheet}”. Expected is “Description shapefile layer.xlsx” of the regionalization layer.",
+    "Das Shapefile enthält keine Flächen (Typ {t}).": "The shapefile holds no polygons (type {t}).",
+    "Zum Shapefile fehlt die Tabelle .dbf.": "The shapefile's .dbf table is missing.",
+    "Im Blatt «{sheet}» fehlen Spalten ({error}).": "Sheet “{sheet}” lacks columns ({error}).",
+    "Diese Datenquelle gibt es nicht.": "There is no such data source.",
+    "Es läuft schon ein Download.": "A download is already running.",
+    "Lade «{name}» herunter …": "Downloading “{name}” …",
+    "Das Herunterladen von «{name}» ist fehlgeschlagen: {error}": "Downloading “{name}” failed: {error}",
+    "{n} statt {size} Bytes": "{n} instead of {size} bytes",
+    "andere Prüfsumme": "another checksum",
+    "«{name}» ist nicht die veröffentlichte Datei ({what}). Nichts geladen.":
+        "“{name}” is not the published file ({what}). Nothing loaded.",
+    "Lese «{name}» …": "Reading “{name}” …",
+    "Schreibe die Methoden …": "Writing the methods …",
 }

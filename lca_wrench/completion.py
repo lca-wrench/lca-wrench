@@ -14,7 +14,10 @@ compartment without sub-compartment:
   groundwater emissions of heavy metals to 0 on purpose) and special cases ("Carbon dioxide, fossil" in
   'stratosphere + troposphere');
 - never for long-term sub-compartments: whether long-term emissions count is a choice of the method, and methods
-  that count them list them. They stay without a factor and show up in the list of flows without a factor.
+  that count them list them. They stay without a factor and show up in the list of flows without a factor;
+- never for a method written from a table by spatial unit (unit_tables.py): its flows and compartments are chosen on
+  purpose (PM by emission height, without the stratosphere; AWARE without water released to the sea), so a flow it
+  leaves out is not a gap, and the list of flows without a factor gives no estimate for it either.
 
 Applied in the calculation (engine.cvec, the cross-check, Monte Carlo), not written into the project: the stored
 methods stay as they are. On by default, can be switched off (registry "completion"); the result names what was added.
@@ -70,10 +73,19 @@ def long_term(categories: tuple) -> bool:
     return any("long-term" in str(c) for c in categories[1:])
 
 
+def _chosen(method: tuple) -> bool:
+    """A method written from a table by spatial unit: every flow and compartment it covers is chosen on purpose."""
+    import bw2data as bd
+
+    return bool((bd.methods.get(tuple(method)) or {}).get("lca_wrench_units"))
+
+
 def candidates(method: tuple) -> dict[int, tuple[float, int]]:
     """What the rule gives, whether switched on or not: {flow id: (factor, id of the flow it is taken from)}."""
     from . import engine, flowmap
 
+    if _chosen(method):
+        return {}
     k = flowmap._key(method)
     with _lock:
         if k in _added:
@@ -189,6 +201,7 @@ def factor_status(method: tuple, flow_ids, amounts, databases: dict[int, str]) -
     mapped = flowmap.added(method)
     cand = candidates(method)
     done = cand if enabled() else {}
+    chosen = _chosen(method)  # a flow such a method leaves out is no gap: no namesake estimate
     factor_of = lambda i: cf.get(i) or mapped.get(i) or (done[i][0] if i in done else 0.0)  # noqa: E731
     out = []
     for i, amount in zip(flow_ids, amounts):
@@ -202,7 +215,7 @@ def factor_status(method: tuple, flow_ids, amounts, databases: dict[int, str]) -
             out.append({"status": "completed", "factor": done[i][0], "source": " / ".join(src[1])})
         else:
             row: dict = {"status": "none", "factor": None}
-            db = databases.get(i)
+            db = databases.get(i) if not chosen else None
             me = flows(db).get(i) if db else None
             if me and me[1]:
                 best = None

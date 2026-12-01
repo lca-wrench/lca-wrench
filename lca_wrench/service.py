@@ -33,8 +33,8 @@ from bw2data.backends.schema import ExchangeDataset
 from bw2data.project import ProjectDataset
 from bw_processing import safe_filename
 
-from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, flowmap, models, montecarlo, overview, regions,
-               registry, repair, setups)
+from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, geocode, glam, i18n,
+               models, montecarlo, overview, regional, regions, registry, repair, setups, spatial, unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -131,7 +131,10 @@ def _project_state(reg: dict, cur: str) -> dict:
     ms = overview._method_list()
     multi = overview._multi_namespace(ms)
     methods = [{"id": list(mt), "family": overview.method_family(mt, multi), "name": overview.method_name(mt),
-                "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit"))} for mt in ms]
+                "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit")),
+                # a mark from the method's source: not recommended, or use with care (glam.caution)
+                **({"caution": c} if isinstance(c := bd.methods[mt].get("lca_wrench_caution"), dict) else {})}
+               for mt in ms]
     copy = reg["copies"].get(cur)
     testcopy = reg.get("testcopies", {}).get(cur)
     return {
@@ -152,6 +155,10 @@ def _project_state(reg: dict, cur: str) -> dict:
         "background": background_state(roles),
         "flowmap": flowmap.info(),
         "completion": completion.info(),
+        "regional": regional.info(),
+        "glam": glam.info(),
+        "unit_tables": unit_tables.info(),
+        "places": {"online": geocode.allowed()},  # place search at OpenStreetMap allowed (geocode.py)
     }
 
 
@@ -760,7 +767,9 @@ def verify(fus: list[dict], methods: list[tuple]) -> dict:
         lca = bc.LCA({node: amount}, tuple(methods[0]))
         lca.lci()
         bio_ids = np.array([f for f, _ in sorted(lca.dicts.biosphere.items(), key=lambda kv: kv[1])], dtype=np.int64)
+        act_ids = np.array([a for a, _ in sorted(lca.dicts.activity.items(), key=lambda kv: kv[1])], dtype=np.int64)
         g = np.asarray(lca.inventory.sum(axis=1)).ravel()
+        places = None
         for m in methods:
             m = tuple(m)
             lca.switch_method(m)
@@ -772,6 +781,14 @@ def verify(fus: list[dict], methods: list[tuple]) -> dict:
             ref = float(lca.score) + (float(add @ g) if add is not None else 0.0)
             # measure against the gross impact, so results where credits and burdens cancel stay meaningful
             gross = float(abs(lca.characterized_inventory).sum()) + (float(abs(add * g).sum()) if add is not None else 0.0)
+            T = regional.active(m)  # factors by location: bw2calc uses only the global rows of a method
+            if T is not None:
+                places = places or regional.places_for(act_ids)
+                c = np.asarray(lca.characterization_matrix.diagonal()).ravel() + (add if add is not None else 0.0)
+                part = regional.matrix(T, bio_ids, places, lca.biosphere_matrix, c)
+                if part is not None:
+                    ref += float((part.R @ lca.supply_array).sum())
+                    gross += float(abs(part.R.multiply(lca.supply_array[None, :])).sum())
             worst = max(worst, abs(mine - ref) / gross if gross > 0 else abs(mine - ref))
             checked += 1
     return {"ok": bool(worst < 1e-6), "max_rel": worst, "checked": checked, "seconds": time.perf_counter() - t}
@@ -887,6 +904,117 @@ def set_completion(on: bool) -> dict:
     return completion.info()
 
 
+def set_regional(on: bool) -> dict:
+    """Factors that depend on the location of the activity (regional.py): on or off, for all calculations."""
+    regional.set_enabled(on)
+    return regional.info()
+
+
+def regional_factors(method: tuple) -> dict:
+    """Every factor by location the method has (whether switched on or not), for the list in the UI."""
+    method = tuple(method)
+    if method not in bd.methods:
+        raise KeyError(_("Methode fehlt in diesem Projekt"))
+    return {**regional.summary(method), "method": list(method), "unit": short_unit(bd.methods[method].get("unit")),
+            "rows": regional.table_rows(method)}
+
+
+def unload_factor_file(fid: str) -> dict:
+    """Remove a loaded file with factors by location (factor_files.py)."""
+    factor_files.unload(fid)
+    return regional.info()
+
+
+def store_layer(parts: dict, filename: str, sha256: str) -> dict:
+    """Keep a part of the universal regionalization layer that was read (spatial.py)."""
+    spatial.store(parts, filename, sha256)
+    return regional.info()
+
+
+def unload_layer() -> dict:
+    spatial.unload()
+    return regional.info()
+
+
+def set_points(on: bool) -> dict:
+    """Processes with coordinates: the factors of their spatial unit (on) or of their location code (off)."""
+    spatial.set_points(on)
+    return regional.info()
+
+
+def store_glam(table: dict, filename: str, sha256: str) -> dict:
+    """Keep a read GLAM workbook and write the GLAM methods into the open project (glam.py)."""
+    entry = glam.store(table, filename, sha256)
+    return {"entry": entry, "written": glam.write_methods(entry["category"]), "glam": glam.info()}
+
+
+def write_glam() -> dict:
+    """The GLAM methods of the loaded workbooks, written (again) into the open project."""
+    return {"written": glam.write_methods(), "glam": glam.info()}
+
+
+def unload_glam(fid: str) -> dict:
+    """Forget a loaded GLAM workbook; the methods written from it stay in the projects."""
+    glam.unload(fid)
+    return glam.info()
+
+
+def store_units(table: dict, filename: str, sha256: str) -> dict:
+    """Keep a read table of factors by spatial unit and write its methods into the open project (unit_tables.py)."""
+    entry = unit_tables.store(table, filename, sha256)
+    return {"entry": entry, "written": unit_tables.write_methods(entry["id"]), "unit_tables": unit_tables.info()}
+
+
+def write_units() -> dict:
+    return {"written": unit_tables.write_methods(), "unit_tables": unit_tables.info()}
+
+
+def unload_units(fid: str) -> dict:
+    """Forget a table; the methods written from it stay, with their normal factors only."""
+    unit_tables.unload(fid)
+    return unit_tables.info()
+
+
+def unit_at(lat: float, lon: float, outline: bool = False) -> dict:
+    """The spatial unit at a point: country, ecoregion, watershed …, for the location picker; with its outline."""
+    L = spatial.layer()
+    if L is None:
+        raise ValueError(_("Die Regionalisierungsschicht ist nicht geladen."))
+    u = L.unit_at(float(lat), float(lon))
+    out = {"lat": lat, "lon": lon, "unit": L.describe(u)}
+    if outline and u >= 0:
+        out["outline"] = spatial.outline(u)
+    return out
+
+
+def places_search(q: str) -> dict:
+    """Places for a name, an address or a postcode, from OpenStreetMap's Nominatim (geocode.py; opt-in)."""
+    return {"results": geocode.search(q, lang=i18n.LANG.get()), "attribution": geocode.ATTRIBUTION}
+
+
+def places_reverse(lat: float, lon: float) -> dict:
+    """The address at a point, from Nominatim (opt-in)."""
+    return {"address": geocode.reverse(lat, lon, lang=i18n.LANG.get()), "attribution": geocode.ATTRIBUTION}
+
+
+def set_places_online(on: bool) -> dict:
+    geocode.set_allowed(on)
+    return {"online": geocode.allowed()}
+
+
+def layer_map(west: float, south: float, east: float, north: float, width: int, height: int) -> dict:
+    """The layer's land units in a view, as SVG paths in pixels (spatial.map_view)."""
+    m = spatial.map_view(west, south, east, north, width, height)
+    if m is None:
+        raise ValueError(_("Die Regionalisierungsschicht ist nicht geladen."))
+    return m
+
+
+def layer_bounds(code: str) -> dict:
+    """The extent of a country in the layer, to show it on the map."""
+    return {"code": code, "bounds": spatial.bounds_of(code)}
+
+
 def completed_factors(method: tuple) -> dict:
     """Every factor the completion gives the method (whether switched on or not), for the list in the UI."""
     method = tuple(method)
@@ -990,7 +1118,9 @@ def explain_difference(activity_id: int | str, amount: float, method: tuple) -> 
                 k0, k1 = S0.bio_row.get(int(p["inp"])), S1.bio_row.get(int(p["inp"]))
                 if k0 is not None and k1 is not None:
                     d = float(S1.B[k1, j1] - S0.B[k0, j0])
-                    e["val"], e["used"] = c0[k0] * d * x1[S1.col[int(p["out"])]], float(x1[j1])
+                    # the factor at the emitting process's location (regional.py; the normal one without)
+                    cf = S0.column_factors(method, j0)[k0] if regional.active(method) is not None else c0[k0]
+                    e["val"], e["used"] = cf * d * x1[S1.col[int(p["out"])]], float(x1[j1])
             else:
                 i0, i1 = S0.row.get(int(p["inp"])), S1.row.get(int(p["inp"]))
                 if i0 is not None and i1 is not None:

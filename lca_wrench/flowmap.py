@@ -20,6 +20,11 @@ MJ) do not, so they are never filled. Topics as in overview.topic.
 
 Applied in the calculation (engine.cvec, the cross-check, Monte Carlo), not written into the project. On by default,
 can be switched off (registry "flowmap").
+
+A flow list with ecoinvent's names but codes of its own (BAFU 2025, with ecoinvent 2's compartments: "high. pop." is
+ecoinvent 3's "urban air close to ground") reaches the mapping through the names of its ecoinvent flows (`named`):
+same name, unit and compartment. The methods written from GLAM's workbooks and Scherer et al.'s land use tables use
+it to find their EF 3.1 flows in such a list; the calculation does not.
 """
 
 from __future__ import annotations
@@ -27,7 +32,9 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import re
 import threading
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -38,12 +45,25 @@ SOURCE = ("ecoinvent 3.11 ↔ EF 3.1 (randonneur_data: Chris Mutel, UNEP GLAD ma
 TO_EF = frozenset({"climate", "acidification", "eutrophication", "smog", "radiation", "land", "minerals"})
 TO_EI = frozenset({"climate", "acidification", "eutrophication", "smog", "radiation", "land", "ozone"})
 _SAME_UNIT = {("m2*year", "m2*a"), ("m3*year", "m3*a")}
+# ecoinvent 2's compartments, as BAFU 2025 names them, in ecoinvent 3's words (the contexts of the mapping's flows)
+EI2_TOP = {"emissions to air": "air", "emissions to water": "water", "emissions to soil": "soil",
+           "resources": "natural resource"}
+EI2_SUB = {("air", "high. pop."): "urban air close to ground", ("air", "low. pop."): "non-urban air or from high stacks",
+           ("air", "low. pop., long-term"): "low population density, long-term",
+           ("air", "stratosphere + troposphere"): "lower stratosphere + upper troposphere",
+           ("water", "river"): "surface water", ("water", "lake"): "surface water", ("water", "groundwater"): "ground-",
+           ("water", "groundwater, long-term"): "ground-, long-term", ("water", "fossilwater"): "fossil well"}
+UNITS = {"kilogram": "kg", "kilo becquerel": "kBq", "square meter": "m2", "square meter-year": "m2*year",
+         "cubic meter": "m3", "megajoule": "MJ"}
+_COUNTRY = re.compile(r", [A-Z]{2}$")
 
 _lock = threading.RLock()
 _pairs: list[tuple[str, str]] | None = None
 _index: dict = {}  # project -> (stamp, Index)
 _added: dict = {}  # (project, stamp, method, num_cfs) -> {flow id: factor}
 _dbs: dict = {}  # (project, stamp, method, num_cfs) -> frozenset of databases with factors
+_named: dict = {}  # (project, stamp) -> {flow id: (EF flow or None, EF context or None)}
+_source: tuple | None = None  # ({(name, context, unit): EF flow}, {ecoinvent context: EF context})
 
 
 def pairs() -> list[tuple[str, str]]:
@@ -266,3 +286,87 @@ def info() -> dict:
     except Exception:  # noqa: BLE001 - an unusual project must not break the state
         links = []
     return {"enabled": enabled(), "links": links, "source": SOURCE}
+
+
+# ---------- a flow list with ecoinvent's names but codes of its own (BAFU 2025) ----------
+
+def _by_source() -> tuple[dict, dict]:
+    """The mapping's ecoinvent flows {(name, context, unit): EF flow} (same scale only), and for each ecoinvent context
+    the EF context most of its flows map to."""
+    global _source
+    if _source is None:
+        try:
+            rows = json.loads(gzip.decompress(MAPPING.read_bytes()))["replace"]
+        except (OSError, ValueError, KeyError, EOFError):
+            rows = []
+        by: dict = {}
+        contexts: Counter = Counter()
+        for r in rows:
+            s, t = r["source"], r["target"]
+            if float(t.get("unit_scaling", 1.0)) != 1.0:
+                continue
+            ctx = tuple(str(c).lower() for c in s.get("context") or ())
+            by.setdefault((str(s.get("name") or "").lower(), ctx, s.get("unit")), t)
+            contexts[(ctx, tuple(t.get("context") or ()))] += 1
+        to_ef: dict = {}
+        for (a, b), _n in contexts.most_common():
+            to_ef.setdefault(a, b)
+        _source = (by, to_ef)
+    return _source
+
+
+def named() -> dict[int, tuple[dict | None, tuple | None]]:
+    """The flows of the project's lists whose codes are on neither side of the mapping (BAFU 2025): {flow id: (the EF
+    3.1 flow the mapping's ecoinvent flow of the same name, unit and compartment leads to, else None; the EF context
+    the flow's compartment translates to, else None)}. A name with a country at the end ("…, CH") also counts without
+    it; a land use flow is in ecoinvent's land; a resource without sub-compartment takes the one its name has, if
+    only one."""
+    import bw2data as bd
+    from bw2data.backends import ActivityDataset as AD
+
+    from .engine import BIOSPHERE_NODE_TYPES
+
+    # by the time each list was last written: a list written again under its name has other ids
+    k = (bd.projects.current, tuple(sorted((n, str(m.get("modified"))) for n, m in bd.databases.items())))
+    with _lock:
+        if k not in _named:
+            for old in [o for o in _named if o[0] == k[0]]:
+                del _named[old]
+        else:
+            return _named[k]
+    by, to_ef = _by_source()
+    known = {s for s, _ in pairs()} | {t for _, t in pairs()}
+    rows = list(AD.select(AD.id, AD.code, AD.database, AD.name, AD.data)
+                .where(AD.type << list(BIOSPHERE_NODE_TYPES)).tuples().iterator())
+    coded = {db for _i, code, db, _n, _d in rows if code in known}  # ecoinvent's or EF's list: by UUID, not here
+    out: dict[int, tuple[dict | None, tuple | None]] = {}
+    for i, _code, db, name, data in rows:
+        if db in coded or not name:
+            continue
+        data = data or {}
+        cats = [str(c).strip().lower() for c in data.get("categories") or ()]
+        if not cats:
+            continue
+        top = EI2_TOP.get(cats[0], cats[0])
+        if name.startswith(("Occupation, ", "Transformation, ")):
+            contexts = [("natural resource", "land")]
+        elif len(cats) > 1:
+            contexts = [(top, EI2_SUB.get((top, cats[1]), cats[1]))]
+        else:
+            contexts = [(top, "unspecified"), (top,)]
+            if top == "natural resource":
+                contexts += [(top, s) for s in ("in ground", "in water", "in air", "biotic")]
+        unit = UNITS.get(str(data.get("unit") or "").strip().lower())
+        hits: dict = {}
+        for n in dict.fromkeys((name.strip().lower(), _COUNTRY.sub("", name.strip()).lower())):
+            for c in contexts:
+                t = by.get((n, c, unit))
+                if t:
+                    hits.setdefault(t["uuid"], t)
+            if hits:
+                break
+        ef_ctx = next((to_ef[c] for c in contexts if c in to_ef), None)
+        out[int(i)] = (next(iter(hits.values())) if len(hits) == 1 else None, ef_ctx)
+    with _lock:
+        _named[k] = out
+    return out

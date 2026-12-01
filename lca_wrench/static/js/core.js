@@ -59,7 +59,9 @@ export const langHeader = () => ({ 'X-Lang': LANG });
 export async function api(path, body) {
   S.busy++; renderBusy();
   try {
-    const r = await fetch(path, body === undefined ? { headers: langHeader() } : { method: 'POST', headers: { 'Content-Type': 'application/json', ...langHeader() }, body: JSON.stringify(body) });
+    // no answer at all (the server stopped): say so instead of the browser's "Failed to fetch"
+    const r = await fetch(path, body === undefined ? { headers: langHeader() } : { method: 'POST', headers: { 'Content-Type': 'application/json', ...langHeader() }, body: JSON.stringify(body) })
+      .catch(() => { throw new Error(t('LCA Wrench antwortet nicht. Läuft das Programm noch?')); });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
       const d = data.detail;
