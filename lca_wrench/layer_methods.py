@@ -614,12 +614,7 @@ def write_methods(e: dict, table: dict) -> list[tuple]:
                               f"{name[1]}, {name[2]}: {SOURCES[family]}, native resolution {spec['native']}, per unit "
                               f"of the universal regionalization layer (Sonderegger, Pfister, Oberschelp 2020), from "
                               f"{e['file']}. Normal factor: the method's global factor; a country: the method's own "
-                              f"country factor; a process with coordinates: its unit's.{how}")
-        meta = dict(bd.methods[name])
-        meta.pop("lca_wrench_caution", None)
-        if spec["caution"]:
-            meta["lca_wrench_caution"] = dict(spec["caution"])
-        bd.methods[name] = meta
+                              f"country factor; a process with coordinates: its unit's.{how}", spec["caution"])
         bd.Method(name).write(data)
         written.append(name)
     return written
