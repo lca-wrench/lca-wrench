@@ -91,12 +91,13 @@ function opendataHtml() {
     layer: t('Die Einheiten der Welt (Länder, Einzugsgebiete, Ökoregionen …), die jede Tabelle nach räumlicher Einheit und die Karte brauchen.'),
     pm: t('Gesundheitsschäden durch Feinstaub (PM2.5, SO2, NOx, NH3) je Einheit der Schicht und Emissionshöhe: drei Methoden.'),
     landuse: t('Landnutzung und Biodiversität je Ökoregion: vier Methoden. Version 1.0.1 mit den korrigierten Faktoren der Umwandlung.'),
-    glam: t('Jede Wirkungskategorie von GLAM mit Elementarflüssen: nach Land, wo GLAM regionalisiert (Versauerung, Eutrophierung, Feinstaub, Wasser, Landnutzung), sonst global.') };
+    glam: t('Jede Wirkungskategorie von GLAM mit Elementarflüssen: nach Land, wo GLAM regionalisiert (Versauerung, Eutrophierung, Feinstaub, Wasser, Landnutzung), sonst global.'),
+    sitedata: t('LC-IMPACT 1.3 (Landnutzung, Versauerung, Eutrophierung, Feinstaub, Ozonbildung, Wasser, Toxizität nach Zone) und AWARE 2.0 je Einheit der Schicht, mit den Länderfaktoren der Methoden: 17 Methoden. Gelesen werden nur diese Spalten; die Zip-Datei enthält auch AWARE 1.2 und GLAM ohne angegebene Lizenz.') };
   const state = x => job && job.source === x.id
     ? `<progress max="${job.total}" value="${job.done}"></progress> ${esc(job.phase)}`
     : x.downloaded ? t('heruntergeladen und geladen am {date}', { date: esc(x.downloaded) })
       : x.loaded ? t('geladen (aus einer eigenen Datei)') : '';
-  const rows = c.sources.map(x => `<div class="odrow"><div><b>${esc(x.title)}</b><br><span class="muted">${esc(x.cite)} · ${esc(x.licence)} · <a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">doi:${esc(x.doi)}</a> · ${mb(x.size)}${x.files.length > 1 ? ' · ' + t('{n} Dateien', { n: x.files.length }) : ''}</span>
+  const rows = c.sources.map(x => `<div class="odrow"><div><b>${esc(x.title)}</b><br><span class="muted">${esc(x.cite)} · ${esc(x.licence)} · ${x.doi ? `<a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">doi:${esc(x.doi)}</a>` : `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.url.replace(/^https:\/\//, ''))}</a>`} · ${mb(x.size)}${x.files.length > 1 ? ' · ' + t('{n} Dateien', { n: x.files.length }) : ''}</span>
       <br>${what[x.id] || ''}<div class="muted" style="font-size:13px">${state(x)}</div></div>
       <button class="btn small" data-act="odata-download" data-k="${esc(x.id)}" ${job ? 'disabled' : ''}>${x.loaded ? t('Erneut herunterladen') : t('Herunterladen und laden')}</button></div>`).join('');
   const why = { 'no-licence': t('Die Seite nennt keine Lizenz: von Hand herunterladen.'),

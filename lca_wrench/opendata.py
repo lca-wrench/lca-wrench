@@ -12,7 +12,10 @@ each file checked against the size and checksum published with it, and loaded as
   methods (unit_tables.py);
 - GLAM's public workbooks of all impact categories with elementary flows (UNEP Life Cycle Initiative, beta 1.1;
   Zenodo): the GLAM methods, by country where GLAM regionalizes (glam.py). Aquatic microplastics, nutrition and the
-  work environment have no EF 3.1 flows and are left out.
+  work environment have no EF 3.1 flows and are left out;
+- LC-IMPACT 1.3 and AWARE 2.0 per unit of the layer (the LCA Wrench site data, release 2; GitHub): 17 methods with
+  the methods' own country factors and LC-IMPACT's toxicity by sub-continental zone (layer_methods.py). The zip also
+  holds AWARE 1.2 and GLAM columns whose licences are not stated: they are neither read nor kept.
 
 The others are named with a link and loaded from the user's own copy (MANUAL): AWARE 1.2 per watershed (WULCA's site
 names no licence), the JRC's EF 3.1 workbook (whether the reference package may be redistributed is not stated) and
@@ -61,10 +64,12 @@ class Source:
     licence: str
     kind: str  # how it is loaded: "layer", "units" or "glam"
     files: tuple[File, ...]
+    url: str = ""  # the page of a source without a DOI
 
     def public(self) -> dict:
         return {"id": self.id, "title": self.title, "cite": self.cite, "doi": self.doi, "licence": self.licence,
-                "files": [{"name": f.name, "size": f.size} for f in self.files], "size": sum(f.size for f in self.files)}
+                "url": self.url, "files": [{"name": f.name, "size": f.size} for f in self.files],
+                "size": sum(f.size for f in self.files)}
 
 
 def _mendeley(dataset: str, file_id: str, name: str, size: int, sha256: str) -> File:
@@ -107,6 +112,8 @@ GLAM_FILES = (
     ("GLAM_HH_Lifestyle_Impacts_Physical_activity.xlsx", 389740, "54247b2f78ca2b281133c7c69cca320b"),
 )
 
+SITE_DATA = "https://github.com/stephan-pfister/lca-wrench-site-data/releases"
+
 SOURCES: tuple[Source, ...] = (
     Source("layer", "Layer for regionalized LCA data (LCI) and characterization factors (LCIA)",
            "Sonderegger, T., Pfister, S., Oberschelp, C. (2020), Mendeley Data, v2", "10.17632/8zxc3kzwxj.2",
@@ -129,6 +136,13 @@ SOURCES: tuple[Source, ...] = (
     Source("glam", "GLAM – The Global Impact Assessment Method (public workbooks of all impact categories)",
            "UNEP Life Cycle Initiative, beta 1.1 of 24 June 2026, Zenodo", "10.5281/zenodo.20630461",
            "CC BY 4.0", "glam", tuple(_zenodo(GLAM_RECORD, n, s, m) for n, s, m in GLAM_FILES)),
+    # what is read of it: LC-IMPACT 1.3 (Zenodo 6200606), AWARE 2.0 (Zenodo 15133241) and the layer, all CC BY 4.0
+    Source("sitedata", "LC-IMPACT 1.3 and AWARE 2.0 per unit of the regionalization layer (LCA Wrench site data, "
+           "release 2)", "Verones et al. (2020), LC-IMPACT 1.3; Seitfudem et al. (2025), AWARE 2.0; on the layer of "
+           "Sonderegger et al. (2020)", "", "CC BY 4.0", "units", (
+               File("lca-wrench-site-data-2.zip", f"{SITE_DATA}/download/v2/lca-wrench-site-data-2.zip", 40653453,
+                    "sha256:bca7a10e3607e9fb7d35148e1134fe491bb360ce3d89b18a9f44744d37045d2c"),),
+           url=f"{SITE_DATA}/tag/v2"),
 )
 
 # named with a link, loaded from the user's own copy: why ("no-licence", "unclear", "on-request") and with which button
@@ -173,6 +187,8 @@ def _loaded(source_id: str) -> bool:
         return any(e["kind"] == "landuse" and e.get("global") for e in unit_tables.files())
     if source_id == "glam":
         return any(e["kind"] == "public" for e in glam.files())
+    if source_id == "sitedata":
+        return any(e["kind"] == "sitedata" for e in unit_tables.files())
     return False
 
 
