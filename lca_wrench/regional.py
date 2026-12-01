@@ -12,7 +12,9 @@ user loads can add more (factor_files.py: the JRC's EF 3.1 workbook):
   water use with the JRC country factors on country flows ("Water, AT") is such a case. With it, the generic water
   flows of every dataset get the factor of the dataset's country, also in data that never used the copies.
 
-A method's own rows win over its country copies, and both over a loaded file.
+A method's own rows win over its country copies, and both over a loaded file. A table by spatial unit can bring a
+method's own factors by country too (layer_methods.py: LC-IMPACT's and AWARE 2.0's country factors, LC-IMPACT's
+toxicity zones of the countries); they count as rows with a location.
 
 A method can also give factors for spatial units finer than a country, in rows ``(flow, factor, (geocollection,
 id))``: watersheds, ecoregions, marine ecoregions, fishing areas or the units of the universal regionalization layer
@@ -284,6 +286,10 @@ def _build(method: tuple) -> Table | None:
 
     home: dict[int, str] = {}
     for fid, level, values in unit_tables.factors_for(method, normal):  # tables by spatial unit (unit_tables.py)
+        if level == "country":  # a table's own factors by country (layer_methods.py): as rows with a location
+            own = factors.get(fid)
+            factors[fid] = {**dict(values.items()), **own} if own else values  # the method's own rows win
+            continue
         if level not in by_unit.get(fid, {}):  # the method's own rows win
             by_unit.setdefault(fid, {})[level] = values
             if getattr(values, "home", None):
@@ -759,6 +765,8 @@ def table_rows(method: tuple) -> list[dict]:
                     "file": names.get(src, src) if kind == "file" else None})
 
     for f, locs in T.factors.items():
+        if getattr(locs, "bulk", False):
+            continue  # a table's factors by country for each of its flows (layer_methods.py): too many rows to list
         for loc, v in sorted(locs.items()):
             add(f, loc, regions.name(loc), v)
     for f, levels in T.spatial.items():  # factors by spatial unit: "watershed:23596"

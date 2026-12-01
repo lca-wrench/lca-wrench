@@ -354,6 +354,9 @@ EN = {
     "Erwartet wird CF_domain.csv oder CF_domain_global.csv von Scherer et al. (2023).":
         "Expected is CF_domain.csv or CF_domain_global.csv of Scherer et al. (2023).",
     "Diese Tabelle mit Faktoren nach räumlicher Einheit ist nicht geladen.": "This table of factors by spatial unit is not loaded.",
+    # LC-IMPACT 1.3 and AWARE 2.0 from the site data (layer_methods.py)
+    "Im Zip der Standortdaten fehlen Dateien ({files}).": "Files are missing in the zip of the site data ({files}).",
+    "Die Standortdaten lassen sich nicht lesen ({error}).": "The site data cannot be read ({error}).",
     "«{v}» ist kein Gewässertyp (erlaubt: {values}).": "“{v}” is not a freshwater type (allowed: {values}).",
     "Die Koordinate {v} liegt ausserhalb von ±{limit:g}°.": "The coordinate {v} lies outside ±{limit:g}°.",
     "«{v}» ist keine Koordinate.": "“{v}” is not a coordinate.",

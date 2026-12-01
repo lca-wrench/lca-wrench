@@ -27,6 +27,9 @@ Two kinds, both read here and kept next to lca-wrench.json (never in a project, 
   average and marginal × global and regional. A land use flow's class follows GLAM's matching of the EF 3.1 land use
   types (LAND_TYPES); ecoinvent's flows through the flow mapping, BAFU 2025's by the name of the mapping's ecoinvent
   flow, else by their own name (_land_by_name). Transformation from a class counts negative.
+- **LC-IMPACT 1.3 and AWARE 2.0 per unit** (layer_methods.py): the zip of the LCA Wrench site data (release 2), read
+  and written into the project there; 17 methods, with the methods' own factors per country and LC-IMPACT's toxicity
+  by sub-continental zone.
 - **A table of factors per watershed, ecoregion or unit** (TABLE_COLUMNS): a key column named after the level
   (BAS34S_ID, eco_code, OBJECTID …), a flow column (the flow's UUID or code) and a factor column. A row whose key is
   GLO or empty gives the flow's normal factor; without one, the area-weighted mean over the layer's units.
@@ -150,6 +153,9 @@ class Values:
     def items(self):
         return ((k, self.sign * v) for k, v in self.base.items())
 
+    def __iter__(self):
+        return iter(self.base)
+
 
 def height(compartment: tuple) -> str | None:
     """The emission height class of an air compartment; None for compartments the table does not cover (indoor,
@@ -219,9 +225,13 @@ class UnitArray:
 
 def read(path: str | Path, name: str = "") -> dict:
     """A table of factors by spatial unit from a file on this computer (CSV, or XLSX for the generic kind)."""
+    from . import layer_methods
+
     path = Path(path)
     with path.open("rb") as f:
         head = f.read(4)
+    if head[:2] == b"PK" and layer_methods.is_release(path):
+        return layer_methods.read(path)
     if head[:2] == b"PK" and "AWARE100" in _sheets(path):
         return read_aware(path)
     if head[:2] != b"PK":
@@ -440,10 +450,11 @@ def files() -> list[dict]:
 
 
 def store(table: dict, filename: str, sha256: str = "") -> dict:
-    from . import registry
+    from . import layer_methods, registry
 
     stem = re.sub(r"[^a-z0-9.-]+", "-", Path(filename or "table").stem.lower()).strip("-") or "table"
-    fid = {"pm": "pm-" + stem, "aware": "aware", "landuse": "landuse-scherer-2023"}.get(table["kind"], "table-" + stem)
+    fid = {"pm": "pm-" + stem, "aware": "aware", "landuse": "landuse-scherer-2023",
+           layer_methods.KIND: layer_methods.FID}.get(table["kind"], "table-" + stem)
     folder().mkdir(parents=True, exist_ok=True)
     if table["kind"] == "landuse":  # two files, one table: the ecoregions and the global factors
         old = _entry(fid)
@@ -461,6 +472,11 @@ def store(table: dict, filename: str, sha256: str = "") -> dict:
         else:
             extra = {"ecoregions": len({c for h in table["ecoregions"].values() for v in h.values() for c in v}),
                      "global": bool(table["global"]), "files": files}
+    elif table["kind"] == layer_methods.KIND:
+        path = folder() / f"{fid}.npz"
+        tmp = folder() / f"{fid}.tmp.npz"
+        extra = layer_methods.save(table, tmp)
+        tmp.replace(path)
     elif table["kind"] == "pm":
         path = folder() / f"{fid}.npz"
         tmp = folder() / f"{fid}.tmp.npz"
@@ -511,6 +527,8 @@ def _entry(fid: str) -> dict | None:
 
 
 def _load(entry: dict) -> dict | None:
+    from . import layer_methods
+
     path = folder() / entry["stored"]
     try:
         mtime = path.stat().st_mtime
@@ -531,6 +549,8 @@ def _load(entry: dict) -> dict | None:
             a[objectid] = values[:, k]
             arrays.append(UnitArray(a))
         table = {"kind": "pm", "columns": columns, "arrays": arrays}
+    elif entry["kind"] == layer_methods.KIND:
+        table = layer_methods.load(path)
     else:
         table = json.loads(gzip.decompress(path.read_bytes()))
     with _lock:
@@ -570,7 +590,7 @@ def write_methods(fid: str | None = None) -> dict:
     """Write the methods of the loaded tables (or one) into the open project, each linked to its table."""
     import bw2data as bd
 
-    from . import engine, regional
+    from . import engine, layer_methods, regional
 
     written, without = [], []
     for e in files():
@@ -579,7 +599,8 @@ def write_methods(fid: str | None = None) -> dict:
         table = _load(e)
         if not table:
             continue
-        write = {"pm": _write_pm, "landuse": _write_landuse, "aware": _write_aware, "table": _write_table}.get(table["kind"])
+        write = {"pm": _write_pm, "landuse": _write_landuse, "aware": _write_aware, "table": _write_table,
+                 layer_methods.KIND: layer_methods.write_methods}.get(table["kind"])
         if write is None:
             continue
         names = write(e, table)
@@ -664,11 +685,12 @@ _LAND_WORDS = ((r"^(arable|annual crop)\b.*\bfallow\b.*", "arable, fallow"), (r"
 _NOT_LAND = re.compile(r"benthos|seabed|sea and ocean|\bocean\b|water bodies|water courses", re.I)
 
 
-def _land_by_name(name: str) -> tuple[str, str, float] | None:
+def _land_by_name(name: str, types: dict = LAND_TYPES) -> tuple[str, str, float] | None:
     """(class, "occ" or "tra", sign) of a land use flow by its own name ("Occupation, annual crop, irrigated" in BAFU
     2025): its type in the words of EF 3.1 (annual crop is arable, pasture and meadow pasture/meadow …), a country at
     the end left out, then qualifiers GLAM's matching does not know dropped from the end ("forest, intensive, normal"
-    is "forest, intensive"). None for water and the sea, which Scherer et al.'s terrestrial classes do not cover."""
+    is "forest, intensive"). None for water and the sea, which Scherer et al.'s terrestrial classes do not cover.
+    types: the classes of the land use types (LAND_TYPES; a type of None has no class)."""
     m = re.match(r"^(occupation|transformation), (from |to )?(.+)$", (name or "").strip(), re.I)
     if not m or _NOT_LAND.search(name):
         return None
@@ -680,16 +702,17 @@ def _land_by_name(name: str) -> tuple[str, str, float] | None:
     for pattern, word in _LAND_WORDS:
         label = re.sub(pattern, word, label)
     while label:
-        if label in LAND_TYPES:
-            return LAND_TYPES[label], kind, sign
+        if label in types:
+            return (types[label], kind, sign) if types[label] else None
         label = label.rsplit(", ", 1)[0] if ", " in label else ""
     return None
 
 
-def _land_flows() -> list[tuple[int, str, str, float]]:
+def _land_flows(types: dict = LAND_TYPES) -> list[tuple[int, str, str, float]]:
     """(id, class of Scherer et al., "occ" or "tra", sign) of the project's land use flows: EF 3.1 flows by their name
     (occupation "forest, natural"; transformation "from arable" negative, "to arable" positive), ecoinvent's through
-    the flow mapping to EF 3.1, BAFU 2025's by the name of the mapping's ecoinvent flow, else by their own name."""
+    the flow mapping to EF 3.1, BAFU 2025's by the name of the mapping's ecoinvent flow, else by their own name.
+    types: the classes of EF 3.1's land use types (LAND_TYPES; layer_methods.LCI_LAND for LC-IMPACT's)."""
     from bw2data.backends import ActivityDataset as AD
 
     from . import flowmap
@@ -716,7 +739,7 @@ def _land_flows() -> list[tuple[int, str, str, float]]:
         elif target and (target.get("context") or [""])[0] == "Land use" and len(target["context"]) > 1:
             ef = (str(target.get("name") or ""), target["context"][1])
         elif (name or "").startswith(("Occupation, ", "Transformation, ")):
-            hit = _land_by_name(name)  # a name the flow mapping does not know (BAFU 2025)
+            hit = _land_by_name(name, types)  # a name the flow mapping does not know (BAFU 2025)
             if hit:
                 out.append((i, *hit))
             continue
@@ -731,7 +754,7 @@ def _land_flows() -> list[tuple[int, str, str, float]]:
                 label = label[3:]
             else:
                 continue
-        habitat = LAND_TYPES.get(label)
+        habitat = types.get(label)
         if habitat:
             out.append((i, habitat, kind, sign))
     return out
@@ -936,6 +959,8 @@ def factors_for(method: tuple, normal: dict[int, float] | None = None):
     of a loaded AWARE table for a water use method with AWARE's world factor (normal: the method's normal factors)."""
     import bw2data as bd
 
+    from . import layer_methods
+
     link = (bd.methods.get(tuple(method)) or {}).get("lca_wrench_units")
     e = _entry(link["table"]) if isinstance(link, dict) and link.get("table") else None
     table = _load(e) if e else None
@@ -948,6 +973,8 @@ def factors_for(method: tuple, normal: dict[int, float] | None = None):
                 eco = table["ecoregions"].get(habitat, {}).get(col)
                 if eco:
                     yield int(fid), "ecoregion", Values(eco, float(sign))
+            elif table["kind"] == layer_methods.KIND:  # LC-IMPACT 1.3, AWARE 2.0: by unit, country, zone
+                yield from layer_methods.factors_for(table, link, int(fid), ref)
             elif table["kind"] == "aware":  # AWARE's own method: withdrawal +, release -, kilograms per 1000
                 home = (link.get("homes") or {}).get(fid)
                 yield int(fid), "watershed", Values(table["factors"], float(ref), table["consumption"], home)
