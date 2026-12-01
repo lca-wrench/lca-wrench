@@ -34,7 +34,7 @@ COUNTRIES = {"CH": 10.0, "DE": 20.0, "ES": 30.0, "US": 40.0}  # times the global
 AWARE_ONLY = {"RER": 50.0, "US-TX": 45.0}  # AWARE 2.0 also has ecoinvent regions and parts of countries
 # toxicity: zones of the units (unit 2 lies in another zone than its country), of the countries and of RER
 UNIT_ZONE = {1: "W13", 2: "W12", 3: "W13", 4: "W13", 5: "W13"}
-ZONES = {"GLO": 1.0, "EUR": 2.0, "W10": 3.0, "W12": 4.0, "W13": 5.0}
+ZONES = {"GLO": 1.0, "EUR": 2.0, "W10": 3.0, "W12": 4.0, "W13": 5.0, "OCE": 6.0}
 COMPS = {"rural_air": 1.0, "urban_air": 10.0, "ind_indoor": 100.0, "hh_indoor": 1000.0, "freshwater": 0.5,
          "sea_water": 0.25, "agr_soil": 0.1, "nat_soil": 0.01}
 SUBSTANCES = {"71-43-2": ("BENZENE", 7.0, 3.0), "23713-49-7": ("Zn(II)", 0.0, 11.0), "22537-48-0": ("Cd(II)", 13.0, 17.0)}
@@ -77,7 +77,7 @@ def site_zip(drop=(), watersheds=None) -> bytes:
             "countries": {"by_location": {c: {k: country_value(c, k) for k in [*COUNTRIES, *AWARE_ONLY]
                                               if country_value(c, k) is not None} for c in lm.COLUMNS}},
             "tox": {"location": {"CH": "W13", "DE": "W13", "GR": "W13", "ES": "W13", "US": "W10"},
-                    "regions": {"RER": "EUR"}, "zones": list(ZONES)},
+                    "regions": {"RER": "EUR", "OCE": "OCE"}, "zones": list(ZONES)},
             "layer": "Sonderegger et al. (2020)", "aware20": "AWARE 2.0"}
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
@@ -319,7 +319,8 @@ def test_unit_country_region_global(layer, tmp_path, flows):  # noqa: F811
 
 def test_toxicity_by_zone(layer, tmp_path, flows):  # noqa: F811
     """A unit takes its zone (unit 2 lies in W12, Switzerland in W13), a country its zone, a part of a country its
-    country's, an ecoinvent region LC-IMPACT names its continent, other regions the mean of their countries' zones."""
+    country's, an ecoinvent region LC-IMPACT names its continent (not OCE, BAFU's oceans), other regions the mean of
+    their countries' zones."""
     load(tmp_path)
     models.create_database(MODEL_DB)
     f = flows
@@ -332,6 +333,7 @@ def test_toxicity_by_zone(layer, tmp_path, flows):  # noqa: F811
              proc("Cd in CH", "CH", f["bafu cd"]): hh("W13"), proc("Cd in US-TX", "US-TX", f["bafu cd"]): hh("W10"),
              proc("Cd in RER", "RER", f["bafu cd"]): hh("EUR"), proc("Cd in FR", "FR", f["bafu cd"]): hh("GLO"),
              proc("Cd, GLO", "GLO", f["bafu cd"]): hh("GLO"),
+             proc("Cd, OCE (BAFU: the oceans)", "OCE", f["bafu cd"]): hh("GLO"),  # not Oceania
              proc("Cd in NAFTA", "NAFTA", f["bafu cd"]): np.mean([hh("W10"), hh("GLO"), hh("GLO")])}  # US, CA, MX
     assert regions.members("NAFTA") == {"US", "CA", "MX"}
     S = models.system()

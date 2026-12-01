@@ -23,7 +23,7 @@ The methods (METHODS) are written into the project like the other tables by spat
 
 1. a process with coordinates: the factor of its unit (toxicity: of the unit's zone);
 2. the method's own factor for the process's location or its country (toxicity: the country's zone; an ecoinvent
-   region LC-IMPACT names, RER, RAS, ...: its continent);
+   region the site data name, RER, RAS, ...: its continent; not OCE, BAFU's oceans);
 3. a region without one: the mean of its countries (regional.py, weighted by production volume);
 4. the global factor.
 
@@ -371,7 +371,9 @@ def load(path: Path) -> dict:
     zone_of_unit = np.full(size, -1, dtype=np.int16)
     zone_of_unit[oid] = zone
     zi = {z: i for i, z in enumerate(meta["zones"])}
-    zone_of_place = {c: zi[z] for c, z in {**meta["tox_location"], **meta["tox_regions"]}.items() if z in zi}
+    # a country's zone, an ecoinvent region's continent; not OCE, which BAFU uses for the oceans (regional.py)
+    zone_of_place = {c: zi[z] for c, z in {**meta["tox_location"], **meta["tox_regions"]}.items()
+                     if z in zi and c != "OCE"}
     return {"kind": KIND, "unit": unit, "zone_of_unit": zone_of_unit, "zone_of_place": zone_of_place,
             "glo": zi["GLO"], "tox": tox, **meta}
 
