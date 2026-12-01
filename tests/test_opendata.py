@@ -92,14 +92,15 @@ def test_catalogue_and_api(cleanup, monkeypatch):  # noqa: F811
     bd.projects.set_current(TEST_PROJECT)
     c = TestClient(app, base_url="http://127.0.0.1")
     cat = c.get("/api/opendata").json()
-    assert [s["id"] for s in cat["sources"]] == ["layer", "pm", "landuse", "glam"]
-    assert all(s["licence"] == "CC BY 4.0" and s["size"] > 0 and s["doi"] for s in cat["sources"])
+    assert [s["id"] for s in cat["sources"]] == ["layer", "pm", "landuse", "glam", "sitedata"]
+    assert all(s["licence"] == "CC BY 4.0" and s["size"] > 0 and (s["doi"] or s["url"]) for s in cat["sources"])
     assert {m["id"] for m in cat["manual"]} == {"aware", "jrc", "glam-researcher"}
     # every file of the real catalogue with its published size and checksum, from the repository named
     for src in opendata.SOURCES:
         for f in src.files:
             assert f.size > 0 and f.checksum.split(":")[0] in ("sha256", "md5")
-            assert f.url.startswith(("https://zenodo.org/api/records/", "https://data.mendeley.com/public-files/"))
+            assert f.url.startswith(("https://zenodo.org/api/records/", "https://data.mendeley.com/public-files/",
+                                     "https://github.com/stephan-pfister/lca-wrench-site-data/releases/download/"))
     assert c.post("/api/opendata/download", json={"name": "nothing"}).status_code == 404
     # a download in its thread, followed by its state: an empty answer is not the published file
     monkeypatch.setattr(opendata, "_chunks", lambda url: iter(()))
