@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from conftest import TEST_PROJECT
 from lca_wrench import analysis, glam, models, regional
+from lca_wrench import service as s
 from lca_wrench.api import app
 
 FLOWS_DB, MODEL_DB = "zz-glam-flows", "zz-glam-model"
@@ -125,6 +126,19 @@ def test_read_and_write_methods(flows):
     assert typed[(flows[U_AIR], "acidic")] == pytest.approx((9.0 + 13.0) / 2)
     T = regional.table(METHOD)
     assert T.units(classes=True) == {"freshwater": 6} and not T.units()
+    # GLAM's record calls the freshwater ecotoxicity factors "under correction": marked, and sent to the interface
+    assert bd.methods[METHOD]["lca_wrench_caution"]["level"] == "not_recommended"
+    sent = next(m for m in s.state()["methods"] if tuple(m["id"]) == METHOD)
+    assert sent["caution"]["level"] == "not_recommended" and "under correction" in sent["caution"]["reason"]
+
+
+def test_caution_marks():
+    """Which GLAM methods are marked: regional species loss and ecotoxicity not recommended, the rest with care."""
+    assert glam.caution("EQ Land Use", "Midpoint||regional PDF*yr/m2*yr")["level"] == "not_recommended"
+    assert glam.caution("EQ Land Use", "Midpoint||global PDF*yr/m2*yr")["level"] == "caution"
+    assert glam.caution("EQ Ecotoxicity-FR", "Midpoint||PAF.m3.d/kg")["level"] == "not_recommended"
+    assert glam.caution("HH Human Toxicity", "Damage (for analysis only)||DALY/kg")["reason"].startswith("GLAM: damage")
+    assert "not intended to be cited" in glam.caution("HH Climate Change", "Midpoint||DALY/kg")["reason"]
 
 
 def test_processes_by_freshwater_type(flows):

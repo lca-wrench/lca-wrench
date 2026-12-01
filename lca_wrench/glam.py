@@ -301,6 +301,23 @@ def by_type(factors: dict, key: str, cas_no: str, compartment: str, cf: float) -
     return {t: cf * (sum(entry[c][t] for c in comps) / len(comps)) / average for t in ARCHETYPES.values()}
 
 
+def caution(category: str, key: str) -> dict:
+    """The mark a GLAM method carries in the interface (metadata ``lca_wrench_caution``): factors in regional species
+    loss (unit "regional PDF…") are not recommended, global species loss is the indicator to compare products with
+    (the site methods of LCA Wrench used it only); and what GLAM's record says: the freshwater ecotoxicity factors are
+    "under correction", damage factors "for analysis only", the beta is not intended to be cited."""
+    typ, _scenario, unit = key.split("|")
+    if unit.strip().lower().startswith("regional"):
+        return {"level": "not_recommended",
+                "reason": "Regional species loss: not recommended; use the methods in global species loss."}
+    if "ecotox" in category.lower():
+        return {"level": "not_recommended",
+                "reason": "GLAM beta 1.1: the freshwater ecotoxicity factors are under correction (Zenodo record)."}
+    if typ.startswith("Damage"):
+        return {"level": "caution", "reason": "GLAM: damage factors for analysis only."}
+    return {"level": "caution", "reason": "GLAM beta 1.1: not intended to be cited yet (UNEP Life Cycle Initiative)."}
+
+
 def write_methods(category: str | None = None) -> dict:
     """Write the methods of every loaded public workbook (of one category, if given) into the open project, each metal
     flow with its factors by freshwater type where the researcher workbook of the same category is loaded. Returns
@@ -347,6 +364,7 @@ def write_methods(category: str | None = None) -> dict:
             m.register(unit=key.split("|")[2], source_file=e["file"],
                        description=f"GLAM (UNEP Life Cycle Initiative), beta, from {e['file']} (sha256 {e['sha256'][:12]}); "
                                    "metal factors by freshwater type from the researcher workbook where loaded.")
+            bd.methods[name] = {**bd.methods[name], "lca_wrench_caution": caution(table["category"], key)}
             m.write(data)
             written.append(list(name))
             flows += len(seen)

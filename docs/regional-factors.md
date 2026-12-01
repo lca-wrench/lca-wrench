@@ -354,9 +354,19 @@ Everywhere the engine calculates: scores, unit scores, contributions by activity
 and Sankey, the comparison of products, calculation setups, the data sheet of an activity (its emissions with the
 factors of its location), "Why different?", the comparison of versions (a dataset that moved to another place shows
 the change of its factor as part of its contribution), "Other database" (on this side the factor each flow gets on
-average over the model's processes; the model's own emissions on the other side still use the normal factors of the
-method there), the cross-check with bw2calc and Monte Carlo. In Monte Carlo the factors by location are fixed values;
-elsewhere the method's sampled factor applies.
+average over the model's processes; on the other side the model's own emissions get the factors by location of the
+method there, at the same places: each model process's location and coordinates), the cross-check with bw2calc, Monte
+Carlo and the sensitivity analysis (rank correlation, contribution to variance, Sobol indices: its draws are scored as
+in Monte Carlo, and the derivative of the score by an emission is the factor of that entry at its place). In Monte
+Carlo and the sensitivity analysis the factors by location are fixed values; elsewhere the method's sampled factor
+applies.
+
+Some methods carry a mark from their source, shown with the method in the list and above its result: GLAM's methods
+in regional species loss (unit "regional PDF…") and the regional PDF methods of Scherer et al. are **not
+recommended** (global species loss is the indicator to compare products with), as are GLAM's freshwater ecotoxicity
+factors, "under correction" in its record; the other GLAM methods are marked **use with care** (beta, not intended to
+be cited; damage factors for analysis only). Stored as method metadata `lca_wrench_caution` (`glam.caution`,
+`unit_tables.REGIONAL_PDF`).
 
 The engine keeps a matrix R of the shape of the biosphere matrix B, R = (factor at the activity's place − normal
 factor) × B, so the characterized biosphere matrix is diag(c) B + R and the direct impacts are Bᵀc + 1ᵀR. A method
@@ -391,7 +401,9 @@ without factors by location has no R, and every number stays exactly what it was
 (supply and biosphere matrix, each entry with the factor of its activity's location by the rules above written out a
 second time): the scores of two products to 1e-9 of the gross impact, the production volume weights on a small
 database, country copies, an own model process, the data sheet, Monte Carlo draws against bw2calc with the same seed
-(1e-8), the cross-check with bw2calc, and that methods without factors by location give bit-identical results with
+(1e-8), the sensitivity analysis's draws against Monte Carlo's (1e-10) and its factor per emission against the rules,
+"Other database" against the same database (the model's own emissions at its place's factor on both sides), the
+cross-check with bw2calc, and that methods without factors by location give bit-identical results with
 the switch on and off and agree with bw2calc. A small workbook in the form of the JRC's checks reading, matching by
 the defaults (a method with other factors gets nothing), the precedence of the method's own rows, the result against
 the same independent calculation, removing the file and the API. Contributions by activity, by flow and by location add up to the score,

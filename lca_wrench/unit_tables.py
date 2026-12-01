@@ -81,6 +81,10 @@ WATER_NAME = re.compile(r"^(water|fresh ?water|ground ?water|lake water|river wa
 NOT_FRESHWATER = re.compile(r"\b(salt|sea\w*|ocean|sole|brackish|embodied)\b|long-term|\bin air\b", re.I)
 VOLUME = {"cubic meter": 1.0, "m3": 1.0, "kilogram": 1e-3, "kg": 1e-3, "litre": 1e-3, "liter": 1e-3, "l": 1e-3}
 LAND_FAMILY = "Scherer et al. 2023"
+# regional species loss is marked not recommended, as for GLAM (glam.caution): global species loss is the indicator
+# to compare products with (the site methods of LCA Wrench used it only)
+REGIONAL_PDF = {"level": "not_recommended",
+                "reason": "Regional species loss (regional PDF): not recommended; use the global PDF methods."}
 LAND_CATEGORY = "Land use, biodiversity"
 # the factor columns of Scherer et al.'s tables: (kind, approach, scale)
 LAND_COLUMNS = {f"CF_{k}_{a}_{s}": (k, a, s) for k in ("occ", "tra") for a in ("avg", "mar") for s in ("glo", "reg")}
@@ -761,7 +765,8 @@ def _write_landuse(e: dict, table: dict) -> list[tuple]:
             _register(name, f"{slabel} PDF·yr", {"table": e["id"], "flows": link},
                       f"Land use (occupation and transformation), {label.lower()} approach, {slabel} potentially "
                       f"disappeared fraction of species, per WWF ecoregion (Scherer et al. 2023), from {', '.join(e.get('files') or [e['file']])}. "
-                      "Land use classes after GLAM's matching of the EF 3.1 land use types.")
+                      "Land use classes after GLAM's matching of the EF 3.1 land use types.",
+                      REGIONAL_PDF if scale == "reg" else None)
             bd.Method(name).write(data)
             written.append(name)
     return written
@@ -902,14 +907,17 @@ def _write_aware(e: dict, table: dict) -> list[tuple]:
     return [AWARE_METHOD]
 
 
-def _register(name: tuple, unit: str, link: dict, description: str) -> None:
-    """Register a method (or update an existing one's metadata) with its link to the table."""
+def _register(name: tuple, unit: str, link: dict, description: str, caution: dict | None = None) -> None:
+    """Register a method (or update an existing one's metadata) with its link to the table; caution: the mark the
+    interface shows with it ({"level": "not_recommended" | "caution", "reason": …}), None for none."""
     import bw2data as bd
 
     m = bd.Method(name)
     if name not in bd.methods:
         m.register(unit=unit, description=description)
-    bd.methods[name] = {**bd.methods[name], "unit": unit, "description": description, "lca_wrench_units": link}
+    meta = {**bd.methods[name], "unit": unit, "description": description, "lca_wrench_units": link}
+    meta.pop("lca_wrench_caution", None)
+    bd.methods[name] = {**meta, **({"lca_wrench_caution": caution} if caution else {})}
 
 
 def _area_mean(L, level: str, values: dict) -> float | None:

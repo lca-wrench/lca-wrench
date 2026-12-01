@@ -216,7 +216,8 @@ function renderTop() {
   // in Compare only the methods with factors for every product there (the open one stays, marked)
   const cover = S.view === 'vergleich' ? S.cmpCover : null;
   const listed = cover ? S.st.methods.filter(m => cover.has(mKey(m.id)) || mKey(m.id) === mKey(S.method)) : S.st.methods;
-  const mark = m => !cover ? '' : !cover.has(mKey(m.id)) ? ' ⚠' : cover.get(mKey(m.id)) === 'mapped' ? ' ≈' : '';
+  const mark = m => (!cover ? '' : !cover.has(mKey(m.id)) ? ' ⚠' : cover.get(mKey(m.id)) === 'mapped' ? ' ≈' : '')
+    + (m.caution ? ' · ' + (m.caution.level === 'not_recommended' ? t('nicht empfohlen') : t('mit Vorsicht')) : '');
   const fams = [...new Set(listed.map(m => m.family))].sort((a, b) => a === 'Werkbank' ? -1 : b === 'Werkbank' ? 1 : a.localeCompare(b));
   // two steps: the method (EF v3.1, ReCiPe …), then one of its categories, or all of them side by side
   const fam = methodInfo().family || fams[0];

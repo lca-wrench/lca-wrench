@@ -506,6 +506,10 @@ def test_land_use_by_ecoregion(layer, tmp_path, cleanup, land_flows):  # noqa: F
     w = unit_tables.write_methods(entry["id"])
     assert [m[2] for m in w["methods"]] == ["Average, global PDF", "Average, regional PDF", "Marginal, global PDF",
                                             "Marginal, regional PDF"]
+    # regional species loss is marked not recommended, global species loss carries no mark
+    marks = {m[2]: (bd.methods[tuple(m)].get("lca_wrench_caution") or {}).get("level") for m in w["methods"]}
+    assert marks == {"Average, global PDF": None, "Average, regional PDF": "not_recommended",
+                     "Marginal, global PDF": None, "Marginal, regional PDF": "not_recommended"}
     method = (unit_tables.LAND_FAMILY, unit_tables.LAND_CATEGORY, "Average, global PDF")
     rows = {r[0]: r[1] for r in bd.Method(method).load()}
     f = land_flows

@@ -131,7 +131,10 @@ def _project_state(reg: dict, cur: str) -> dict:
     ms = overview._method_list()
     multi = overview._multi_namespace(ms)
     methods = [{"id": list(mt), "family": overview.method_family(mt, multi), "name": overview.method_name(mt),
-                "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit"))} for mt in ms]
+                "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit")),
+                # a mark from the method's source: not recommended, or use with care (glam.caution)
+                **({"caution": c} if isinstance(c := bd.methods[mt].get("lca_wrench_caution"), dict) else {})}
+               for mt in ms]
     copy = reg["copies"].get(cur)
     testcopy = reg.get("testcopies", {}).get(cur)
     return {
