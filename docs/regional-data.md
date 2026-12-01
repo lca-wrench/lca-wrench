@@ -21,6 +21,7 @@ How each kind of factor is applied (a process's point, its country, a region's c
 | AWARE 1.2 per watershed: WULCA, [download page](https://wulca-waterlca.org/aware/download-aware-factors/), "AWARE_watersheds_v12_20240531.xlsx" | the method "AWARE 1.2 · Water scarcity", and the watershed factors of EF 3.1 water use | none stated | 2.6 MB | by hand, then **Factors by spatial unit (CSV) …** |
 | EF 3.1 characterization factors of the JRC: EF reference package 3.1, [EPLCA](https://eplca.jrc.ec.europa.eu/LCDN/developerEF.xhtml), "EF-LCIAMethod_CF(EF-v3.1).xlsx" | factors by country for EF 3.1 water use (209), land use (212), acidification and terrestrial eutrophication (36) | redistribution not stated | 30 MB | by hand, then in the result of such a method **Load country factors from the EF 3.1 file …** |
 | GLAM's researcher workbooks of toxicity: "GLAM_researcher_HH_Human_Toxicity.xlsx", "GLAM_researcher_EQ_FW_Ecotoxicity.xlsx" | factors of metal ions by freshwater type (neutral, alkaline, acidic) | on request from GLAM's developers (the record's description; its files are listed in the public record) | 66 MB each | by hand, then **GLAM (Excel) …** |
+| LC-IMPACT 1.3 and AWARE 2.0 per unit of the layer: the LCA Wrench site data, release 2, [GitHub](https://github.com/stephan-pfister/lca-wrench-site-data/releases/tag/v2), "lca-wrench-site-data-2.zip". Read from it: LC-IMPACT 1.3, Verones et al. (2020), data [doi:10.5281/zenodo.6200606](https://doi.org/10.5281/zenodo.6200606); AWARE 2.0, Seitfudem et al. (2025), data [doi:10.5281/zenodo.15133241](https://doi.org/10.5281/zenodo.15133241); on the layer above | 17 methods: LC-IMPACT land stress, acidification, freshwater and marine eutrophication, particulate matter, ozone formation, water consumption, human toxicity and freshwater ecotoxicity by sub-continental zone; AWARE 2.0 for unspecified, agricultural and non-agricultural use; each with its own country factors | CC BY 4.0 (what is read) | 38.8 MB | download in the app; the zip also holds AWARE 1.2 (WULCA states no licence) and GLAM V1.0.2024.10 factors (no licence stated in that release), the layer's polygons and a base map: not read, not kept. `scripts/slim_site_data.py` builds a 6.4 MB zip of only what is read (not published) |
 
 Three of GLAM's public workbooks have no factors on EF 3.1 elementary flows and give no method here: aquatic
 microplastics, nutrition and the work environment.
@@ -33,17 +34,18 @@ its units, a region the mean of its countries ([regional-factors.md](regional-fa
 
 | Impact category | Regionalized by | Data |
 |---|---|---|
-| Particulate matter, human health | point (unit of the layer), country | PM per unit (Oberschelp et al.), with the layer; GLAM fine particulate matter by country |
-| Acidification, terrestrial | country | GLAM terrestrial acidification (196 countries); EF 3.1 by the JRC's workbook (36 European countries) |
+| Particulate matter, human health | point (unit of the layer), country | PM per unit (Oberschelp et al.), with the layer; LC-IMPACT per unit (TM5-FASST regions) and by country; GLAM fine particulate matter by country |
+| Acidification, terrestrial | point (unit of the layer), country | LC-IMPACT per unit (2.5° grid) and by country (165); GLAM terrestrial acidification (196 countries); EF 3.1 by the JRC's workbook (36 European countries) |
 | Eutrophication, terrestrial | country | EF 3.1 by the JRC's workbook (36 European countries) |
-| Eutrophication, freshwater | country | GLAM freshwater eutrophication |
-| Eutrophication, marine | country | GLAM marine eutrophication |
-| Water use, water scarcity | point (watershed), country | AWARE 1.2 per watershed, with the layer; EF 3.1 by the JRC's workbook (209 countries); GLAM water scarcity (human health) and water consumption (ecosystems) by country |
-| Land use, biodiversity | point (ecoregion), country | Scherer et al. per ecoregion, with the layer; GLAM land use by country; EF 3.1 by the JRC's workbook (212 locations) |
+| Eutrophication, freshwater | point (unit of the layer), country | LC-IMPACT per unit (freshwater ecoregions) and by country; GLAM freshwater eutrophication by country |
+| Eutrophication, marine | point (unit of the layer), country | LC-IMPACT per unit (river basins) and by country; GLAM marine eutrophication by country |
+| Water use, water scarcity | point (watershed, unit), country | AWARE 1.2 per watershed, with the layer; AWARE 2.0 per unit, by country, ecoinvent region and part of a country; LC-IMPACT water consumption (ecosystems; human health) per unit and by country; EF 3.1 by the JRC's workbook (209 countries); GLAM water scarcity (human health) and water consumption (ecosystems) by country |
+| Land use, biodiversity | point (ecoregion), country | Scherer et al. per ecoregion, with the layer; LC-IMPACT land stress per ecoregion and by country (194); GLAM land use by country; EF 3.1 by the JRC's workbook (212 locations) |
 | Land use, soil functions | country | GLAM erosion resistance, groundwater regeneration, mechanical and physicochemical filtration, soil organic carbon |
-| Human toxicity, freshwater ecotoxicity | freshwater type of a process (metals) | GLAM's public workbooks (one factor per flow), with the researcher workbooks by freshwater type |
+| Human toxicity, freshwater ecotoxicity | sub-continental zone (point, country, region); freshwater type of a process (metals) | LC-IMPACT by zone (16 sub-continental zones, 8 continents); GLAM's public workbooks (one factor per flow), with the researcher workbooks by freshwater type |
 | Climate change, ionising radiation, minerals, fossils | not by place: one factor per flow | GLAM (climate change for human health and for terrestrial, freshwater and marine ecosystems, each with and without CO₂ uptake), EF 3.1 |
-| Ozone depletion, photochemical ozone formation | not by place here | EF 3.1, other methods of the project |
+| Photochemical ozone formation | point (unit of the layer), country | LC-IMPACT per unit (TM5-FASST regions) and by country (human health, ecosystems) |
+| Ozone depletion | not by place here | EF 3.1, other methods of the project |
 
 Methods of other families with factors by location (Brightway rows with a location, country copies of flows) are
 applied the same way; see [regional-factors.md](regional-factors.md).

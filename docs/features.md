@@ -277,9 +277,11 @@ name and compartment, withdrawals minus releases to freshwater; and on the EF 3.
 four methods), or a table of your own keyed by BAS34S_ID or eco_code.
 
 **Open data for regionalized assessment**: Start → Add methods → Download open data … downloads the openly licensed
-data (CC BY 4.0) from Zenodo and Mendeley Data on request, each file checked against its published checksum, and
-loads it: the regionalization layer, PM per unit, land use per ecoregion (Scherer et al. 1.0.1) and GLAM's public
-workbooks of all impact categories with elementary flows (by country where GLAM regionalizes). AWARE, the JRC's EF 3.1
+data (CC BY 4.0) from Zenodo, Mendeley Data and GitHub on request, each file checked against its published checksum,
+and loads it: the regionalization layer, PM per unit, land use per ecoregion (Scherer et al. 1.0.1), GLAM's public
+workbooks of all impact categories with elementary flows (by country where GLAM regionalizes) and LC-IMPACT 1.3 and
+AWARE 2.0 per unit of the layer (the LCA Wrench site data: 17 methods with their own country factors, LC-IMPACT's
+toxicity by sub-continental zone; [regional-factors.md](regional-factors.md)). AWARE 1.2, the JRC's EF 3.1
 workbook and GLAM's researcher workbooks are listed with a link. Per impact category: [regional-data.md](regional-data.md).
 
 **GLAM by freshwater type and by country**: Start → Add methods reads GLAM's workbooks (UNEP Life Cycle Initiative,
