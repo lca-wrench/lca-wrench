@@ -538,3 +538,33 @@ def test_land_use_by_ecoregion(layer, tmp_path, cleanup, land_flows):  # noqa: F
         assert S.score({p: 1.0}, method) == pytest.approx(want, rel=rel), bd.get_node(id=p)["name"]
     marginal = (unit_tables.LAND_FAMILY, unit_tables.LAND_CATEGORY, "Marginal, regional PDF")
     assert S.score({list(cases)[0]: 1.0}, marginal) == pytest.approx(2.0 * 1.5e3, rel=1e-9)
+
+
+def test_aware_flows_of_two_lists(water_method):
+    """Two lists of elementary flows (a project with two ecoinvent versions has two biosphere databases), each with its
+    own water use method at AWARE's world factor: AWARE counts the water of both lists, each with its own list's method.
+    A list without such a method would count its water flows by name."""
+    name, w, r, _other = water_method  # on BAFU 2025's flows
+    bio2, m2 = "zz-units-second-flows", ("zz Units Test 2", "EF v3.1", "Water use")
+    bd.projects.set_current(TEST_PROJECT)
+    if bio2 in bd.databases:
+        del bd.databases[bio2]
+    bd.Database(bio2).write({
+        (bio2, "in"): {"name": "Water, river", "categories": ("natural resource", "in water"), "unit": "cubic meter",
+                       "type": "natural resource"},
+        (bio2, "out"): {"name": "Water", "categories": ("water", "surface water"), "unit": "cubic meter",
+                        "type": "emission"}})
+    try:
+        bd.Method(m2).register(unit="m3 world eq. deprived")
+        bd.Method(m2).write([((bio2, "in"), 42.95), ((bio2, "out"), -42.95)])
+        w2, r2 = bd.get_node(database=bio2, code="in").id, bd.get_node(database=bio2, code="out").id
+        sources, flows = unit_tables._water_flows()
+        assert sources == sorted([name, m2])
+        assert (flows[w], flows[r], flows[w2], flows[r2]) == ((1.0, None), (-1.0, None), (1.0, None), (-1.0, None))
+        bd.Method(m2).deregister()  # the second list without a water use method: its flows by name
+        sources, flows = unit_tables._water_flows()
+        assert sources == [name] and flows[w2] == (1.0, None) and flows[r2] == (-1.0, None)
+    finally:
+        if m2 in bd.methods:
+            bd.Method(m2).deregister()
+        del bd.databases[bio2]

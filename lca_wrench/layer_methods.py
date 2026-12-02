@@ -604,7 +604,7 @@ def write_methods(e: dict, table: dict) -> list[tuple]:
         family = name[0]
         how = ""
         if spec["rule"] == "water":
-            how = (f" Flows and signs as in {' · '.join(water_source)}." if water_source else
+            how = (f" Flows and signs as in {'; '.join(' · '.join(m) for m in water_source)}." if water_source else
                    " Flows by name and compartment, as for AWARE 1.2: water withdrawn minus water released to "
                    "freshwater, per m3.")
         if spec["rule"] == "tox":
