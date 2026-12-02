@@ -136,10 +136,10 @@ def _project_state(reg: dict, cur: str) -> dict:
     ms = overview._method_list()
     multi = overview._multi_namespace(ms)
     # regionalized: written by LCA Wrench from data by place (tables by spatial unit, GLAM); a section of their own
-    regional = {mt for mt in ms if "lca_wrench_units" in bd.methods[mt] or mt[0] == glam.FAMILY}
+    regionalized = {mt for mt in ms if "lca_wrench_units" in bd.methods[mt] or mt[0] == glam.FAMILY}
     methods = [{"id": list(mt), "family": overview.method_family(mt, multi), "name": overview.method_name(mt),
                 "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit")),
-                **({"regional": True} if mt in regional else {}),
+                **({"regional": True} if mt in regionalized else {}),
                 # a mark from the method's source: not recommended, or use with care (glam.caution)
                 **({"caution": c} if isinstance(c := bd.methods[mt].get("lca_wrench_caution"), dict) else {})}
                for mt in ms]
