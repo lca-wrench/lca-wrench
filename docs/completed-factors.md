@@ -33,7 +33,11 @@ and only where the method has a non-zero factor on that flow. Never changed:
   not the 1000 of the flow without sub-compartment);
 - **long-term** sub-compartments ('low. pop., long-term', 'groundwater, long-term', 'river, long-term'): whether
   long-term emissions count is a decision of the method. They stay without a factor and appear in the list of flows
-  without a factor.
+  without a factor;
+- the methods written from **tables by spatial unit** (PM of Oberschelp et al., AWARE, land use of Scherer et al.;
+  [regional-factors.md](regional-factors.md)): they give every flow and compartment they cover a factor on purpose and
+  leave the others out on purpose (PM emitted into the stratosphere, water released to the sea). The list of flows
+  without a factor gives no estimate for what they leave out.
 
 The derived "UBP total" stays the sum of its 21 categories: it gets the sum of what each category gets.
 

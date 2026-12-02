@@ -70,10 +70,31 @@ function backgroundCard() {
         <button class="btn small" data-act="add-db" data-k="premise">${t('Zukunftsszenario (premise)')}</button>
         <button class="btn small" data-act="add-db" data-k="exiobase">${t('EXIOBASE')}</button>
       </div></div>
+    ${glamCard()}
     ${bg.options.some(o => o.removable) ? `<div><div class="eyebrow" style="margin:6px 0 8px">${t('Hinzugefügte Datenbank entfernen')}</div>
       <div class="reslist">${bg.options.filter(o => o.removable).map(o => `<div class="row" style="justify-content:space-between;gap:8px;font-size:14px">
         <span>${esc(o.name)} <span class="muted">· ${kindName(o.kind)}</span></span><button class="btn small" data-act="bg-remove" data-k="${esc(o.name)}">${t('Entfernen')}</button></div>`).join('')}</div></div>` : ''}
   </section>`;
+}
+
+// GLAM toxicity: load the workbooks (public and researcher), the methods are written into the open project
+function glamCard() {
+  const g = S.st.glam || { files: [] };
+  const tip = t('GLAM (UNEP Life Cycle Initiative, beta, Zenodo, CC BY 4.0): die öffentliche Datei jeder Wirkungskategorie («GLAM_HH_Human_Toxicity.xlsx», «GLAM_EQ_TR_Land_Use.xlsx» …) wird zu Methoden in diesem Projekt, nach Land, wo GLAM regionalisiert. Mit den Forscherdateien der Toxizität («GLAM_researcher_…», auf Anfrage) bekommen Metallionen Faktoren nach Gewässertyp. Bei der Toxizität dauern Lesen und Schreiben einige Minuten pro Datei.');
+  const files = g.files.map(f => `<div class="row" style="justify-content:space-between;gap:8px;font-size:13.5px"><span>${esc(f.file)} <span class="muted">· ${f.kind === 'public' ? t('{n} Methoden', { n: nf(f.methods) }) : t('Faktoren nach Gewässertyp für {n} Metalle', { n: nf(f.metals) })} · ${esc(f.loaded)}</span></span><button class="linkbtn" data-act="glam-unload" data-k="${esc(f.id)}">${t('entfernen')}</button></div>`).join('');
+  const write = g.files.some(f => f.kind === 'public') && !g.methods ? `<button class="btn small" data-act="glam-write">${t('GLAM-Methoden in dieses Projekt übernehmen')}</button>` : '';
+  const u = S.st.unit_tables || { files: [] };
+  const utip = t('Faktoren je Einheit der Regionalisierungsschicht, je Einzugsgebiet oder je Ökoregion: die PM-Tabelle von Oberschelp et al. 2020 («6_CFs_LCI-LCIA_universal_matching_polygons.csv»), AWARE 1.2 je Einzugsgebiet («AWARE_watersheds_v12_….xlsx», als eigene Methode und für die Wassernutzung von EF 3.1), die Landnutzung von Scherer et al. 2023 je Ökoregion («CF_domain.csv» und «CF_domain_global.csv») oder eine eigene Tabelle mit den Spalten BAS34S_ID oder eco_code, flow und factor. Braucht die geladene Regionalisierungsschicht.');
+  const what = f => f.kind === 'pm' ? t('{n} Einheiten', { n: nf(f.units) }) : f.kind === 'aware' ? t('{n} Einzugsgebiete · Methode AWARE 1.2, gilt auch für die Wassernutzung von EF 3.1', { n: nf(f.watersheds) })
+    : f.kind === 'landuse' ? t('{n} Ökoregionen', { n: nf(f.ecoregions) }) + (f.global ? '' : ' · ' + t('ohne globale Faktoren')) : t('{n} Flüsse', { n: nf(f.flows) });
+  const ufiles = u.files.map(f => `<div class="row" style="justify-content:space-between;gap:8px;font-size:13.5px"><span>${esc((f.files || [f.file]).join(', '))} <span class="muted">· ${what(f)} · ${esc(f.loaded)}</span></span><button class="linkbtn" data-act="units-unload" data-k="${esc(f.id)}">${t('entfernen')}</button></div>`).join('');
+  // a loaded table without its methods in this project (loaded in another project, or AWARE before it wrote one)
+  const uwrite = u.files.some(f => !f.methods) ? `<button class="btn small" data-act="units-write">${t('Methoden der Tabellen in dieses Projekt übernehmen')}</button>` : '';
+  return `<div><div class="eyebrow" style="margin:6px 0 8px">${t('Methoden hinzufügen')}</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><label class="btn small" style="cursor:pointer" title="${tip}">${t('GLAM (Excel) …')}<input type="file" id="glamFile" accept=".xlsx" multiple hidden></label>${write}${g.methods ? `<span class="muted" style="font-size:13px">${t('{n} GLAM-Methoden in diesem Projekt', { n: nf(g.methods) })}</span>` : ''}
+        <label class="btn small" style="cursor:pointer" title="${utip}">${t('Faktoren nach räumlicher Einheit (CSV) …')}<input type="file" id="unitsFile" accept=".csv,.xlsx" multiple hidden></label>${uwrite}
+        <button class="btn small" data-act="odata-open" title="${t('Die offen lizenzierten Daten für regionalisierte Bewertungen (Regionalisierungsschicht, Feinstaub, Landnutzung, GLAM) von Zenodo und Mendeley Data herunterladen und laden; die übrigen mit Link.')}">${t('Offene Daten herunterladen …')}</button></div>
+      ${files || ufiles ? `<div class="reslist" style="margin-top:8px">${files}${ufiles}</div>` : ''}</div>`;
 }
 
 export function vStart() {

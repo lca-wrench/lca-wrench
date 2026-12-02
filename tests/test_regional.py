@@ -297,6 +297,33 @@ def test_process_with_several_products(methods, co2, switch):
             models.delete_database(name)
 
 
+def test_other_database_values_model_emissions_by_location(methods, co2):
+    """"Other database" against the same database: both sides value the model's own emissions with the factor of
+    the model process's place (DE: 3), not the normal factor (1) on the other side."""
+    from lca_wrench import crosswalk as cw
+
+    bd.projects.set_current(TEST_PROJECT)
+    if MODEL_DB in bd.databases:
+        models.delete_database(MODEL_DB)
+    models.create_database(MODEL_DB)
+    try:
+        p = int(models.create_process(MODEL_DB, "Trocknen", "kilogram", "DE"))
+        models.add_exchange(p, co2[0], 2.0)
+        models.add_exchange(p, bafu("Electricity, low voltage, at grid", "CH"), 1.0)
+        res = cw.compare(p, 1.0, M_ROWS, TEST_PROJECT, "BAFU-2025-v2")
+        assert res["direct"]["score_a"] == pytest.approx(6.0, rel=1e-12)
+        assert res["direct"]["score_b"] == pytest.approx(6.0, rel=1e-12)
+        assert res["b"]["score"] == pytest.approx(res["a"]["score"], rel=1e-9)
+        assert res["a"]["score"] == pytest.approx(res["a"]["check"], rel=1e-9)
+        regional.set_enabled(False)  # without factors by location: the normal factor on both sides
+        res = cw.compare(p, 1.0, M_ROWS, TEST_PROJECT, "BAFU-2025-v2")
+        assert res["direct"]["score_a"] == pytest.approx(2.0, rel=1e-12)
+        assert res["direct"]["score_b"] == pytest.approx(2.0, rel=1e-12)
+    finally:
+        regional.set_enabled(True)
+        models.delete_database(MODEL_DB)
+
+
 def test_background_data_sheet_adds_up(methods):
     node = bafu("Electricity, high voltage, production DE, at grid", "DE") or bafu("Electricity, at cogen 1MWe lean burn, allocation exergy", "CH")
     d = models.process_detail(node, M_ROWS)
@@ -326,6 +353,30 @@ def test_monte_carlo_matches_bw2calc_same_seed(methods, co2):
         B, x = lca.biosphere_matrix.tocoo(), lca.supply_array
         ref = sum(expected_factor(loc[acts[j]]) * b * x[j] for r, j, b in zip(B.row, B.col, B.data) if flows[r] in co2)
         assert draws[i, 0, 0] == pytest.approx(ref, rel=1e-8)
+
+
+def test_sensitivity_uses_factors_by_location(methods, co2):
+    """The sensitivity analysis scores its draws as Monte Carlo and the engine do: fixed factors by location, the
+    sampled factor elsewhere; its derivatives dh/dB_kj take the entry's factor at the activity's place."""
+    el = bafu("Electricity, low voltage, at grid", "CH")
+    n, seed, none = 3, 11, np.array([], int)
+    draws = mc.run_chunk(TEST_PROJECT, [(el, 1.0)], [M_ROWS], n, seed)
+    scores, _xa, _xb, _fab = mc._sens_main_chunk(TEST_PROJECT, (el, 1.0), M_ROWS, n, seed, none, none)
+    assert scores == pytest.approx(draws[:, 0, 0], rel=1e-10)
+    stats, meta = mc._sens_pilot_chunk(TEST_PROJECT, (el, 1.0), M_ROWS, 1, seed)
+    bd.projects.set_current(TEST_PROJECT)
+    loc = dict(AD.select(AD.id, AD.location).where(AD.id << [int(a) for a in meta["act_ids"]]).tuples())
+    flows, seen = set(co2), set()
+    for k, (r, j) in enumerate(zip(meta["Brow"], meta["Bcol"])):
+        if stats["mB"][k] == 0:
+            continue  # an exchange of amount 0 emits nothing, at any factor (regional.py leaves it out)
+        if int(meta["bio_ids"][r]) in flows:
+            want = expected_factor(loc[int(meta["act_ids"][j])])
+            assert meta["cB"][k] == pytest.approx(want, rel=1e-12)
+            seen.add(want)
+        else:
+            assert meta["cB"][k] == meta["c"][r]
+    assert len(seen) > 1  # entries at places with factors of their own, not only the normal one
 
 
 def test_versions_split_a_move_to_another_place(methods, co2):
@@ -654,3 +705,40 @@ def test_region_weighted_by_exiobase_output(exio_like):
     equal = np.mean([10.0 if c == "DE" else 2.0 if c == "FR" else 1.0 for c in members])
     assert S.score({odd: 1.0}, M_PV) == pytest.approx(equal, rel=1e-12)
     assert S.bg.places().column(S.bg.act_col[odd]).weighting == "equal"
+
+
+def test_exiobase_rest_of_world_location(co2):
+    """An EXIOBASE dataset in "RoW Europe" (WE): the average over that region's countries, weighted by GDP. Elsewhere
+    WF stays a country code (Wallis and Futuna)."""
+    from lca_wrench import sectors
+
+    bd.projects.set_current(TEST_PROJECT)
+    exio = "zz EXIOBASE rest test"
+    if exio in bd.databases:
+        del bd.databases[exio]
+    name = sectors.data()["exiobase_sectors"][STEEL]
+    f = bd.get_node(id=co2[0]).key
+    bd.Database(exio).write({(exio, loc): {
+        "name": name, "reference product": name, "location": loc, "unit": "million €", "type": "process",
+        "production volume": v, "exchanges": [{"input": (exio, loc), "amount": 1.0, "type": "production"},
+                                              {"input": f, "amount": 1.0, "type": "biosphere"}]}
+        for loc, v in (("DE", 300.0), ("WE", 150.0))})
+    mt = ("zz Regional Test", "CO2 rest of Europe")
+    bd.Method(mt).register(unit="kg CO2")
+    bd.Method(mt).write([(co2[0], 1.0), (co2[0], 5.0, "UA"), (co2[0], 10.0, "DE")])
+    try:
+        S = engine.alone(exio)
+        we, de = (bd.get_node(database=exio, code=c).id for c in ("WE", "DE"))
+        members = sectors.output_weights().members["WE"]
+        total = sum(regions.gdp(c) or 0.0 for c in members)
+        assert "DE" not in members and "UA" in members
+        assert S.score({we: 1.0}, mt) == pytest.approx(1.0 + 4.0 * regions.gdp("UA") / total, rel=1e-12)
+        assert S.score({de: 1.0}, mt) == pytest.approx(10.0, rel=1e-12)  # an EXIOBASE country: its own factor
+        place = S.bg.places().column(S.bg.act_col[we])
+        assert place.kind == "region" and place.weighting == "gdp"
+        loc = {r["location"]: r for r in analysis.contributions(S, we, 1.0, mt)["by_location"]}
+        assert loc["WE"]["name"] == "RoW Europe" and loc["WE"]["how"] == "region"
+        assert regional.place_of("WF").kind == "country"  # outside EXIOBASE: Wallis and Futuna
+    finally:
+        bd.Method(mt).deregister()
+        del bd.databases[exio]

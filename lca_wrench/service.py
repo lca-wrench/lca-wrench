@@ -35,8 +35,9 @@ from bw2data.backends.schema import ExchangeDataset
 from bw2data.project import ProjectDataset
 from bw_processing import safe_filename
 
-from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, functional,
-               models, montecarlo, overview, regional, regions, registry, repair, setups)
+from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, functional, geocode,
+               glam, i18n, models, montecarlo, overview, regional, regions, registry, repair, setups, spatial,
+               unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -135,7 +136,10 @@ def _project_state(reg: dict, cur: str) -> dict:
     ms = overview._method_list()
     multi = overview._multi_namespace(ms)
     methods = [{"id": list(mt), "family": overview.method_family(mt, multi), "name": overview.method_name(mt),
-                "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit"))} for mt in ms]
+                "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit")),
+                # a mark from the method's source: not recommended, or use with care (glam.caution)
+                **({"caution": c} if isinstance(c := bd.methods[mt].get("lca_wrench_caution"), dict) else {})}
+               for mt in ms]
     copy = reg["copies"].get(cur)
     testcopy = reg.get("testcopies", {}).get(cur)
     return {
@@ -157,6 +161,9 @@ def _project_state(reg: dict, cur: str) -> dict:
         "flowmap": flowmap.info(),
         "completion": completion.info(),
         "regional": regional.info(),
+        "glam": glam.info(),
+        "unit_tables": unit_tables.info(),
+        "places": {"online": geocode.allowed()},  # place search at OpenStreetMap allowed (geocode.py)
     }
 
 
@@ -1057,6 +1064,96 @@ def unload_factor_file(fid: str) -> dict:
     """Remove a loaded file with factors by location (factor_files.py)."""
     factor_files.unload(fid)
     return regional.info()
+
+
+def store_layer(parts: dict, filename: str, sha256: str) -> dict:
+    """Keep a part of the universal regionalization layer that was read (spatial.py)."""
+    spatial.store(parts, filename, sha256)
+    return regional.info()
+
+
+def unload_layer() -> dict:
+    spatial.unload()
+    return regional.info()
+
+
+def set_points(on: bool) -> dict:
+    """Processes with coordinates: the factors of their spatial unit (on) or of their location code (off)."""
+    spatial.set_points(on)
+    return regional.info()
+
+
+def store_glam(table: dict, filename: str, sha256: str) -> dict:
+    """Keep a read GLAM workbook and write the GLAM methods into the open project (glam.py)."""
+    entry = glam.store(table, filename, sha256)
+    return {"entry": entry, "written": glam.write_methods(entry["category"]), "glam": glam.info()}
+
+
+def write_glam() -> dict:
+    """The GLAM methods of the loaded workbooks, written (again) into the open project."""
+    return {"written": glam.write_methods(), "glam": glam.info()}
+
+
+def unload_glam(fid: str) -> dict:
+    """Forget a loaded GLAM workbook; the methods written from it stay in the projects."""
+    glam.unload(fid)
+    return glam.info()
+
+
+def store_units(table: dict, filename: str, sha256: str) -> dict:
+    """Keep a read table of factors by spatial unit and write its methods into the open project (unit_tables.py)."""
+    entry = unit_tables.store(table, filename, sha256)
+    return {"entry": entry, "written": unit_tables.write_methods(entry["id"]), "unit_tables": unit_tables.info()}
+
+
+def write_units() -> dict:
+    return {"written": unit_tables.write_methods(), "unit_tables": unit_tables.info()}
+
+
+def unload_units(fid: str) -> dict:
+    """Forget a table; the methods written from it stay, with their normal factors only."""
+    unit_tables.unload(fid)
+    return unit_tables.info()
+
+
+def unit_at(lat: float, lon: float, outline: bool = False) -> dict:
+    """The spatial unit at a point: country, ecoregion, watershed …, for the location picker; with its outline."""
+    L = spatial.layer()
+    if L is None:
+        raise ValueError(_("Die Regionalisierungsschicht ist nicht geladen."))
+    u = L.unit_at(float(lat), float(lon))
+    out = {"lat": lat, "lon": lon, "unit": L.describe(u)}
+    if outline and u >= 0:
+        out["outline"] = spatial.outline(u)
+    return out
+
+
+def places_search(q: str) -> dict:
+    """Places for a name, an address or a postcode, from OpenStreetMap's Nominatim (geocode.py; opt-in)."""
+    return {"results": geocode.search(q, lang=i18n.LANG.get()), "attribution": geocode.ATTRIBUTION}
+
+
+def places_reverse(lat: float, lon: float) -> dict:
+    """The address at a point, from Nominatim (opt-in)."""
+    return {"address": geocode.reverse(lat, lon, lang=i18n.LANG.get()), "attribution": geocode.ATTRIBUTION}
+
+
+def set_places_online(on: bool) -> dict:
+    geocode.set_allowed(on)
+    return {"online": geocode.allowed()}
+
+
+def layer_map(west: float, south: float, east: float, north: float, width: int, height: int) -> dict:
+    """The layer's land units in a view, as SVG paths in pixels (spatial.map_view)."""
+    m = spatial.map_view(west, south, east, north, width, height)
+    if m is None:
+        raise ValueError(_("Die Regionalisierungsschicht ist nicht geladen."))
+    return m
+
+
+def layer_bounds(code: str) -> dict:
+    """The extent of a country in the layer, to show it on the map."""
+    return {"code": code, "bounds": spatial.bounds_of(code)}
 
 
 def completed_factors(method: tuple) -> dict:

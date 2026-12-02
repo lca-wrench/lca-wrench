@@ -12,7 +12,8 @@ import { loadCw, traceSpec } from './views/crosswalk.js';
 import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, openNewProject } from './dialogs.js';
+import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, openNewProject, openPlacePicker, openOpenData } from './dialogs.js';
+import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
 // ---------- projects ----------
@@ -38,6 +39,26 @@ async function newProject({ source = 'empty', target = null, name = '', add = fa
     years: '2030, 2050', key: '', exio_mode: 'download', path: '', exio_version: opts.exiobase_versions?.[0] || '', exio_year: '2022', system: 'pxp',
     biosphere: opts.biospheres?.[0] || '', db_name: '' });
 }
+// a download of open data: its progress in the dialog while open; the new state and a note when done
+let followingOpenData = false;
+async function followOpenData(job) {
+  if (followingOpenData) return;
+  followingOpenData = true;
+  try {
+    while (job?.state === 'läuft') {
+      await new Promise(r => setTimeout(r, 1500));
+      job = (await api('/api/opendata/status')).job;
+      if (S.odata) { S.odata.job = job; renderDialog(); }
+    }
+  } finally { followingOpenData = false; }
+  if (!job) return;
+  await loadState(); render();
+  if (S.odata) { Object.assign(S.odata, await api('/api/opendata')); renderDialog(); }
+  if (job.state === 'fehler') toast(t('Fehlgeschlagen: {error}', { error: job.error }));
+  else toast(job.result?.written == null ? t('Heruntergeladen und geladen. Die Methoden in einem Projekt mit «… in dieses Projekt übernehmen».')
+    : t('Heruntergeladen und geladen; die Methoden sind in diesem Projekt.'));
+}
+
 async function followImport(job) {
   S.importing = true;
   try {
@@ -196,7 +217,8 @@ function renderTop() {
   // in Compare only the methods with factors for every product there (the open one stays, marked)
   const cover = S.view === 'vergleich' ? S.cmpCover : null;
   const listed = cover ? S.st.methods.filter(m => cover.has(mKey(m.id)) || mKey(m.id) === mKey(S.method)) : S.st.methods;
-  const mark = m => !cover ? '' : !cover.has(mKey(m.id)) ? ' ⚠' : cover.get(mKey(m.id)) === 'mapped' ? ' ≈' : '';
+  const mark = m => (!cover ? '' : !cover.has(mKey(m.id)) ? ' ⚠' : cover.get(mKey(m.id)) === 'mapped' ? ' ≈' : '')
+    + (m.caution ? ' · ' + (m.caution.level === 'not_recommended' ? t('nicht empfohlen') : t('mit Vorsicht')) : '');
   const fams = [...new Set(listed.map(m => m.family))].sort((a, b) => a === 'Werkbank' ? -1 : b === 'Werkbank' ? 1 : a.localeCompare(b));
   // two steps: the method (EF v3.1, ReCiPe …), then one of its categories, or all of them side by side
   const fam = methodInfo().family || fams[0];
@@ -350,7 +372,13 @@ const A = {
   },
   'new-db'() { S.newDb = true; if (S.view !== 'modell') S.view = 'modell'; render(); $('newDbName')?.focus(); },
   'new-db-cancel'() { S.newDb = false; render(); },
-  'new-proc'() { S.newProc = true; render(); $('npName')?.focus(); },
+  'new-proc'() { S.newProc = { name: '', unit: '', location: 'CH', comment: '', lat: null, lon: null, spatial: null }; render(); $('npName')?.focus(); },
+  // the place of a new process on the map: kept with the form until the process is created
+  'np-map'() {
+    const n = S.newProc; if (!n) return;
+    openPlacePicker({ id: null, name: n.name.trim() || t('neuer Prozess'), location: n.location.trim(), place: { lat: n.lat, lon: n.lon } }, 'new');
+  },
+  'np-point-clear'() { if (S.newProc) Object.assign(S.newProc, { lat: null, lon: null, spatial: null }); render(); },
   'new-proc-cancel'() { S.newProc = false; render(); },
   'del-db'(k) {
     openConfirm({
@@ -485,7 +513,7 @@ const A = {
     const [f, i] = k.split(':').map(Number);
     S.method = S.cats.res.families[f].rows[i].method; S.tab = 'beitraege'; render(); await loadView(); render();
   },
-  'move-db'() { S.move = { location: '', scope: 'electricity', which: 'this', plan: null }; render(); $('moveLoc')?.focus(); },
+  'move-db'() { S.move = { location: '', scope: 'electricity', which: 'this', plan: null, lat: null, lon: null, unit: null }; render(); $('moveLoc')?.focus(); },
   'move-cancel'() { S.move = null; render(); },
   async 'move-preview'() {
     const m = S.move; m.location = $('moveLoc').value.trim(); m.scope = $('moveScope').value; m.which = $('moveWhich')?.value || 'this';
@@ -496,7 +524,7 @@ const A = {
   },
   async 'move-run'() {
     const m = S.move, dbs = m.plan.map(p => p.db);
-    const r = await api('/api/models/reproject', { database: dbs[0], databases: dbs.length > 1 ? dbs : null, location: m.location, scope: m.scope });
+    const r = await api('/api/models/reproject', { database: dbs[0], databases: dbs.length > 1 ? dbs : null, location: m.location, scope: m.scope, lat: m.lat ?? null, lon: m.lon ?? null });
     const made = r.made; await loadState(r.state);
     S.move = null; S.mdb = made[0].database; S.msel = null; S.mact = null; await loadView(); render();
     toast(made.length === 1 ? t('Kopie «{name}» angelegt: {n} Inputs aus {loc}. Das Original ist unverändert.', { name: made[0].database, n: made[0].changed, loc: made[0].target })
@@ -566,6 +594,37 @@ const A = {
   'contrib-loc'() { S.tab = 'beitraege'; S.contrib = 'loc'; render(); },
   async 'reg-unload'(k) {
     S.st.regional = await api('/api/regional/unload', { name: k });
+    resetErgebnis(); S.setupRes = null; await loadView(); render();
+  },
+  async 'glam-write'() {
+    const d = await api('/api/glam/write', {});
+    await loadState(d.state); render();
+    toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
+  },
+  // open data for regionalized assessment: the catalogue, a download with its progress (opendata.py)
+  async 'odata-open'() {
+    openOpenData(await api('/api/opendata'));
+    if (S.odata?.job?.state === 'läuft') followOpenData(S.odata.job);
+  },
+  async 'odata-download'(k) {
+    const r = await api('/api/opendata/download', { name: k });
+    if (S.odata) { S.odata.job = r.job; renderDialog(); }
+    followOpenData(r.job);
+  },
+  async 'units-write'() {
+    const d = await api('/api/units/write', {});
+    await loadState(d.state); render();
+    toast(t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(d.written.count) })
+      + (d.written.without?.includes('aware') ? ' ' + t('AWARE findet in diesem Projekt keine Wasserflüsse (Entnahmen oder Rückgaben von Süsswasser).') : ''));
+  },
+  async 'units-unload'(k) {
+    S.st.unit_tables = await api('/api/units/unload', { name: k }); resetErgebnis(); S.setupRes = null; render();
+  },
+  async 'glam-unload'(k) {
+    S.st.glam = await api('/api/glam/unload', { name: k }); render();
+  },
+  async 'layer-unload'() {
+    S.st.regional = await api('/api/regional/layer/unload', {});
     resetErgebnis(); S.setupRes = null; await loadView(); render();
   },
   async 'inv-filter'(k) { S.tab = 'inventar'; S.invF = k; S.invQ = ''; render(); await loadErgebnis(); render(); document.getElementById('invTbl')?.scrollIntoView({ block: 'nearest' }); },
@@ -740,6 +799,46 @@ const A = {
   // dialogs
   'dlg-close'() { closeDialog(); },
   'toast-close'() { /* the click on the toast hides it */ },
+  // a process's place on the map of the regionalization layer
+  'place-pick'() { const a = currentSheet(); if (a) openPlacePicker(a); },
+  'move-map'() {
+    const m = S.move; if (!m) return;
+    m.location = $('moveLoc')?.value.trim() ?? m.location;
+    openPlacePicker({ id: null, name: S.mdb, location: m.location, place: { lat: m.lat ?? null, lon: m.lon ?? null } }, 'move');
+  },
+  'move-point-clear'() { Object.assign(S.move, { lat: null, lon: null, unit: null, plan: null }); render(); },
+  'pl-zoom'(k) { placeZoom(k); },
+  async 'pl-online'() { await allowOnline(); },
+  async 'pl-result'(k) { await pickResult(k); },
+  async 'pl-apply'() {
+    const p = S.place; if (!p) return;
+    if (p.mode === 'move') {  // the new place of a copy: its country as the region, the point for its processes
+      Object.assign(S.move, { lat: p.lat, lon: p.lon, unit: p.unit, plan: null, location: p.unit?.country || S.move.location });
+      closeDialog(); document.activeElement?.blur?.(); render();  // the region field had the focus: it shows the new value
+      return;
+    }
+    if (p.mode === 'new') {  // the form of a new process: the point (and the location) go with it when it is created
+      if (S.newProc) {
+        Object.assign(S.newProc, { lat: p.lat, lon: p.lon, spatial: p.lat == null ? null : p.unit });
+        if (p.lat != null && p.setLoc && p.unit?.country) S.newProc.location = p.unit.country;
+      }
+      closeDialog(); document.activeElement?.blur?.(); render();
+      return;
+    }
+    const fields = { lca_wrench_lat: p.lat ?? '', lca_wrench_lon: p.lon ?? '' };
+    if (p.setLoc && p.unit?.country) fields.location = p.unit.country;
+    await api('/api/models/process/update', { id: p.id, fields });
+    closeDialog(); await afterModelChange(); render();
+    toast(p.lat == null ? t('Koordinaten entfernt.') : t('Ort gesetzt: {lat}, {lon}{unit}.', { lat: p.lat, lon: p.lon, unit: p.unit ? ' · ' + t('Einheit {id}', { id: p.unit.unit }) : '' }));
+  },
+  async 'pl-clear'() {
+    const p = S.place; if (!p) return;
+    if (p.mode !== 'process') {  // the point of a copy or of a new process: not saved yet
+      closeDialog(); A[p.mode === 'move' ? 'move-point-clear' : 'np-point-clear'](); return;
+    }
+    await api('/api/models/process/update', { id: p.id, fields: { lca_wrench_lat: '', lca_wrench_lon: '' } });
+    closeDialog(); await afterModelChange(); render(); toast(t('Koordinaten entfernt.'));
+  },
   async 'pk-pick'(k) { const amt = parseFloat($('pkAmt')?.value ?? '1'); await picked(S.picker.results[+k], isFinite(amt) ? amt : 1); },
   async 'ch-pick'(k) { await chosen(k, false); },
   'mp-all'(k, el, ev) {
@@ -787,6 +886,7 @@ document.addEventListener('submit', ev => {
   const f = ev.target; ev.preventDefault();
   guard(async () => {
     if (f.id === 'moveForm') await A['move-preview']();
+    if (f.id === 'plSearch' && S.place) await placeSearch($('plQ').value);
     else if (f.id === 'searchForm') {
       S.q = $('q').value; S.loc = $('loc').value.trim(); S.dbf = $('dbf').value; S.unit = $('unit').value;
       S.results = await api(`/api/search?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&db=${encodeURIComponent(S.dbf)}&unit=${encodeURIComponent(S.unit)}`); render(); $('q').focus();
@@ -799,7 +899,8 @@ document.addEventListener('submit', ev => {
       await loadState(await api('/api/models/db', { name })); S.newDb = false; S.mdb = name; S.msel = null; S.mact = null; await loadView(); render();
       toast(t('Modell «{name}» angelegt. Jetzt den ersten Prozess anlegen.', { name }));
     } else if (f.id === 'newProcForm') {
-      const r = await api('/api/models/process', { database: S.mdb, name: $('npName').value.trim(), unit: $('npUnit').value, location: $('npLoc').value.trim() || 'GLO', comment: ($('npDesc')?.value || '').trim() });
+      const n = S.newProc || {};
+      const r = await api('/api/models/process', { database: S.mdb, name: $('npName').value.trim(), unit: $('npUnit').value, location: $('npLoc').value.trim() || 'GLO', comment: ($('npDesc')?.value || '').trim(), lat: n.lat ?? null, lon: n.lon ?? null });
       S.newProc = false; await loadState(); S.msel = r.id; S.prevScore = null; await loadView(); render();
       toast(t('Prozess angelegt. Füge jetzt Inputs hinzu.'));
     } else if (f.id === 'newSetupForm') {
@@ -856,6 +957,51 @@ document.addEventListener('change', ev => {
       toast(t('Länderfaktoren geladen: {list}.', { list: Object.entries(d.methods).map(([n, m]) => t('{name} ({k} Orte)', { name: n, k: m.locations })).join(', ') }));
       resetErgebnis(); S.setupRes = null; await loadView(); render();
     }
+    else if (el.id === 'unitsFile') {
+      const files = [...el.files]; el.value = ''; if (!files.length) return;
+      let d = null, count = 0;
+      for (const f of files) {  // e.g. Scherer et al.'s ecoregion and global tables together
+        toast(t('Lese «{name}» … (einige Minuten)', { name: f.name }));
+        const r = await fetch(`/api/units/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: f });
+        d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+        count = d.written.count;
+      }
+      await loadState(d.state); resetErgebnis(); S.setupRes = null; await loadView(); render();
+      toast(d.entry.kind !== 'aware' ? t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(count) })
+        : count ? t('AWARE geladen: Methode «AWARE 1.2 · Water scarcity» geschrieben, gilt auch für die Wassernutzung von EF 3.1.')
+          : t('AWARE geladen.') + ' ' + t('AWARE findet in diesem Projekt keine Wasserflüsse (Entnahmen oder Rückgaben von Süsswasser).'));
+    }
+    else if (el.id === 'glamFile') {
+      const files = [...el.files]; el.value = ''; if (!files.length) return;
+      let d = null;
+      for (const f of files) {  // public and researcher workbooks, one after the other
+        toast(t('Lese «{name}» … (einige Minuten)', { name: f.name }));
+        const r = await fetch(`/api/glam/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+        d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+      }
+      await loadState(d.state); resetErgebnis(); S.setupRes = null; await loadView(); render();
+      toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
+    }
+    else if (el.id === 'pointsChk') {
+      S.st.regional = await api('/api/regional/points', { enabled: el.checked });
+      resetErgebnis(); S.setupRes = null; await loadView(); render();
+    }
+    else if (el.id === 'layerFile') {
+      const files = [...el.files]; el.value = ''; if (!files.length) return;
+      let d = null;
+      for (const f of files) {  // the shapefile zip and the description workbook, one after the other
+        toast(t('Lese «{name}» … (etwa eine halbe Minute)', { name: f.name }));
+        const r = await fetch(`/api/regional/layer?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+        d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+      }
+      await loadState(d.state);
+      toast(d.layer.ready ? t('Regionalisierungsschicht geladen: {n} Einheiten.', { n: nf(d.layer.shapes.units) })
+        : d.layer.shapes ? t('Es fehlt noch «Description shapefile layer.xlsx».') : t('Es fehlt noch das Shapefile (zip).'));
+      resetErgebnis(); S.setupRes = null; await loadView(); render();
+    }
     else if (el.id === 'invF') { S.invF = el.value; render(); }
     else if (el.id === 'flowmapChk') { S.st.flowmap = await api('/api/flowmap', { enabled: el.checked }); await runCompare(); render(); }
     else if ((el.id === 'pkUnit' || el.id === 'pkComp') && S.picker) { if ($('pkQ').value.trim()) $('pkForm').requestSubmit(); }
@@ -885,9 +1031,16 @@ document.addEventListener('change', ev => {
       const a = currentSheet();
       await api('/api/models/allocation', { id: a.allocation.process, strategy: el.value }); S.allocCmp = null; await afterModelChange(); render();
     }
+    else if ((el.id === 'plLat' || el.id === 'plLon') && S.place) {
+      const lat = parseFloat($('plLat').value), lon = parseFloat($('plLon').value);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) await setPoint(lat, lon);
+    }
+    else if (el.id === 'plSetLoc' && S.place) S.place.setLoc = el.checked;
     else if (el.dataset.pf) {
       const a = currentSheet();
-      await api('/api/models/process/update', { id: a.id, fields: { [el.dataset.pf]: el.value } }); await afterModelChange(); render();
+      const r = await api('/api/models/process/update', { id: a.id, fields: { [el.dataset.pf]: el.value } }); await afterModelChange(); render();
+      // a location in another country than the process's point: the point went with the old location
+      if (r?.dropped_point) toast(t('Koordinaten entfernt: Der Punkt lag in {country}, nicht in {code}.', { country: r.dropped_point, code: el.value.trim() }), { act: 'undo', label: t('Rückgängig') });
     }
     else if (el.id === 'xlsxIn') {
       const f = el.files[0]; el.value = ''; if (!f) return;
@@ -977,13 +1130,14 @@ document.addEventListener('input', ev => {
   const el = ev.target;
   if (el.id === 'invQ') { clearTimeout(invT); invT = setTimeout(() => { S.invQ = el.value; render(); }, 160); }
   else if (el.dataset.np && S.newp && el.type !== 'radio' && el.type !== 'checkbox') S.newp[el.dataset.np] = el.value;
+  else if (el.dataset.npf && S.newProc) S.newProc[el.dataset.npf] = el.value;
   else if (el.id === 'mpQ') { S.mpicker.q = el.value; const pos = el.selectionStart; renderDialog(); const box = $('mpQ'); box.focus(); box.setSelectionRange(pos, pos); }
   else if (el.dataset.ped || el.id === 'uncBasic') { const h = $('pedHint'); if (h) h.textContent = pedigreeHint(); }
 });
 document.addEventListener('toggle', ev => {
   const d = ev.target; if (d.classList?.contains('mfam') && S.mpicker) { d.open ? S.mpicker.open.add(d.dataset.fam) : S.mpicker.open.delete(d.dataset.fam); }
 }, true);
-$('dlg').addEventListener('close', () => { S.picker = S.mpicker = S.chooser = S.confirm = S.newp = null; });
+$('dlg').addEventListener('close', () => { S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = null; });
 // Esc must not hide a running copy or import
 $('dlg').addEventListener('cancel', ev => { if (S.confirm?.running || (S.newp?.job?.state === 'läuft' && !['premise', 'premise-setup', 'exiobase'].includes(S.newp.job.source))) ev.preventDefault(); });
 

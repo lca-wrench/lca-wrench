@@ -10,7 +10,9 @@ What the product takes from its background is fixed by the model. With x the sup
     h_B = sum_i d_i k_i s_B(m(i)) + sum_f g_f c_B(m(f))
 
 m maps each background dataset to its counterpart in the other database and k converts its unit. For a product of the
-background itself d is just that product. Datasets are matched in this order:
+background itself d is just that product. With factors by location (regional.py), c_A and c_B are those at each model
+process's place, on both sides: the other side's method at the same places (its factors, the model's locations and
+coordinates). Datasets are matched in this order:
 
 1. a choice the user made (or loaded from a mapping file), kept in the registry per pair of databases;
 2. the same code in the other database (the same database twice, or versions that keep their codes);
@@ -40,8 +42,9 @@ from collections import defaultdict
 import bw2data as bd
 import numpy as np
 from bw2data.backends.schema import ActivityDataset as AD
+from scipy import sparse
 
-from . import engine, models, regions, registry, sectors
+from . import engine, models, regional, regions, registry, sectors
 from .analysis import short_unit
 from .i18n import _
 from .versions import _node_attrs
@@ -425,9 +428,31 @@ def _demand(node_id: int, amount: float, method: tuple) -> dict:
         c = np.where(g != 0, char / np.where(g != 0, g, 1.0), c)
     rows = np.flatnonzero(np.abs(d) > 0)
     flows = np.flatnonzero(np.abs(g) > 0)
+    G, places = None, None
+    if sysm.nf and len(flows):
+        # each model process's own emissions of these flows, and its place: for the factors by location of the
+        # method on the other side (_direct_by_location), at the same places as here
+        G = sparse.csr_matrix(sysm.fg.B_f)[flows].multiply(x[nb:][None, :]).tocsr()
+        places = sysm.fg_places()
     return {"ids": [int(sysm.bg.prod_ids[r]) for r in rows], "d": d[rows], "s": s[rows],
             "flow_ids": [int(sysm.bio_ids[k]) for k in flows], "g": g[flows], "c": c[flows],
-            "score": float(sysm.score({node_id: amount}, method))}
+            "G": G, "places": places, "score": float(sysm.score({node_id: amount}, method))}
+
+
+def _direct_by_location(method: tuple, side_a: dict, fmatch: dict[int, int], cf: dict[int, float]) -> float | None:
+    """The model's direct emissions valued with the factors by location of `method` (in the current project, the
+    other side) at each model process's place; None when that method has none there (the normal factors apply)."""
+    G, places = side_a.get("G"), side_a.get("places")
+    T = regional.active(method) if G is not None and places is not None else None
+    ks = [k for k, fid in enumerate(side_a["flow_ids"]) if fid in fmatch] if T is not None else []
+    if not ks:
+        return None
+    flows = [fmatch[side_a["flow_ids"][k]] for k in ks]
+    normal = np.array([cf.get(f, 0.0) for f in flows])
+    val, _how = regional.resolve(T, flows, normal, places.places, getattr(places, "layer", None))
+    sub = G[ks].tocoo()  # rows: the matched flows, columns: the model's processes
+    v = val[places.index[sub.col], sub.row]
+    return float(np.where(np.isnan(v), normal[sub.row], v) @ sub.data)
 
 
 def compare(node_id: int, amount: float, method: tuple, project: str, database: str,
@@ -521,11 +546,13 @@ def compare(node_id: int, amount: float, method: tuple, project: str, database: 
         fmatch = _match_flows({fid: finfo[fid] for fid in side_a["flow_ids"]}, bio_dbs)
         cf_b = engine.method_cfs(method_b)
         unit_b = bd.methods[method_b].get("unit")
+        direct_b = _direct_by_location(method_b, side_a, fmatch, cf_b)
     finally:
         service.leave(cur)
 
     direct_a = float(side_a["g"] @ side_a["c"]) if len(side_a["g"]) else 0.0
-    direct_b = sum(float(side_a["g"][k]) * cf_b.get(fmatch[fid], 0.0) for k, fid in enumerate(side_a["flow_ids"]) if fid in fmatch)
+    if direct_b is None:
+        direct_b = sum(float(side_a["g"][k]) * cf_b.get(fmatch[fid], 0.0) for k, fid in enumerate(side_a["flow_ids"]) if fid in fmatch)
     unmatched_flows = [{"name": finfo[fid]["name"], "categories": " / ".join(finfo[fid]["categories"]),
                         "score_a": float(side_a["g"][k] * side_a["c"][k])}
                        for k, fid in enumerate(side_a["flow_ids"]) if fid not in fmatch]

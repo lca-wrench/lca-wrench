@@ -134,6 +134,8 @@ def _result_sections(activity_id: int | str, amount: float, method: tuple, fams:
     if c["by_flow_rest"]:
         by_flow.append([_("Übrige"), "", c["by_flow_rest"], unit])
     how = {"own": _("Faktor des Orts"), "country": _("Faktor des Landes"), "region": _("Mittel der Länder"),
+           "area": _("Flächenmittel der Einheiten"), "unit": _("Faktor der Einheit am Punkt"),
+           "class": _("Faktor des Gewässertyps"),
            "normal": _("normaler Faktor")}
     by_loc = [[r["location"], r["name"] or "", r["value"], unit, r["regional"], how[r["how"]], r["processes"]]
               for r in c["by_location"]]

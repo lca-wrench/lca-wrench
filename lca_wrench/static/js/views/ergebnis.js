@@ -53,13 +53,20 @@ export async function loadCats() {
 const key = () => JSON.stringify([S.fu.id, S.fu.amount, S.method, S.st.journal.length, S.st.changes.length, S.st.completion?.enabled, S.st.flowmap?.enabled, S.st.regional?.enabled]);
 export function resetErgebnis() { S.cats.res = null; S.calc = S.sankey = S.graph = S.inv = S.why = null; S.gsel = S.sksel = null; S.fuVerify = null; S.ver = { ...S.ver, res: null, detail: null, k: null, error: null }; S.cw = { ...S.cw, res: null, error: null, open: null, hits: null, trace: {} }; S.ss = { ...S.ss, res: null, error: null }; }
 
+// a method its source marks (GLAM's beta, regional species loss …): said where its result is shown
+function cautionNotice() {
+  const c = methodInfo().caution;
+  if (!c) return '';
+  return `<div class="warnbox"><b>${c.level === 'not_recommended' ? t('Nicht empfohlen') : t('Mit Vorsicht verwenden')}</b><span>${esc(c.reason || '')}</span></div>`;
+}
+
 // what the method does not assess: inventory flows without a factor, and the switch for completed factors
 function factorNotice(r) {
   const f = r.factors;
   const sw = f.completable ? `<label class="row" style="gap:6px;font-size:13.5px" title="${t('Die Methode hat für manche Stoffe nur einen Faktor auf dem Fluss ohne Subkompartiment. Ein Fluss ohne Faktor bekommt dann den Faktor des gleichnamigen Flusses ohne Subkompartiment im selben Kompartiment. Eigene Faktoren der Methode (auch 0) bleiben, Langzeit-Emissionen werden nie ergänzt. Gilt für alle Rechnungen.')}"><input type="checkbox" id="complChk" ${f.completion ? 'checked' : ''}> ${t('Fehlende Faktoren für Subkompartimente ergänzen ({n} in dieser Methode)', { n: nf(f.completable) })}</label>` : '';
   const g = r.regional || {};
-  let rsw = g.available ? `<label class="row" style="gap:6px;font-size:13.5px" title="${t('Die Methode hat Faktoren, die vom Ort abhängen (Zeilen mit Ort oder Länderkopien von Flüssen). Ein Prozess bekommt den Faktor seines Orts, ein Teil eines Landes den des Landes, eine Region das Mittel ihrer Länder (nach Produktionsmenge der gleichen Datensätze dort, sonst nach der Produktion ihrer Branche laut EXIOBASE, sonst gleich gewichtet). GLO, RoW und unbekannte Orte behalten den normalen Faktor. Gilt für alle Rechnungen.')}"><input type="checkbox" id="regChk" ${g.enabled ? 'checked' : ''}> ${t('Faktoren nach Ort anwenden ({k} Ort(e) in dieser Methode)', { k: nf(g.locations) })}</label>` : '';
-  rsw += regFiles(g);
+  let rsw = g.available ? `<label class="row" style="gap:6px;font-size:13.5px" title="${t('Die Methode hat Faktoren, die vom Ort abhängen (Zeilen mit Ort oder Länderkopien von Flüssen). Ein Prozess bekommt den Faktor seines Orts, ein Teil eines Landes den des Landes, eine Region das Mittel ihrer Länder (nach Produktionsmenge der gleichen Datensätze dort, sonst nach der Produktion ihrer Branche laut EXIOBASE, sonst gleich gewichtet). GLO, RoW und unbekannte Orte behalten den normalen Faktor. Gilt für alle Rechnungen.')}"><input type="checkbox" id="regChk" ${g.enabled ? 'checked' : ''}> ${nUnits(g) ? t('Faktoren nach Ort anwenden ({k} Ort(e) und {u} räumliche Einheiten in dieser Methode)', { k: nf(g.locations), u: nf(nUnits(g)) }) : !g.locations && nClasses(g) ? t('Faktoren nach Gewässertyp anwenden ({n} in dieser Methode)', { n: nf(nClasses(g)) }) : t('Faktoren nach Ort anwenden ({k} Ort(e) in dieser Methode)', { k: nf(g.locations) })}</label>` : '';
+  rsw += regFiles(g) + regLayer(g) + (g.available && nClasses(g) ? `<span class="muted" style="font-size:13px">${t('Ein Prozess eines Modells bekommt den Faktor seines Gewässertyps (im Datenblatt), sonst das Mittel von GLAM.')}</span>` : '');
   if (!f.uncharacterized && !sw && !rsw) return '';
   // loud only where it matters: the namesakes would add more than 0.1 % of the result. Most flows of an inventory
   // have no factor in any one method (a climate method assesses a few dozen of some thousand), which is normal.
@@ -70,6 +77,26 @@ function factorNotice(r) {
       : t('{k} von {n} Flüssen des Inventars haben in dieser Methode keinen Faktor.', { k: nf(f.uncharacterized), n: nf(f.flows) });
   const link = f.uncharacterized ? ` <button class="linkbtn" data-act="inv-filter" data-k="none">${t('Liste zeigen')}</button>` : '';
   return `<div id="factorNotice" class="${loud ? 'warnbox' : 'row muted'}" style="${loud ? 'flex-direction:column;gap:6px' : 'font-size:13.5px;justify-content:space-between'}"><span>${txt}${link}</span>${sw}${rsw}</div>`;
+}
+
+const nUnits = g => Object.values(g.units || {}).reduce((a, b) => a + b, 0);
+const nClasses = g => Object.values(g.classes || {}).reduce((a, b) => a + b, 0);
+
+// factors by spatial unit (watershed, ecoregion …) need the universal regionalization layer: load it, or the switch
+// for processes' coordinates and a button to remove it
+function regLayer(g) {
+  const n = nUnits(g);
+  if (!n) return '';
+  const L = g.layer || {};
+  const names = { watershed: t('Einzugsgebiete'), ecoregion: t('Ökoregionen'), marine: t('Meeres-Ökoregionen'), fishing: t('Fanggebiete'), unit: t('Einheiten der Schicht') };
+  const levels = Object.keys(g.units).map(k => names[k] || k).join(', ');
+  if (!L.ready) {
+    const tip = t('Die Regionalisierungsschicht von Sonderegger, Pfister und Oberschelp (Mendeley Data, doi 10.17632/8zxc3kzwxj.2, CC BY 4.0) teilt die Welt in rund 50 000 Einheiten, jede in einem Land, einer Ökoregion, einem Einzugsgebiet usw. Wähle «Regionalization shapefile.zip» und «Description shapefile layer.xlsx» zusammen aus. LCA Wrench behält die Schicht auf diesem Computer; Lesen dauert etwa eine halbe Minute.');
+    const missing = L.shapes ? t('Es fehlt noch «Description shapefile layer.xlsx».') : L.description ? t('Es fehlt noch das Shapefile (zip).') : '';
+    return `<span class="row" style="gap:6px;font-size:13px">${t('{n} Faktoren nach räumlicher Einheit ({levels}) brauchen die Regionalisierungsschicht.', { n: nf(n), levels: esc(levels) })} ${missing} <label class="btn small" style="cursor:pointer" title="${tip}">${t('Schicht laden …')}<input type="file" id="layerFile" accept=".zip,.xlsx" multiple hidden></label></span>`;
+  }
+  const tip = t('Ein Prozess mit Koordinaten bekommt den Faktor der Einheit, in der er liegt. Ohne Koordinaten gilt das Flächenmittel über die Einheiten seines Landes. Ausgeschaltet zählt für alle Prozesse nur ihr Ort.');
+  return `<span class="row" style="gap:6px;font-size:13px">${t('Faktoren nach räumlicher Einheit: {levels}', { levels: esc(levels) })} <label class="row" style="gap:4px" title="${tip}"><input type="checkbox" id="pointsChk" ${L.points ? 'checked' : ''}> ${t('Koordinaten der Prozesse verwenden')}</label><button class="linkbtn" data-act="layer-unload">${t('Schicht entfernen')}</button></span>`;
 }
 
 // the JRC's EF 3.1 workbook with factors by country: which loaded file this method uses, else a button to load one
@@ -93,8 +120,10 @@ function locTable(r) {
   const max = Math.max(...rows.map(x => Math.abs(x.value)), 1e-300);
   const sign = v => v > 0 ? '+' : v < 0 ? '−' : '';
   const num = v => Math.abs(v) >= 1e-4 || !v ? nf(v) : v.toExponential(2).replace('e', ' e');  // tiny changes readable
-  const weighting = { volume: t('nach Produktionsmenge'), exiobase: t('nach Produktion der Branche laut EXIOBASE'), equal: t('gleich gewichtet'), mixed: t('je nach Datensatz anders gewichtet') };
-  const how = x => x.how === 'own' ? t('Faktor des Orts') : x.how === 'country' ? t('Faktor des Landes')
+  const weighting = { volume: t('nach Produktionsmenge'), exiobase: t('nach Produktion der Branche laut EXIOBASE'), gdp: t('nach BIP'), equal: t('gleich gewichtet'), mixed: t('je nach Datensatz anders gewichtet') };
+  const how = x => x.how === 'unit' ? t('Faktor der Einheit am Punkt') : x.how === 'own' ? t('Faktor des Orts')
+    : x.how === 'country' ? t('Faktor des Landes') : x.how === 'area' ? t('Flächenmittel der Einheiten')
+    : x.how === 'class' ? t('Faktor des Gewässertyps')
     : x.how === 'region' ? t('Mittel der Länder, {w}', { w: weighting[x.weighting] || weighting.equal })
       : x.kind === 'rest' || x.kind === 'global' ? t('normaler Faktor (Weltmittel)') : t('normaler Faktor');
   if (!rows.length) return `<p class="empty">${t('Kein Prozess trägt direkt zum Ergebnis bei.')}</p>`;
@@ -129,7 +158,7 @@ export function vErgebnis() {
     ${r ? `<div class="row" style="justify-content:space-between;align-items:flex-end">
       <div><span class="eyebrow">${esc(methodLabel(methodInfo()))}</span><div class="kpi"><span class="big">${nf(r.score)}</span><span class="u">${esc(r.method_unit)}</span></div></div>
       <div class="row">${check}<span class="chip" title="${t('Zeit für Rechnung und Auswertung')}">${t('{ms} ms · {n} Produkte', { ms: nf(r.seconds * 1000), n: nf(r.matrix_size) })}</span>${r.factors.completed ? `<button class="chip acc" id="complChip" data-act="inv-filter" data-k="completed" title="${t('{n} Flüsse dieses Inventars haben keinen eigenen Faktor in der Methode und rechnen mit dem Faktor des gleichnamigen Flusses ohne Subkompartiment. Das sind {v} {u} des Ergebnisses. Klick zeigt die Liste.', { n: nf(r.factors.completed), v: nf(r.factors.completed_value), u: esc(r.method_unit) })}">${t('mit {n} ergänzten Faktoren', { n: nf(r.factors.completed) })}</button>` : ''}${r.regional?.enabled && r.regional.processes ? `<button class="chip acc" id="regChip" data-act="contrib-loc" title="${t('{n} Prozesse rechnen mit dem Faktor ihres Orts statt dem normalen Faktor. Das ändert das Ergebnis um {v} {u}. Klick zeigt das Ergebnis nach Ort.', { n: nf(r.regional.processes), v: (r.regional.effect > 0 ? '+' : '') + nf(r.regional.effect), u: esc(r.method_unit) })}">${t('mit Faktoren nach Ort')}</button>` : ''}${r.model ? `<span class="chip acc">${t('eigenes Modell, live')}</span>` : ''}${r.counterpart ? `<span class="chip hot" title="${esc(r.counterpart.name)} · ${esc(r.counterpart.location || '')}">${t('gerechnet als {db}', { db: esc(r.counterpart.database) })}</span>` : ''}${S.st.background && S.st.background.options.length > 1 ? `<span class="chip" title="${t('Hintergrunddaten dieser Rechnung (unter Start wählen)')}">${esc(r.background.join(' + '))}</span>` : ''}</div>
-    </div>${factorNotice(r)}` : busy()}
+    </div>${cautionNotice()}${factorNotice(r)}` : busy()}
     ${setupIndex() >= 0 && S.setupRes.fus.length > 1 ? `<label class="f">${t('Produkt aus der Rechnung «{name}»', { name: esc(S.setup?.name || '') })}<select id="fuSetup">${S.setupRes.fus.map((f, i) => `<option value="${i}" ${i === setupIndex() ? 'selected' : ''}>${esc(f.name)} ${esc(f.location || '')} · ${nf(f.amount)} ${esc(f.unit || '')}</option>`).join('')}</select></label>` : ''}
     <div class="row"><button class="btn small" data-act="add-setup" data-k="${S.fu.id}">${t('Zur Rechnung')}</button><button class="btn small" data-act="add-cmp-fu">${t('Zum Vergleich')}</button><button class="btn small" data-act="open" data-k="${S.fu.id}" data-db="${esc(S.fu.database || '')}">${t('Datenblatt')}</button>
       <span class="row" style="margin-left:auto;gap:6px"><span class="muted" style="font-size:13px">${t('Exportieren')}</span><button class="btn small" data-act="export-result" data-k="xlsx" title="${t('Ergebnis, Beiträge, alle Kategorien und Inventar als Excel-Datei')}">Excel</button><button class="btn small" data-act="export-result" data-k="csv" title="${t('Dasselbe als eine CSV-Tabelle')}">CSV</button></span></div>

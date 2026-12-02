@@ -314,7 +314,8 @@ columns are in the Excel and CSV export. Details: [completed-factors.md](complet
 Some method implementations (the Ecological Scarcity 2021 methods of the Brightway template BAFU-2025-v2) carry most
 factors only on the flow without sub-compartment. LCA Wrench completes them at calculation time: a flow without a factor
 takes the factor of the flow with the same name, the same top-level compartment, no sub-compartment and the same
-unit. Existing factors, including explicit zeros, are never overwritten; long-term sub-compartments are never completed;
+unit. Existing factors, including explicit zeros, are never overwritten; long-term sub-compartments and the methods
+written from tables by spatial unit are never completed;
 stored methods are not modified. The completion is on by default, visibly marked in the result, and can be switched off.
 The list of added factors is shown and can be exported. Details: [completed-factors.md](completed-factors.md).
 
@@ -363,6 +364,33 @@ locations keep the normal factor. Nothing is bundled and the stored methods are 
 switched off above the result; a method without such factors gives exactly the result it gave before. The country
 factors of the JRC's EF 3.1 workbook (water use, land use, acidification, terrestrial eutrophication) are loaded once
 from your own copy and apply to the matching EF 3.1 methods in all projects.
+
+**Spatial units finer than a country** (watersheds, ecoregions, marine ecoregions, fishing areas): a method can give
+factors for them in bw2regional's rows `(flow, factor, (geocollection, id))`. They work with the universal
+regionalization layer of Sonderegger, Pfister and Oberschelp (Mendeley Data, CC BY 4.0), loaded once from your own
+copy: a model process with coordinates (set on a map of the layer from its data sheet or in the form of a new process, by a click or by a place or postcode searched at OpenStreetMap once allowed; the dialog names the unit and its ids, and the address; copies of the process and the Excel round trip keep the point) gets
+the factor of the unit at its point, any other place the area-weighted mean over its country's units. A switch
+chooses the unit or the location code for processes with coordinates. Tables of factors per unit, watershed or
+ecoregion are loaded from a file: the PM health impacts of Oberschelp et al. (2020) for every unit of the layer
+(PM2.5, SO2, NOx, NH3 by emission height; one method per effect model), AWARE 1.2 per watershed (a method of its own,
+"AWARE 1.2 · Water scarcity", on the flows of the project's EF 3.1 water use or, without one, on the water flows by
+name and compartment, withdrawals minus releases to freshwater; and on the EF 3.1 water use methods), the land use factors of Scherer et al. (2023) per ecoregion (the land use model of GLAM;
+four methods), or a table of your own keyed by BAS34S_ID or eco_code.
+
+**Open data for regionalized assessment**: Start → Add methods → Download open data … downloads the openly licensed
+data (CC BY 4.0) from Zenodo, Mendeley Data and GitHub on request, each file checked against its published checksum,
+and loads it: the regionalization layer, PM per unit, land use per ecoregion (Scherer et al. 1.0.1), GLAM's public
+workbooks of all impact categories with elementary flows (by country where GLAM regionalizes) and LC-IMPACT 1.3 and
+AWARE 2.0 per unit of the layer (the LCA Wrench site data: 17 methods with their own country factors, LC-IMPACT's
+toxicity by sub-continental zone; [regional-factors.md](regional-factors.md)). AWARE 1.2, the JRC's EF 3.1
+workbook and GLAM's researcher workbooks are listed with a link. Per impact category: [regional-data.md](regional-data.md).
+
+**GLAM by freshwater type and by country**: Start → Add methods reads GLAM's workbooks (UNEP Life Cycle Initiative,
+beta) of every impact category into methods of the project, with GLAM's factors by country where it has them; with
+GLAM's researcher workbooks of toxicity, metal ions get factors for three
+kinds of receiving freshwater (neutral, alkaline, acidic), and a model process gets the factor of the type chosen in
+its data sheet, else GLAM's average. GLAM's and Scherer et al.'s methods reach BAFU 2025's flows too (codes of their
+own) by the names of the flow mapping's ecoinvent flows, GLAM's also by CAS number, land use also by the flow's name.
 
 **Result by location**: Result, Contributions, "by location" lists the impact by the location of the activities that
 cause it, with what the factors by location change there and how each factor was found; also in the export. Details:

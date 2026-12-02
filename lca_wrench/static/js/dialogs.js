@@ -2,6 +2,7 @@
 'use strict';
 import { S, $, api, esc, mKey, methodLabel, familyLabel, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
 import { locList } from './views/daten.js';
+import { placeHtml, mountPlace } from './place.js';
 
 let onPick = null;
 let onChoose = null;
@@ -54,8 +55,24 @@ export function openNewProject(np) {
   renderDialog(); showDlg(); setTimeout(() => $('nprjName')?.focus(), 30);
 }
 
+// a process's place on the map of the regionalization layer (place.js); mode "move": the new place of a copy,
+// "new": the place of a process not created yet (kept with its form)
+export function openPlacePicker(a, mode = 'process') {
+  const pl = a.place || {};
+  S.place = { mode, id: a.id, name: a.name, location: a.location || '', lat: pl.lat ?? null, lon: pl.lon ?? null, had: pl.lat ?? null,
+    setLoc: null, unit: null, outline: null, view: null, drawn: null, address: null, q: '', results: null };
+  S.picker = S.mpicker = S.chooser = S.confirm = S.newp = null;
+  renderDialog(); showDlg();
+}
+
+// open data for regionalized assessment (opendata.py): download on request, or the link for one to get by hand
+export function openOpenData(cat) {
+  S.odata = cat; S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = null;
+  renderDialog(); showDlg();
+}
+
 function showDlg() { const d = $('dlg'); if (!d.open) d.showModal(); }
-export function closeDialog() { const d = $('dlg'); if (d.open) d.close(); d.removeAttribute('role'); S.picker = S.mpicker = S.chooser = S.confirm = S.newp = null; onPick = onChoose = onConfirm = onAlt = null; }
+export function closeDialog() { const d = $('dlg'); if (d.open) d.close(); d.removeAttribute('role'); S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = S.odata = null; onPick = onChoose = onConfirm = onAlt = null; }
 
 export function renderDialog() {
   const body = $('dlgBody');
@@ -64,11 +81,44 @@ export function renderDialog() {
   else if (S.chooser) body.innerHTML = chooserHtml();
   else if (S.confirm) body.innerHTML = confirmHtml();
   else if (S.newp) body.innerHTML = newProjectHtml();
+  else if (S.place) { body.innerHTML = placeHtml(); mountPlace(); }
+  else if (S.odata) body.innerHTML = opendataHtml();
   // screen readers announce the dialog by its heading and, for a question, its text
   const d = $('dlg'), h = body.querySelector('h2'), p = body.querySelector('.dlgtext');
   if (h) { h.id = 'dlgTitle'; d.setAttribute('aria-labelledby', 'dlgTitle'); } else d.removeAttribute('aria-labelledby');
   if (p) { p.id = 'dlgText'; d.setAttribute('aria-describedby', 'dlgText'); } else d.removeAttribute('aria-describedby');
   if (S.confirm?.danger) d.setAttribute('role', 'alertdialog'); else d.removeAttribute('role');
+}
+
+const mb = n => { const v = n / 1048576; return (v >= 10 ? Math.round(v) : v.toFixed(1)) + ' MB'; };
+
+function opendataHtml() {
+  const c = S.odata, job = c.job?.state === 'läuft' ? c.job : null;
+  const what = {
+    layer: t('Die Einheiten der Welt (Länder, Einzugsgebiete, Ökoregionen …), die jede Tabelle nach räumlicher Einheit und die Karte brauchen.'),
+    pm: t('Gesundheitsschäden durch Feinstaub (PM2.5, SO2, NOx, NH3) je Einheit der Schicht und Emissionshöhe: drei Methoden.'),
+    landuse: t('Landnutzung und Biodiversität je Ökoregion: vier Methoden. Version 1.0.1 mit den korrigierten Faktoren der Umwandlung.'),
+    glam: t('Jede Wirkungskategorie von GLAM mit Elementarflüssen: nach Land, wo GLAM regionalisiert (Versauerung, Eutrophierung, Feinstaub, Wasser, Landnutzung), sonst global.'),
+    sitedata: t('LC-IMPACT 1.3 (Landnutzung, Versauerung, Eutrophierung, Feinstaub, Ozonbildung, Wasser, Toxizität nach Zone) und AWARE 2.0 je Einheit der Schicht, mit den Länderfaktoren der Methoden: 17 Methoden. Gelesen werden nur diese Spalten; die Zip-Datei enthält auch AWARE 1.2 und GLAM ohne angegebene Lizenz.') };
+  const state = x => job && job.source === x.id
+    ? `<progress max="${job.total}" value="${job.done}"></progress> ${esc(job.phase)}`
+    : x.downloaded ? t('heruntergeladen und geladen am {date}', { date: esc(x.downloaded) })
+      : x.loaded ? t('geladen (aus einer eigenen Datei)') : '';
+  const rows = c.sources.map(x => `<div class="odrow"><div><b>${esc(x.title)}</b><br><span class="muted">${esc(x.cite)} · ${esc(x.licence)} · ${x.doi ? `<a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">doi:${esc(x.doi)}</a>` : `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.url.replace(/^https:\/\//, ''))}</a>`} · ${mb(x.size)}${x.files.length > 1 ? ' · ' + t('{n} Dateien', { n: x.files.length }) : ''}</span>
+      <br>${what[x.id] || ''}<div class="muted" style="font-size:13px">${state(x)}</div></div>
+      <button class="btn small" data-act="odata-download" data-k="${esc(x.id)}" ${job ? 'disabled' : ''}>${x.loaded ? t('Erneut herunterladen') : t('Herunterladen und laden')}</button></div>`).join('');
+  const why = { 'no-licence': t('Die Seite nennt keine Lizenz: von Hand herunterladen.'),
+    unclear: t('Ob die Datei weitergegeben werden darf, ist nicht angegeben: von Hand herunterladen.'),
+    'on-request': t('Auf Anfrage bei den Entwicklern von GLAM.') };
+  const load = { units: t('Laden mit «Faktoren nach räumlicher Einheit (CSV) …».'), glam: t('Laden mit «GLAM (Excel) …».'),
+    regional: t('Laden im Ergebnis einer Methode zu Wasser, Landnutzung, Versauerung oder Eutrophierung: «Länderfaktoren aus der EF-3.1-Datei laden …».') };
+  const manual = c.manual.map(x => `<div class="odrow"><div><b>${esc(x.title)}</b><br><span class="muted">${esc(x.cite)} · ${esc(x.file)}</span><br>${why[x.why] || ''} ${load[x.load] || ''}</div>
+      <a class="btn small" href="${esc(x.url)}" target="_blank" rel="noopener">${t('Seite öffnen')}</a></div>`).join('');
+  const err = c.job?.state === 'fehler' ? `<p class="plerr">${esc(c.job.error || '')}</p>` : '';
+  return `<div class="dlghead"><h2>${t('Offene Daten für regionalisierte Bewertungen')}</h2>${closeBtn()}</div>
+    <p class="muted" style="margin:0;font-size:13.5px">${t('LCA Wrench lädt diese Daten (CC BY 4.0) auf Wunsch von ihrem Repositorium herunter, prüft jede Datei gegen die dort veröffentlichte Prüfsumme und lädt sie wie eine selbst gewählte Datei. Gesendet wird nur die Anfrage nach der Datei. Die Methoden kommen ins offene Projekt, in andere mit «… in dieses Projekt übernehmen».')}</p>
+    ${err}<div class="reslist">${rows}</div>
+    <div class="eyebrow" style="margin:12px 0 4px">${t('Von Hand holen')}</div><div class="reslist">${manual}</div>`;
 }
 
 const closeBtn = () => `<button class="iconbtn" data-act="dlg-close" aria-label="${t('Schliessen')}">×</button>`;

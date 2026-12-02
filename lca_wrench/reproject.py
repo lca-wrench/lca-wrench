@@ -78,7 +78,7 @@ def plan(db_name: str, location: str, scope: str = "electricity") -> dict:
 
 
 def reproject(db_name: str, location: str, scope: str = "electricity", new_name: str | None = None,
-              relink: dict[str, str] | None = None) -> dict:
+              relink: dict[str, str] | None = None, point: tuple[float, float] | None = None) -> dict:
     """Copy model `db_name` to a new own model with its background inputs from `location`.
 
     Any foreground model can be moved, also one made elsewhere (Activity Browser): it is only read, the copy is a new
@@ -103,6 +103,11 @@ def reproject(db_name: str, location: str, scope: str = "electricity", new_name:
     for key, ds in data.items():
         if ds.get("type", "process") in ("process", "processwithreferenceproduct", "multifunctional"):
             ds["location"] = target
+            # the original's coordinates and freshwater type belong to its place, not to the new one
+            for k in ("lca_wrench_lat", "lca_wrench_lon", "lca_wrench_freshwater"):
+                ds.pop(k, None)
+            if point is not None:
+                ds["lca_wrench_lat"], ds["lca_wrench_lon"] = float(point[0]), float(point[1])
         for exc in ds.get("exchanges", []):
             swap = p["swaps"].get(tuple(exc["input"]))
             if swap and exc.get("type") == "technosphere":
@@ -121,7 +126,8 @@ def reproject(db_name: str, location: str, scope: str = "electricity", new_name:
             "missing": p["missing"]}
 
 
-def reproject_many(db_names: list[str], location: str, scope: str = "electricity") -> list[dict]:
+def reproject_many(db_names: list[str], location: str, scope: str = "electricity",
+                   point: tuple[float, float] | None = None) -> list[dict]:
     """Several models moved together: each gets its copy, and inputs from one moved model come from its copy."""
     target = regions.resolve(location)
     if not target:
@@ -132,4 +138,4 @@ def reproject_many(db_names: list[str], location: str, scope: str = "electricity
         raise ValueError(_("Eine Datenbank «{name}» gibt es schon.", name=taken[0]))
     for d in db_names:  # check all first, so that nothing is half done
         plan(d, location, scope)
-    return [reproject(d, location, scope, names[d], relink=names) for d in db_names]
+    return [reproject(d, location, scope, names[d], relink=names, point=point) for d in db_names]

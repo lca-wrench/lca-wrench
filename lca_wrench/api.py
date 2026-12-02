@@ -14,19 +14,21 @@ import logging
 import os
 import re
 import threading
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import bw2data as bd
 from bw2data.backends.schema import ExchangeDataset
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import beispiel, crosswalk, ecoinvent, excel, factor_files, i18n, imports, overview, params, reproject, versions
+from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, opendata, overview, params,
+               reproject, spatial, unit_tables, versions)
 from . import models as mdl
 from . import service as s
 from . import setups as cs
@@ -249,6 +251,8 @@ class ProcessIn(BaseModel):
     location: str = "CH"
     product: str | None = None
     comment: str = ""
+    lat: float | None = None  # the point set on the map (WGS84)
+    lon: float | None = None
 
 
 class CopyIn(BaseModel):
@@ -258,7 +262,7 @@ class CopyIn(BaseModel):
 
 class ProcessUpdateIn(BaseModel):
     id: str
-    fields: dict[str, str]
+    fields: dict[str, str | float | None]  # coordinates as numbers, or None to remove them
 
 
 class IdIn(BaseModel):
@@ -303,6 +307,8 @@ class ReprojectIn(BaseModel):
     scope: str = Field("electricity", pattern="^(electricity|all)$")
     name: str | None = Field(None, max_length=120)
     databases: list[str] | None = Field(None, max_length=200)  # several models moved together
+    lat: float | None = Field(None, ge=-90, le=90)  # a point for the processes of the copy (picked on the map)
+    lon: float | None = Field(None, ge=-180, le=180)
 
 
 class CategoriesIn(BaseModel):
@@ -479,10 +485,11 @@ def post_reproject_plan(body: ReprojectIn):
 
 @app.post("/api/models/reproject")
 def post_reproject(body: ReprojectIn):
+    point = (body.lat, body.lon) if body.lat is not None and body.lon is not None else None
     if body.databases:
-        made = run(reproject.reproject_many, body.databases, body.location, body.scope)
+        made = run(reproject.reproject_many, body.databases, body.location, body.scope, point)
         return {**made[0], "made": made, "state": run(s.state)}
-    r = run(reproject.reproject, body.database, body.location, body.scope, body.name)
+    r = run(reproject.reproject, body.database, body.location, body.scope, body.name, None, point)
     return {**r, "made": [r], "state": run(s.state)}
 
 
@@ -805,6 +812,149 @@ def post_regional_unload(body: NameIn):
     return run(s.unload_factor_file, body.name)
 
 
+@app.post("/api/regional/layer")
+async def post_regional_layer(request: Request, name: str = ""):
+    """Load a file of the universal regionalization layer (the user's copy, as the body): the shapefile zip, the
+    description workbook, or the whole dataset as one zip (spatial.py)."""
+    if int(request.headers.get("content-length") or 0) > spatial.MAX_BYTES:
+        raise HTTPException(413, _("Die Datei ist zu gross (höchstens {n} MB).", n=spatial.MAX_BYTES // (1024 * 1024)))
+    data = await request.body()
+    try:  # reading takes up to half a minute and needs no project: outside the lock
+        parts = await run_in_threadpool(spatial.read, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {**run(s.store_layer, parts, name or "layer", hashlib.sha256(data).hexdigest()), "state": run(s.state)}
+
+
+@app.post("/api/glam/load")
+async def post_glam_load(request: Request, name: str = ""):
+    """Load a GLAM workbook of toxicity (public or researcher; the user's copy, as the body) and write the GLAM
+    methods into the open project (glam.py)."""
+    if int(request.headers.get("content-length") or 0) > glam.MAX_BYTES:
+        raise HTTPException(413, _("Die Datei ist zu gross (höchstens {n} MB).", n=glam.MAX_BYTES // (1024 * 1024)))
+    data = await request.body()
+    try:  # reading takes one to two minutes and needs no project: outside the lock
+        table = await run_in_threadpool(glam.read, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {**run(s.store_glam, table, name or "GLAM", hashlib.sha256(data).hexdigest()), "state": run(s.state)}
+
+
+@app.post("/api/units/load")
+async def post_units_load(request: Request, name: str = ""):
+    """Load a table of factors by spatial unit (the user's file, as the body; streamed to disk, as the PM table of
+    the universal layer is some 600 MB) and write its methods into the open project (unit_tables.py)."""
+    unit_tables.folder().mkdir(parents=True, exist_ok=True)
+    tmp = unit_tables.folder() / f"upload-{uuid.uuid4().hex}{Path(name).suffix.lower() or '.tmp'}"
+    digest, size = hashlib.sha256(), 0
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > unit_tables.MAX_BYTES:
+                    raise HTTPException(413, _("Die Datei ist zu gross (höchstens {n} MB).",
+                                               n=unit_tables.MAX_BYTES // (1024 * 1024)))
+                digest.update(chunk)
+                f.write(chunk)
+        try:  # reading needs no project: outside the lock
+            table = await run_in_threadpool(unit_tables.read, tmp, name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {**run(s.store_units, table, name or "table", digest.hexdigest()), "state": run(s.state)}
+
+
+@app.post("/api/units/write")
+def post_units_write():
+    return {**run(s.write_units), "state": run(s.state)}
+
+
+@app.post("/api/units/unload")
+def post_units_unload(body: NameIn):
+    return run(s.unload_units, body.name)
+
+
+@app.get("/api/opendata")
+def get_opendata():
+    """The open data for regionalized assessment LCA Wrench can download, with their state (opendata.py)."""
+    return opendata.catalogue()
+
+
+@app.post("/api/opendata/download")
+def post_opendata_download(body: NameIn):
+    """Download a source from its repository and load it, in the background; follow it with /api/opendata/status.
+    Not under the lock: the download stores and writes into the open project under it when it gets there."""
+    try:
+        return {"job": opendata.start(body.name)}
+    except KeyError as e:
+        raise HTTPException(404, str(e).strip("'\""))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/opendata/status")
+def get_opendata_status():
+    return {"job": opendata.status()}
+
+
+@app.post("/api/glam/write")
+def post_glam_write():
+    return {**run(s.write_glam), "state": run(s.state)}
+
+
+@app.post("/api/glam/unload")
+def post_glam_unload(body: NameIn):
+    return run(s.unload_glam, body.name)
+
+
+@app.post("/api/regional/layer/unload")
+def post_regional_layer_unload():
+    return run(s.unload_layer)
+
+
+@app.post("/api/regional/points")
+def post_regional_points(body: FlowmapIn):
+    """Processes with coordinates: factors of their spatial unit (on) or of their location code (off)."""
+    return run(s.set_points, body.enabled)
+
+
+@app.get("/api/regional/unit")
+def get_regional_unit(lat: float, lon: float, outline: bool = False):
+    """The spatial unit at a point (WGS84) with its country, ecoregion, watershed, marine ecoregion, fishing area; with
+    outline=true also its rings ([lon, lat]), for the map."""
+    return run(s.unit_at, lat, lon, outline)
+
+
+@app.get("/api/regional/map")
+def get_regional_map(west: float, south: float, east: float, north: float, width: int = 960, height: int = 480):
+    """The land units of the regionalization layer in a view, as SVG paths in pixels, one per country."""
+    return run(s.layer_map, west, south, east, north, width, height)
+
+
+@app.get("/api/places/search")
+def get_places_search(q: str = Query("", max_length=200)):
+    """Places for a name, an address or a postcode, from OpenStreetMap's Nominatim, once allowed (geocode.py)."""
+    return run(s.places_search, q)
+
+
+@app.get("/api/places/reverse")
+def get_places_reverse(lat: float, lon: float):
+    """The address at a point (municipality, postcode, state, country), from Nominatim, once allowed."""
+    return run(s.places_reverse, lat, lon)
+
+
+@app.post("/api/places/online")
+def post_places_online(body: FlowmapIn):
+    """Allow or forbid the place search at OpenStreetMap."""
+    return run(s.set_places_online, body.enabled)
+
+
+@app.get("/api/regional/bounds")
+def get_regional_bounds(code: str):
+    return run(s.layer_bounds, code)
+
+
 @app.post("/api/compare")
 def post_compare(body: CompareIn):
     return run(s.compare, [i.model_dump() for i in body.items], tuple(body.method))
@@ -853,7 +1003,8 @@ def post_model_db_delete(body: NameIn):
 
 @app.post("/api/models/process")
 def post_model_process(body: ProcessIn):
-    return {"id": run(mdl.create_process, body.database, body.name, body.unit, body.location, body.product, body.comment)}
+    return {"id": run(mdl.create_process, body.database, body.name, body.unit, body.location, body.product, body.comment,
+                      body.lat, body.lon)}
 
 
 @app.post("/api/models/copy")
@@ -863,8 +1014,7 @@ def post_model_copy(body: CopyIn):
 
 @app.post("/api/models/process/update")
 def post_model_process_update(body: ProcessUpdateIn):
-    run(mdl.update_process, body.id, body.fields)
-    return {"ok": True}
+    return {"ok": True, **(run(mdl.update_process, body.id, body.fields) or {})}
 
 
 @app.post("/api/models/product/add")

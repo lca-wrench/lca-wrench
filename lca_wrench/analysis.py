@@ -85,14 +85,26 @@ def contributions(S: System, node_id: int, amount: float, method: tuple, top: in
     }
 
 
-PLACE_HOW = {regional.OWN: "own", regional.COUNTRY: "country", regional.REGION: "region", regional.NORMAL: "normal"}
+def _place_name(p) -> str | None:
+    """A country's name, or an EXIOBASE rest-of-world region's ("RoW Europe") where it is one."""
+    from . import sectors
+
+    if p.kind == "region" and p.location in sectors.REST.values():
+        return sectors.data()["exiobase_regions"].get(p.location)
+    return regions.name(p.location)
+
+
+PLACE_HOW = {regional.UNIT: "unit", regional.CLASS: "class", regional.OWN: "own", regional.COUNTRY: "country", regional.AREA: "area",
+             regional.REGION: "region", regional.NORMAL: "normal"}
 
 
 def by_location(S: System, method: tuple, x: np.ndarray, by_col: np.ndarray | None = None) -> dict:
     """Impact by the location of the activities that cause it (their direct emissions and resource uses). Adds up to
     the score. Per location also the part the factors by location change (regional.py) and how the factor was found:
     "own" (the location's own factor), "country" (a part of a country: the country's), "region" (average over the
-    region's countries), "normal" (the method's normal factor)."""
+    region's countries), "area" (a country's area mean of factors by spatial unit), "unit" (the spatial unit at a
+    process's coordinates), "class" (the factor of a class the process is given: its freshwater type), "normal" (the
+    method's normal factor)."""
     if by_col is None:
         by_col = S.direct(method) * x
     R = S.regional(method)
@@ -120,7 +132,7 @@ def by_location(S: System, method: tuple, x: np.ndarray, by_col: np.ndarray | No
     out = []
     for k in np.flatnonzero(count):
         p, w = first[int(k)], weightings.get(int(k), set())
-        out.append({"location": p.location, "name": regions.name(p.location), "kind": p.kind, "value": float(value[k]),
+        out.append({"location": p.location, "name": _place_name(p), "kind": p.kind, "value": float(value[k]),
                     "regional": float(part[k]), "processes": int(count[k]), "how": PLACE_HOW[int(best[k])],
                     "weighting": "mixed" if len(w) > 1 else (next(iter(w)) if w else None)})
     out.sort(key=lambda r: -abs(r["value"]))
