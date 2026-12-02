@@ -50,6 +50,15 @@ export const methodInfo = (m = S.method) => S.st.methods.find(x => mKey(x.id) ==
 const LCA_WRENCH_METHODS = { Klimawandel: () => t('Klimawandel'), 'Umweltbelastungspunkte gesamt': () => t('Umweltbelastungspunkte gesamt') };
 export const methodLabel = m => { if (m.family !== 'Werkbank') return m.name; const n = m.name.split(' · ')[0]; return LCA_WRENCH_METHODS[n] ? LCA_WRENCH_METHODS[n]() : n; };
 export const familyLabel = f => f === 'Werkbank' ? t('Empfohlen') : f;
+// regionalized methods (tables by spatial unit, GLAM; marked by the server) form a section of their own
+export const regionalFamilies = () => new Set(S.st.methods.filter(m => m.regional).map(m => m.family));
+export function familyOptions(fams, sel) {
+  const reg = regionalFamilies(), opt = f => `<option value="${esc(f)}" ${f === sel ? 'selected' : ''}>${esc(familyLabel(f))}</option>`;
+  const std = fams.filter(f => !reg.has(f)), rg = fams.filter(f => reg.has(f));
+  if (!rg.length) return fams.map(opt).join('');
+  return (std.length ? `<optgroup label="${t('Standardmethoden')}">${std.map(opt).join('')}</optgroup>` : '')
+    + `<optgroup label="${t('Regionalisierte Methoden')}">${rg.map(opt).join('')}</optgroup>`;
+}
 export const methodShort = id => methodLabel(methodInfo(id));
 export const U = () => methodInfo().unit;
 export const isModelDb = name => S.st.databases.some(d => d.name === name && d.role === 'model');

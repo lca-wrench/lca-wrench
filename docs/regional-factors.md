@@ -172,8 +172,9 @@ units are the loaded layer's (their watersheds agree).
   global counterpart of the table's location-unweighted factors. A process with coordinates gets its unit's factor, a
   country the area-weighted mean over its units, a region the average of its countries, GLO and RoW the global mean.
 
-**Water scarcity per watershed, AWARE 1.2** (WULCA; Boulay et al. 2018): "AWARE_watersheds_v12_….xlsx", sheet
-AWARE100, the annual factor for unspecified use (`YR_TOT`) of the 11,050 WaterGAP watersheds (`BAS34S_ID`, the
+**Water scarcity per watershed, AWARE 1.2** (WULCA; Boulay et al. 2018): "AWARE_watersheds_v12_….xlsx" (Start → Add
+methods → **Download open data …** fetches it from WULCA's server, or **Factors by spatial unit (CSV) …** loads your own
+copy), sheet AWARE100, the annual factor for unspecified use (`YR_TOT`) of the 11,050 WaterGAP watersheds (`BAS34S_ID`, the
 layer's watersheds; 10,337 with data) and each watershed's water consumption. Loading writes the method
 "AWARE 1.2 · Water scarcity · Annual, unspecified use" (m3 world eq. deprived). Its flows and their signs are those
 of the project's water use method with AWARE's world factor ±42.95 (EF 3.1: withdrawals positive, releases negative;

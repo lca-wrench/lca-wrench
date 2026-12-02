@@ -435,6 +435,7 @@ EN = {
     "Im Blatt «{sheet}» fehlen Spalten ({error}).": "Sheet “{sheet}” lacks columns ({error}).",
     "Diese Datenquelle gibt es nicht.": "There is no such data source.",
     "Es läuft schon ein Download.": "A download is already running.",
+    "Alle Daten sind schon geladen.": "All data are loaded already.",
     "Lade «{name}» herunter …": "Downloading “{name}” …",
     "Das Herunterladen von «{name}» ist fehlgeschlagen: {error}": "Downloading “{name}” failed: {error}",
     "{n} statt {size} Bytes": "{n} instead of {size} bytes",

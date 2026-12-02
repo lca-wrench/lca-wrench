@@ -1,6 +1,6 @@
 // Ergebnis: one product in depth. Contributions, Sankey, tree, inventory, profile.
 'use strict';
-import { S, esc, nf, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, mKey, api, topicNames, t } from '../core.js';
+import { S, esc, nf, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, familyOptions, mKey, api, topicNames, t } from '../core.js';
 import { treeSvg, sankeySvg } from '../charts.js';
 import { loadCw, tCw } from './crosswalk.js';
 import { locale } from '../i18n.js';
@@ -180,7 +180,7 @@ function tBeitraege() {
 
 function tKategorien() {
   const c = S.cats, fams = families(), all = c.a === '*', names = topicNames();
-  const opt = (sel, none) => (none ? `<option value="">${t('— keine —')}</option>` : '') + fams.map(f => `<option value="${esc(f)}" ${f === sel ? 'selected' : ''}>${esc(familyLabel(f))}</option>`).join('');
+  const opt = (sel, none) => (none ? `<option value="">${t('— keine —')}</option>` : '') + familyOptions(fams, sel);
   // the impact categories the chosen methods have (all methods: every one in the project)
   const inFam = S.st.methods.filter(m => all || m.family === c.a || m.family === c.b);
   const topics = Object.keys(names).filter(k => inFam.some(m => m.topic === k));

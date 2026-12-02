@@ -1,6 +1,6 @@
 // LCA Wrench UI: plain JS modules, talks to the local FastAPI service.
 'use strict';
-import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
+import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
 import { setLang } from './i18n.js';
 import { vStart } from './views/start.js';
 import { vDaten } from './views/daten.js';
@@ -223,7 +223,7 @@ function renderTop() {
   // two steps: the method (EF v3.1, ReCiPe …), then one of its categories, or all of them side by side
   const fam = methodInfo().family || fams[0];
   const allCats = S.view === 'ergebnis' && S.tab === 'kategorien' && S.cats.a === fam && !S.cats.b && !S.cats.topic;
-  $('famSel').innerHTML = fams.map(f => `<option value="${esc(f)}" ${f === fam ? 'selected' : ''}>${esc(familyLabel(f))}</option>`).join('');
+  $('famSel').innerHTML = familyOptions(fams, fam);
   $('methSel').innerHTML = `<option value="*" ${allCats ? 'selected' : ''}>${t('Alle Kategorien')}</option>` + listed.filter(m => m.family === fam).map(m =>
     `<option value='${esc(mKey(m.id))}' ${!allCats && mKey(m.id) === mKey(S.method) ? 'selected' : ''}>${esc(methodLabel(m))} (${esc(m.unit)})${mark(m)}</option>`).join('');
   const bg = S.st.background, bgBox = $('bgBox');
@@ -608,6 +608,12 @@ const A = {
   },
   async 'odata-download'(k) {
     const r = await api('/api/opendata/download', { name: k });
+    if (S.odata) { S.odata.job = r.job; renderDialog(); }
+    followOpenData(r.job);
+  },
+  // every source not loaded yet, one after the other (the layer first), as one job
+  async 'odata-download-all'() {
+    const r = await api('/api/opendata/download-all', {});
     if (S.odata) { S.odata.job = r.job; renderDialog(); }
     followOpenData(r.job);
   },

@@ -93,7 +93,7 @@ function glamCard() {
   return `<div><div class="eyebrow" style="margin:6px 0 8px">${t('Methoden hinzufügen')}</div>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><label class="btn small" style="cursor:pointer" title="${tip}">${t('GLAM (Excel) …')}<input type="file" id="glamFile" accept=".xlsx" multiple hidden></label>${write}${g.methods ? `<span class="muted" style="font-size:13px">${t('{n} GLAM-Methoden in diesem Projekt', { n: nf(g.methods) })}</span>` : ''}
         <label class="btn small" style="cursor:pointer" title="${utip}">${t('Faktoren nach räumlicher Einheit (CSV) …')}<input type="file" id="unitsFile" accept=".csv,.xlsx" multiple hidden></label>${uwrite}
-        <button class="btn small" data-act="odata-open" title="${t('Die offen lizenzierten Daten für regionalisierte Bewertungen (Regionalisierungsschicht, Feinstaub, Landnutzung, GLAM) von Zenodo und Mendeley Data herunterladen und laden; die übrigen mit Link.')}">${t('Offene Daten herunterladen …')}</button></div>
+        <button class="btn small" data-act="odata-open" title="${t('Die Daten für regionalisierte Bewertungen (Regionalisierungsschicht, Feinstaub, Landnutzung, GLAM, LC-IMPACT, AWARE) herunterladen und laden, einzeln oder alle auf einmal; die übrigen mit Link.')}">${t('Offene Daten herunterladen …')}</button></div>
       ${files || ufiles ? `<div class="reslist" style="margin-top:8px">${files}${ufiles}</div>` : ''}</div>`;
 }
 

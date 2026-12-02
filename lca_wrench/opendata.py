@@ -1,8 +1,9 @@
 """Open data for regionalized impact assessment, downloaded on request from where it is published.
 
 LCA Wrench bundles none of it. Start → Add methods → **Download open data …** lists the sources a regionalized
-assessment can use. The openly licensed ones (CC BY 4.0) are downloaded from their repository when the user asks,
-each file checked against the size and checksum published with it, and loaded as a file the user chose would be:
+assessment can use. These are downloaded from where they are published when the user asks, one by one or all missing
+ones in turn ("Download all", the layer first), each file checked against the size and checksum published with it
+(AWARE 1.2: those of the file WULCA serves), and loaded as a file the user chose would be:
 
 - the universal regionalization layer (Sonderegger, Pfister, Oberschelp 2020; Mendeley Data): the spatial units of
   every factor by watershed, ecoregion or unit (spatial.py);
@@ -15,17 +16,21 @@ each file checked against the size and checksum published with it, and loaded as
   work environment have no EF 3.1 flows and are left out;
 - LC-IMPACT 1.3 and AWARE 2.0 per unit of the layer (the LCA Wrench site data, release 2; GitHub): 17 methods with
   the methods' own country factors and LC-IMPACT's toxicity by sub-continental zone (layer_methods.py). The zip also
-  holds AWARE 1.2 and GLAM columns whose licences are not stated: they are neither read nor kept.
+  holds AWARE 1.2 and GLAM columns whose licences are not stated: they are neither read nor kept;
+- AWARE 1.2 per watershed (WULCA; Boulay et al. 2018), from WULCA's own server: the method "AWARE 1.2 · Water
+  scarcity" and the factors per watershed for EF 3.1 water use (unit_tables.py). WULCA's page names no licence; the
+  maintainer decided on 2 December 2026 that LCA Wrench downloads it like the others. It is not redistributed: each
+  computer fetches it from WULCA.
 
-The others are named with a link and loaded from the user's own copy (MANUAL): AWARE 1.2 per watershed (WULCA's site
-names no licence), the JRC's EF 3.1 workbook (whether the reference package may be redistributed is not stated) and
-GLAM's researcher workbooks (given on request).
+The others are named with a link and loaded from the user's own copy (MANUAL): the JRC's EF 3.1 workbook (whether the
+reference package may be redistributed is not stated) and GLAM's researcher workbooks (given on request).
 
 Nothing is sent but the request for each file, with a fixed User-Agent naming the application. A file is kept in
 lca-wrench-regional/downloads until it is read, then removed: what was read is kept as for a file the user chose.
-One download at a time, in a thread of its own; reading happens outside the lock of the open project, storing and
-writing the methods inside it. Without an open project the data are kept and the methods written later (Start: Add
-the methods … to this project).
+One job at a time (one source, or all missing ones in turn), in a thread of its own; a source of several that fails
+is said, and the next one still comes. Reading happens outside the lock of the open project, storing and writing the
+methods inside it. Without an open project the data are kept and the methods written later (Start: Add the methods …
+to this project).
 """
 
 from __future__ import annotations
@@ -143,13 +148,17 @@ SOURCES: tuple[Source, ...] = (
                File("lca-wrench-site-data-2.zip", f"{SITE_DATA}/download/v2/lca-wrench-site-data-2.zip", 40653453,
                     "sha256:bca7a10e3607e9fb7d35148e1134fe491bb360ce3d89b18a9f44744d37045d2c"),),
            url=f"{SITE_DATA}/tag/v2"),
+    # the file WULCA has served since 3 June 2024 (size and SHA-256 of it): a newer one is refused until listed here
+    Source("aware", "AWARE 1.2 per watershed", "WULCA; Boulay, A.-M. et al. (2018)", "", "free download from WULCA",
+           "units", (
+               File("AWARE_watersheds_v12_20240531.xlsx",
+                    "https://wulca-waterlca.org/wordpress/wp-content/uploads/AWARE_watersheds_v12_20240531.xlsx",
+                    2565961, "sha256:44a28c3c8d8812e72c63af3453fd88bd7411c85f858796d75f230928f8bb08a1"),),
+           url="https://wulca-waterlca.org/what-is-aware/download-aware-factors/"),
 )
 
-# named with a link, loaded from the user's own copy: why ("no-licence", "unclear", "on-request") and with which button
+# named with a link, loaded from the user's own copy: why ("unclear", "on-request") and with which button
 MANUAL = (
-    {"id": "aware", "title": "AWARE 1.2 per watershed", "cite": "WULCA; Boulay, A.-M. et al. (2018)",
-     "url": "https://wulca-waterlca.org/aware/download-aware-factors/", "file": "AWARE_watersheds_v12_20240531.xlsx",
-     "why": "no-licence", "load": "units"},
     {"id": "jrc", "title": "EF 3.1 characterization factors with factors by country", "cite": "European Commission, JRC",
      "url": "https://eplca.jrc.ec.europa.eu/LCDN/developerEF.xhtml", "file": "EF-LCIAMethod_CF(EF-v3.1).xlsx",
      "why": "unclear", "load": "regional"},
@@ -189,7 +198,15 @@ def _loaded(source_id: str) -> bool:
         return any(e["kind"] == "public" for e in glam.files())
     if source_id == "sitedata":
         return any(e["kind"] == "sitedata" for e in unit_tables.files())
+    if source_id == "aware":
+        return any(e["kind"] == "aware" for e in unit_tables.files())
     return False
+
+
+def missing() -> list[str]:
+    """The sources not loaded on this computer yet, in the order of the catalogue: the layer first, which the tables
+    by unit and the map need."""
+    return [src.id for src in SOURCES if not _loaded(src.id)]
 
 
 def catalogue() -> dict:
@@ -206,8 +223,8 @@ def catalogue() -> dict:
 
 @dataclass
 class Job:
-    source: str
-    total: int = 0
+    source: str  # of several, the one being downloaded
+    total: int = 0  # its bytes
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     state: str = "läuft"  # läuft, fertig, fehler
     phase: tuple = field(default_factory=lambda: msg("Vorbereiten …"))
@@ -216,11 +233,20 @@ class Job:
     seconds: float = 0.0
     result: dict | None = None
     error: str | None = None
+    queue: list = field(default_factory=list)  # "Download all": the sources of the job, in order
+    all_total: int = 0  # their bytes
+    all_done: int = 0  # bytes of those before the current one
+    finished: list = field(default_factory=list)  # loaded so far
+    failed: list = field(default_factory=list)  # {"id", "error"} so far
 
     def public(self) -> dict:
-        return {"id": self.id, "source": self.source, "state": self.state, "phase": render(self.phase),
-                "done": self.done, "total": self.total, "result": self.result, "error": self.error,
-                "seconds": round(time.time() - self.started if self.state == "läuft" else self.seconds)}
+        out = {"id": self.id, "source": self.source, "state": self.state, "phase": render(self.phase),
+               "done": self.done, "total": self.total, "result": self.result, "error": self.error,
+               "seconds": round(time.time() - self.started if self.state == "läuft" else self.seconds)}
+        if self.queue:
+            out.update(queue=self.queue, finished=self.finished, failed=self.failed, all_total=self.all_total,
+                       all_done=self.all_done + self.done)
+        return out
 
 
 _lock = threading.Lock()
@@ -231,20 +257,76 @@ def status() -> dict | None:
     return _job.public() if _job else None
 
 
-def start(source_id: str) -> dict:
-    """Download a source and load it, in a thread of its own; follow it with status()."""
+def _size(src: Source) -> int:
+    return sum(f.size for f in src.files)
+
+
+def _begin(job: Job) -> Job:
     global _job
-    src = _source(source_id)
     with _lock:
         if _job is not None and _job.state == "läuft":
             raise ValueError(_("Es läuft schon ein Download."))
-        _job = job = Job(src.id, total=sum(f.size for f in src.files))
+        _job = job
+    return job
+
+
+def start(source_id: str) -> dict:
+    """Download a source and load it, in a thread of its own; follow it with status()."""
+    src = _source(source_id)
+    job = _begin(Job(src.id, total=_size(src)))
     threading.Thread(target=run, args=(job, src), daemon=True, name=f"opendata-{src.id}").start()
+    return job.public()
+
+
+def start_all() -> dict:
+    """Download and load every source not loaded yet, one after the other, as one job ("Download all")."""
+    srcs = [_source(i) for i in missing()]
+    if not srcs:
+        raise ValueError(_("Alle Daten sind schon geladen."))
+    job = _begin(Job(srcs[0].id, total=_size(srcs[0]), queue=[s.id for s in srcs],
+                     all_total=sum(_size(s) for s in srcs)))
+    threading.Thread(target=run_all, args=(job, srcs), daemon=True, name="opendata-all").start()
     return job.public()
 
 
 def run(job: Job, src: Source) -> None:
     """Download each file of the source, check it, load what it gives; the files are removed afterwards."""
+    try:
+        job.result = _get(job, src)
+        job.state = "fertig"
+    except Exception as e:  # noqa: BLE001 - said to the user
+        job.error = str(e) or type(e).__name__
+        job.state = "fehler"
+    finally:
+        job.seconds = time.time() - job.started
+
+
+def run_all(job: Job, srcs: list[Source]) -> None:
+    """Several sources one after the other: one that fails is said, the next one still comes."""
+    results: dict = {}
+    try:
+        for src in srcs:
+            job.source, job.total, job.done = src.id, _size(src), 0
+            try:
+                results[src.id] = _get(job, src)
+                job.finished.append(src.id)
+            except Exception as e:  # noqa: BLE001 - said to the user
+                job.failed.append({"id": src.id, "error": str(e) or type(e).__name__})
+            job.all_done += job.total
+            job.done = 0
+        written = [r["written"] for r in results.values() if (r or {}).get("written") is not None]
+        job.result = {"sources": results, "written": written[0] if written else None}
+        titles = {s.id: s.title for s in srcs}
+        job.error = "; ".join(f"«{titles[x['id']]}»: {x['error']}" for x in job.failed) or None
+        job.state = "fehler" if job.failed else "fertig"
+    except Exception as e:  # noqa: BLE001 - said to the user
+        job.error, job.state = str(e) or type(e).__name__, "fehler"
+    finally:
+        job.seconds = time.time() - job.started
+
+
+def _get(job: Job, src: Source) -> dict:
+    """Download the source's files, check them, load what they give; the files are removed afterwards."""
     paths: list[Path] = []
     try:
         folder = downloads()
@@ -252,16 +334,12 @@ def run(job: Job, src: Source) -> None:
         for f in src.files:
             job.phase = msg("Lade «{name}» herunter …", name=f.name)
             paths.append(_fetch(f, folder, job))
-        job.result = LOADERS[src.kind](paths, job)
+        result = LOADERS[src.kind](paths, job)
         _remember(src)
-        job.state = "fertig"
-    except Exception as e:  # noqa: BLE001 - said to the user
-        job.error = str(e) or type(e).__name__
-        job.state = "fehler"
+        return result
     finally:
         for p in paths:
             p.unlink(missing_ok=True)
-        job.seconds = time.time() - job.started
 
 
 def _chunks(url: str):

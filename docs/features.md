@@ -377,13 +377,17 @@ ecoregion are loaded from a file: the PM health impacts of Oberschelp et al. (20
 name and compartment, withdrawals minus releases to freshwater; and on the EF 3.1 water use methods), the land use factors of Scherer et al. (2023) per ecoregion (the land use model of GLAM;
 four methods), or a table of your own keyed by BAS34S_ID or eco_code.
 
-**Open data for regionalized assessment**: Start → Add methods → Download open data … downloads the openly licensed
-data (CC BY 4.0) from Zenodo, Mendeley Data and GitHub on request, each file checked against its published checksum,
-and loads it: the regionalization layer, PM per unit, land use per ecoregion (Scherer et al. 1.0.1), GLAM's public
-workbooks of all impact categories with elementary flows (by country where GLAM regionalizes) and LC-IMPACT 1.3 and
-AWARE 2.0 per unit of the layer (the LCA Wrench site data: 17 methods with their own country factors, LC-IMPACT's
-toxicity by sub-continental zone; [regional-factors.md](regional-factors.md)). AWARE 1.2, the JRC's EF 3.1
-workbook and GLAM's researcher workbooks are listed with a link. Per impact category: [regional-data.md](regional-data.md).
+**Open data for regionalized assessment**: Start → Add methods → Download open data … downloads the data on request
+from where they are published (Zenodo, Mendeley Data, GitHub, WULCA), one by one or all missing ones in turn
+(**Download and load all missing**, the layer first), each file checked against its size and checksum, and loads it:
+the regionalization layer, PM per unit, land use per ecoregion (Scherer et al. 1.0.1), GLAM's public workbooks of all
+impact categories with elementary flows (by country where GLAM regionalizes), LC-IMPACT 1.3 and AWARE 2.0 per unit of
+the layer (the LCA Wrench site data: 17 methods with their own country factors, LC-IMPACT's toxicity by
+sub-continental zone; [regional-factors.md](regional-factors.md)) and AWARE 1.2 per watershed from WULCA's own server
+(its page names no licence; LCA Wrench fetches it there and does not redistribute it). The JRC's EF 3.1 workbook and
+GLAM's researcher workbooks are listed with a link. The methods written from these data (tables by spatial unit, GLAM)
+form a section of their own, "Regionalized methods", in every method selection. Per impact category:
+[regional-data.md](regional-data.md).
 
 **GLAM by freshwater type and by country**: Start → Add methods reads GLAM's workbooks (UNEP Life Cycle Initiative,
 beta) of every impact category into methods of the project, with GLAM's factors by country where it has them; with

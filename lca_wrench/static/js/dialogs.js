@@ -1,6 +1,6 @@
 // Modal dialogs: search picker, method picker, target chooser, new project / import.
 'use strict';
-import { S, $, api, esc, mKey, methodLabel, familyLabel, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
+import { S, $, api, esc, mKey, methodLabel, familyLabel, regionalFamilies, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
 import { locList } from './views/daten.js';
 import { placeHtml, mountPlace } from './place.js';
 
@@ -99,25 +99,34 @@ function opendataHtml() {
     pm: t('Gesundheitsschäden durch Feinstaub (PM2.5, SO2, NOx, NH3) je Einheit der Schicht und Emissionshöhe: drei Methoden.'),
     landuse: t('Landnutzung und Biodiversität je Ökoregion: vier Methoden. Version 1.0.1 mit den korrigierten Faktoren der Umwandlung.'),
     glam: t('Jede Wirkungskategorie von GLAM mit Elementarflüssen: nach Land, wo GLAM regionalisiert (Versauerung, Eutrophierung, Feinstaub, Wasser, Landnutzung), sonst global.'),
-    sitedata: t('LC-IMPACT 1.3 (Landnutzung, Versauerung, Eutrophierung, Feinstaub, Ozonbildung, Wasser, Toxizität nach Zone) und AWARE 2.0 je Einheit der Schicht, mit den Länderfaktoren der Methoden: 17 Methoden. Gelesen werden nur diese Spalten; die Zip-Datei enthält auch AWARE 1.2 und GLAM ohne angegebene Lizenz.') };
+    sitedata: t('LC-IMPACT 1.3 (Landnutzung, Versauerung, Eutrophierung, Feinstaub, Ozonbildung, Wasser, Toxizität nach Zone) und AWARE 2.0 je Einheit der Schicht, mit den Länderfaktoren der Methoden: 17 Methoden. Gelesen werden nur diese Spalten; die Zip-Datei enthält auch AWARE 1.2 und GLAM ohne angegebene Lizenz.'),
+    aware: t('Wasserknappheit je Einzugsgebiet: die Methode AWARE 1.2; ihre Faktoren gelten auch für die Wassernutzung von EF 3.1.') };
+  // a job of several ("Download all"): each of its sources loaded, failed, under way or waiting
+  const failed = id => job?.failed?.find(f => f.id === id);
   const state = x => job && job.source === x.id
     ? `<progress max="${job.total}" value="${job.done}"></progress> ${esc(job.phase)}`
-    : x.downloaded ? t('heruntergeladen und geladen am {date}', { date: esc(x.downloaded) })
-      : x.loaded ? t('geladen (aus einer eigenen Datei)') : '';
+    : job?.finished?.includes(x.id) ? t('heruntergeladen und geladen')
+      : failed(x.id) ? `<span class="plerr">${t('Fehlgeschlagen: {error}', { error: esc(failed(x.id).error) })}</span>`
+        : job?.queue?.includes(x.id) ? t('wartet')
+          : x.downloaded ? t('heruntergeladen und geladen am {date}', { date: esc(x.downloaded) })
+            : x.loaded ? t('geladen (aus einer eigenen Datei)') : '';
   const rows = c.sources.map(x => `<div class="odrow"><div><b>${esc(x.title)}</b><br><span class="muted">${esc(x.cite)} · ${esc(x.licence)} · ${x.doi ? `<a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">doi:${esc(x.doi)}</a>` : `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.url.replace(/^https:\/\//, ''))}</a>`} · ${mb(x.size)}${x.files.length > 1 ? ' · ' + t('{n} Dateien', { n: x.files.length }) : ''}</span>
       <br>${what[x.id] || ''}<div class="muted" style="font-size:13px">${state(x)}</div></div>
       <button class="btn small" data-act="odata-download" data-k="${esc(x.id)}" ${job ? 'disabled' : ''}>${x.loaded ? t('Erneut herunterladen') : t('Herunterladen und laden')}</button></div>`).join('');
-  const why = { 'no-licence': t('Die Seite nennt keine Lizenz: von Hand herunterladen.'),
-    unclear: t('Ob die Datei weitergegeben werden darf, ist nicht angegeben: von Hand herunterladen.'),
+  const missing = c.sources.filter(x => !x.loaded);
+  const all = job?.queue
+    ? `<div class="row" style="gap:8px;font-size:13.5px;margin:8px 0 0"><progress style="flex:0 0 160px" max="${job.all_total}" value="${job.all_done}"></progress><span>${t('Lädt {i} von {n}: {title}', { i: job.queue.indexOf(job.source) + 1, n: job.queue.length, title: esc(c.sources.find(x => x.id === job.source)?.title || job.source) })}</span></div>`
+    : missing.length > 1 ? `<div class="row" style="justify-content:flex-end;margin:8px 0 0"><button class="btn small primary" data-act="odata-download-all" ${job ? 'disabled' : ''} title="${t('Lädt die noch fehlenden Daten der Reihe nach herunter, die Regionalisierungsschicht zuerst, und lädt jede wie einzeln. Was schon geladen ist, bleibt.')}">${t('Alle fehlenden herunterladen und laden ({size})', { size: mb(missing.reduce((a, x) => a + x.size, 0)) })}</button></div>` : '';
+  const why = { unclear: t('Ob die Datei weitergegeben werden darf, ist nicht angegeben: von Hand herunterladen.'),
     'on-request': t('Auf Anfrage bei den Entwicklern von GLAM.') };
-  const load = { units: t('Laden mit «Faktoren nach räumlicher Einheit (CSV) …».'), glam: t('Laden mit «GLAM (Excel) …».'),
+  const load = { glam: t('Laden mit «GLAM (Excel) …».'),
     regional: t('Laden im Ergebnis einer Methode zu Wasser, Landnutzung, Versauerung oder Eutrophierung: «Länderfaktoren aus der EF-3.1-Datei laden …».') };
   const manual = c.manual.map(x => `<div class="odrow"><div><b>${esc(x.title)}</b><br><span class="muted">${esc(x.cite)} · ${esc(x.file)}</span><br>${why[x.why] || ''} ${load[x.load] || ''}</div>
       <a class="btn small" href="${esc(x.url)}" target="_blank" rel="noopener">${t('Seite öffnen')}</a></div>`).join('');
   const err = c.job?.state === 'fehler' ? `<p class="plerr">${esc(c.job.error || '')}</p>` : '';
   return `<div class="dlghead"><h2>${t('Offene Daten für regionalisierte Bewertungen')}</h2>${closeBtn()}</div>
-    <p class="muted" style="margin:0;font-size:13.5px">${t('LCA Wrench lädt diese Daten (CC BY 4.0) auf Wunsch von ihrem Repositorium herunter, prüft jede Datei gegen die dort veröffentlichte Prüfsumme und lädt sie wie eine selbst gewählte Datei. Gesendet wird nur die Anfrage nach der Datei. Die Methoden kommen ins offene Projekt, in andere mit «… in dieses Projekt übernehmen».')}</p>
-    ${err}<div class="reslist">${rows}</div>
+    <p class="muted" style="margin:0;font-size:13.5px">${t('LCA Wrench lädt diese Daten auf Wunsch von dort herunter, wo sie veröffentlicht sind, prüft jede Datei gegen Grösse und Prüfsumme und lädt sie wie eine selbst gewählte Datei. Gesendet wird nur die Anfrage nach der Datei. Die Methoden kommen ins offene Projekt, in andere mit «… in dieses Projekt übernehmen».')}</p>
+    ${all}${err}<div class="reslist">${rows}</div>
     <div class="eyebrow" style="margin:12px 0 4px">${t('Von Hand holen')}</div><div class="reslist">${manual}</div>`;
 }
 
@@ -145,7 +154,7 @@ function methodHtml() {
   const mp = S.mpicker;
   const q = mp.q.trim().toLowerCase();
   const fams = [...new Set(S.st.methods.map(m => m.family))].sort((a, b) => a === 'Werkbank' ? -1 : b === 'Werkbank' ? 1 : a.localeCompare(b));
-  const groups = fams.map(f => {
+  const group = f => {
     const ms = S.st.methods.filter(m => m.family === f && (!q || (m.family + ' ' + m.name).toLowerCase().includes(q)));
     if (!ms.length) return '';
     const nSel = ms.filter(m => mp.sel.has(mKey(m.id))).length;
@@ -153,7 +162,11 @@ function methodHtml() {
     return `<details class="mfam" ${open ? 'open' : ''} data-fam="${esc(f)}"><summary><span>${esc(familyLabel(f))}</span><span class="muted">${nSel}/${ms.length}</span>
       <button class="linkbtn" data-act="mp-all" data-k="${esc(f)}">${nSel === ms.length ? t('keine') : t('alle')}</button></summary>
       ${ms.map(m => `<label class="mrow"><input type="checkbox" data-mp='${esc(mKey(m.id))}' ${mp.sel.has(mKey(m.id)) ? 'checked' : ''}> <span>${esc(methodLabel(m))}</span> <span class="muted">${esc(m.unit)}</span></label>`).join('')}</details>`;
-  }).join('');
+  };
+  // standard methods, then the regionalized ones as a section of their own
+  const reg = regionalFamilies(), head = label => `<div class="eyebrow" style="margin:10px 0 4px">${label}</div>`;
+  const std = fams.filter(f => !reg.has(f)).map(group).join(''), rg = fams.filter(f => reg.has(f)).map(group).join('');
+  const groups = rg ? (std ? head(t('Standardmethoden')) + std : '') + head(t('Regionalisierte Methoden')) + rg : std;
   return `<div class="dlghead"><h2>${t('Wirkungsmethoden wählen')}</h2>${closeBtn()}</div>
     <input type="search" id="mpQ" value="${esc(mp.q)}" placeholder="${t('Filtern, z.B. climate, water')}" aria-label="${t('Methoden filtern')}">
     <div class="mlist">${groups || `<p class="empty">${t('Keine Methode passt.')}</p>`}</div>

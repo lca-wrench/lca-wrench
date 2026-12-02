@@ -893,6 +893,15 @@ def post_opendata_download(body: NameIn):
         raise HTTPException(409, str(e))
 
 
+@app.post("/api/opendata/download-all")
+def post_opendata_download_all():
+    """Download and load every source not loaded yet, one after the other (the layer first), as one job."""
+    try:
+        return {"job": opendata.start_all()}
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
 @app.get("/api/opendata/status")
 def get_opendata_status():
     return {"job": opendata.status()}

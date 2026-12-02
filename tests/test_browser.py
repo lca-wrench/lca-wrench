@@ -108,12 +108,16 @@ def page(server, request):
 
 
 def test_01_start_and_tour(page):
-    # the first-run tour opens by itself; walk through all ten steps
+    # the first-run tour opens by itself; walk through all 13 steps, with regionalization and the map among them
     tour = page.locator("#tourCard")
-    expect(tour).to_contain_text("1 / 10")
-    for n in range(2, 11):
+    expect(tour).to_contain_text("1 / 13")
+    expect(tour).to_contain_text("in 13 kurzen Schritten")
+    titles = [tour.locator("h3").inner_text()]
+    for n in range(2, 14):
         page.click("[data-tour=next]")
-        expect(tour).to_contain_text(f"{n} / 10", timeout=30_000)  # a step can wait for the app (slow PCs)
+        expect(tour).to_contain_text(f"{n} / 13", timeout=30_000)  # a step can wait for the app (slow PCs)
+        titles.append(tour.locator("h3").inner_text())
+    assert {"Regionalisierte Methoden", "Ort auf der Karte", "Ergebnis nach Ort"} <= set(titles), titles
     page.click("[data-tour=skip]")
     expect(tour).to_have_count(0)
     page.click("#rail [data-k=start]")
