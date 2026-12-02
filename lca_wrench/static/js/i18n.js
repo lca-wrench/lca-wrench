@@ -988,7 +988,6 @@ const EN = {
   'Den neuen Ort auf der Karte wählen: Die Region wird sein Land, die Prozesse der Kopie bekommen den Punkt.': 'Choose the new place on the map: the region becomes its country, the processes of the copy get the point.',
   'Punkt für die Prozesse der Kopie: {lat}, {lon}': 'Point for the processes of the copy: {lat}, {lon}',
   'Punkt: {lat}, {lon}': 'Point: {lat}, {lon}',
-  'LCA Wrench antwortet nicht. Läuft das Programm noch?': 'LCA Wrench does not answer. Is the program still running?',
   'neuer Prozess': 'new process',
   'Koordinaten entfernt: Der Punkt lag in {country}, nicht in {code}.': 'Coordinates removed: the point lay in {country}, not in {code}.',
   'Faktoren nach Gewässertyp anwenden ({n} in dieser Methode)': 'Apply factors by freshwater type ({n} in this method)',
