@@ -742,3 +742,34 @@ def test_exiobase_rest_of_world_location(co2):
     finally:
         bd.Method(mt).deregister()
         del bd.databases[exio]
+
+
+def test_result_on_the_map(methods, co2):
+    """The map of a result: per country its own activities' impact; a region apart, and spread over its countries with
+    the weights of its factors (adding up to the region's); global without a country; all together the score."""
+    from lca_wrench import analysis
+
+    bd.projects.set_current(TEST_PROJECT)
+    if MODEL_DB in bd.databases:
+        models.delete_database(MODEL_DB)
+    models.create_database(MODEL_DB)
+    try:
+        de = int(models.create_process(MODEL_DB, "Trocknen", "kilogram", "DE"))
+        rer = int(models.create_process(MODEL_DB, "Mahlen", "kilogram", "RER"))
+        glo = int(models.create_process(MODEL_DB, "Transport", "kilogram", "GLO"))
+        top = int(models.create_process(MODEL_DB, "Mischen", "kilogram", "CH"))
+        for p, kg in ((de, 2.0), (rer, 1.0), (glo, 1.0), (top, 0.5)):
+            models.add_exchange(p, co2[0], kg)
+        for p in (de, rer, glo):
+            models.add_exchange(top, p, 1.0)
+        S = models.system()
+        m = analysis.on_map(S, top, 1.0, M_ROWS)
+        assert set(m["own"]) == {"CH", "DE"} and m["own"]["DE"] > 0
+        assert [r["location"] for r in m["regions"]] == ["RER"] and [r["location"] for r in m["apart"]] == ["GLO"]
+        rer_v = m["regions"][0]["value"]
+        assert len(m["spread"]) > 10 and sum(m["spread"].values()) == pytest.approx(rer_v, rel=1e-9)
+        assert sum(m["own"].values()) + rer_v + m["apart"][0]["value"] == pytest.approx(m["score"], rel=1e-9)
+        assert m["score"] == pytest.approx(analysis.contributions(S, top, 1.0, M_ROWS)["score"], rel=1e-12)
+        assert m["names"]["DE"] and not m["points"]
+    finally:
+        models.delete_database(MODEL_DB)

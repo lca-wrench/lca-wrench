@@ -559,7 +559,6 @@ small model against bw2calc's inventory with each entry's factor worked out inde
 
 ## Not yet
 
-- A map of the result by location (the location picker for activities is designed separately).
 - Country means are area-weighted (AWARE: consumption by watershed, shared by area); the published country factors
   weigh by grid cell, so they differ (AWARE Switzerland: 1.71 here). LC-IMPACT and AWARE 2.0 use their own.
 - LC-IMPACT's average approaches, the 95 % bounds of land stress, N directly to the sea, P from erosion, 100-year and

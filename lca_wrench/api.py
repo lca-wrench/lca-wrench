@@ -546,6 +546,12 @@ def post_sankey(body: SankeyIn):
     return run(s.sankey, body.id, body.amount, _method(body.method), body.cutoff, body.max_nodes)
 
 
+@app.post("/api/map")
+def post_map(body: CalcIn):
+    """Where the impact of a product arises, by country, for the map of its result (analysis.on_map)."""
+    return run(s.result_map, body.id, body.amount, _method(body.method))
+
+
 @app.post("/api/inventory")
 def post_inventory(body: InvIn):
     return run(s.inventory, body.id, body.amount, tuple(body.method) if body.method else None)

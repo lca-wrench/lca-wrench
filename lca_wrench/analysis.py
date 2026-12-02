@@ -140,6 +140,53 @@ def by_location(S: System, method: tuple, x: np.ndarray, by_col: np.ndarray | No
                                              "processes": int(np.count_nonzero(reg))}}
 
 
+def on_map(S: System, node_id: int, amount: float, method: tuple) -> dict:
+    """Where the impact of a product arises, for the map of its result: the impact by location (as by_location) per
+    country. A country's own part: its activities, a part of the country's and the points in it. Regions apart, and
+    spread over their countries with the weights their factors use (production volume, EXIOBASE output, GDP or equal).
+    Global, rest of the world and unknown codes have no country. Points: model processes with coordinates."""
+    x = S.supply({node_id: amount})
+    by_col = S.direct(method) * x
+    idx, places = S.map_places()
+    nz = np.flatnonzero(by_col)
+    per = np.bincount(idx[nz], weights=by_col[nz], minlength=len(places))
+    own: dict[str, float] = {}
+    spread: dict[str, float] = {}
+    region: dict[str, float] = {}
+    apart: dict[str, float] = {}
+    for k in np.flatnonzero(per):
+        p, v = places[k], float(per[k])
+        if p.kind == "country":
+            own[p.location] = own.get(p.location, 0.0) + v
+        elif p.kind in ("subnational", "point") and p.weights:
+            own[p.weights[0][0]] = own.get(p.weights[0][0], 0.0) + v
+        elif p.kind == "region" and p.weights:
+            region[p.location] = region.get(p.location, 0.0) + v
+            for c, w in p.weights:
+                spread[c] = spread.get(c, 0.0) + v * w
+        else:  # global, rest of the world, an unknown code, a point outside every country
+            apart[p.location] = apart.get(p.location, 0.0) + v
+    points = []
+    is_point = np.array([p.kind == "point" for p in places], dtype=bool)
+    cols = nz[is_point[idx[nz]]] if len(places) else nz[:0]
+    if len(cols):
+        ids = [int(S.col_ids[c]) for c in cols]
+        marks, info = regional.activity_marks(ids), node_info(ids)
+        for c, a in zip(cols, ids):
+            pt = (marks.get(a) or (None,))[0]
+            if pt:
+                points.append({"id": str(a), "name": info.get(a, {}).get("name", ""), "lat": pt[0], "lon": pt[1],
+                               "value": float(by_col[c])})
+        points.sort(key=lambda q: -abs(q["value"]))
+
+    def rows(d: dict) -> list[dict]:
+        return [{"location": k, "name": regions.name(k) if k else None, "value": v}
+                for k, v in sorted(d.items(), key=lambda kv: -abs(kv[1]))]
+
+    return {"score": float(by_col.sum()), "own": own, "spread": spread, "regions": rows(region), "apart": rows(apart),
+            "points": points[:500], "names": {c: regions.name(c) for c in {*own, *spread}}}
+
+
 def _brief(info: dict, nid: int, flow: bool = False) -> dict:
     n = info.get(nid, {"id": str(nid), "name": f"#{nid}", "location": None, "categories": ""})
     if flow:

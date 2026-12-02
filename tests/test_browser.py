@@ -256,6 +256,11 @@ def test_04_result_sankey_inventory(page):
     assert rows.count() >= 1
     for t in rows.all_inner_texts()[:20]:
         assert "carbon dioxide" in t.lower()
+    # the map: without the regionalization layer (not in the test project) the list by country, and the layer offered
+    page.click("[data-act=tab][data-k=karte]")
+    expect(page.locator("#main")).to_contain_text("Regionalisierungsschicht")
+    expect(page.locator("#main [data-act=odata-open]")).to_be_visible()
+    expect(page.locator("#main .tbl tr").first).to_be_visible()
 
 
 def test_04c_flows_without_factor_and_completion(page):

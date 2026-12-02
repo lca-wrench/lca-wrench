@@ -670,6 +670,13 @@ class System:
             how[len(pb.places):] = rf.how
         return idx, pb.places + pf.places, how
 
+    def map_places(self) -> tuple[np.ndarray, list]:
+        """Per column the index of its place, and the places, with the regions weighted as their factors would be
+        (production volume, EXIOBASE output …) whatever the method: where a result arises, on the map."""
+        pb, pf = self.bg.places(volumes=True), self.fg_places()
+        idx = np.concatenate([pb.index, pf.index + len(pb.places)]) if self.nf else pb.index
+        return idx, pb.places + pf.places
+
     def column_factors(self, method: tuple, col: int) -> np.ndarray:
         """The factor of every flow for the activity in column `col`: the normal factors, with those of its place."""
         c = self.cvec(method)

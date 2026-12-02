@@ -1042,6 +1042,7 @@ document.addEventListener('change', ev => {
       if (Number.isFinite(lat) && Number.isFinite(lon)) await setPoint(lat, lon);
     }
     else if (el.id === 'plSetLoc' && S.place) S.place.setLoc = el.checked;
+    else if (el.id === 'mapSpread') { S.mapSpread = el.checked; render(); }
     else if (el.dataset.pf) {
       const a = currentSheet();
       const r = await api('/api/models/process/update', { id: a.id, fields: { [el.dataset.pf]: el.value } }); await afterModelChange(); render();

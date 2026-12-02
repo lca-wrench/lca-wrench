@@ -932,6 +932,11 @@ def sankey(activity_id: int | str, amount: float, method: tuple, cutoff: float =
     return analysis.sankey(models.system_for(activity_id), int(activity_id), amount, tuple(method), cutoff, max_nodes)
 
 
+def result_map(activity_id: int | str, amount: float, method: tuple) -> dict:
+    """Where the impact of a product arises, by country (analysis.on_map)."""
+    return analysis.on_map(models.system_for(activity_id), int(activity_id), amount, tuple(method))
+
+
 def inventory(activity_id: int | str, amount: float, method: tuple | None = None) -> list[dict]:
     method = tuple(method) if method and tuple(method) in bd.methods else None
     return analysis.inventory(models.system_for(activity_id), int(activity_id), amount, method)

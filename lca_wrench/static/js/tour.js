@@ -63,7 +63,7 @@ const steps = () => {
     {
       view: 'ergebnis', prepare: 'result', target: ['[data-act=contrib][data-k=loc]', '.tabs'],
       title: t('Ergebnis nach Ort'),
-      text: t('«nach Ort» zeigt, an welchen Orten die Prozesse liegen, die ausstossen oder Ressourcen nutzen; mit Faktoren nach Ort auch, was diese ändern und wie sie gefunden wurden. Eine Region bekommt das Mittel ihrer Länder, gewichtet nach Produktionsmenge oder nach dem Output ihrer Branche in EXIOBASE. Hat die Methode solche Faktoren, schaltet sie ein Schalter beim Ergebnis zum Vergleich aus.'),
+      text: t('«nach Ort» zeigt, an welchen Orten die Prozesse liegen, die ausstossen oder Ressourcen nutzen; mit Faktoren nach Ort auch, was diese ändern und wie sie gefunden wurden. Eine Region bekommt das Mittel ihrer Länder, gewichtet nach Produktionsmenge oder nach dem Output ihrer Branche in EXIOBASE. Hat die Methode solche Faktoren, schaltet sie ein Schalter beim Ergebnis zum Vergleich aus. Der Reiter «Karte» zeigt es auf einer Karte der Länder.'),
     },
     {
       view: 'start', target: [['#tourBtn', '#explainBtn']],

@@ -396,6 +396,13 @@ kinds of receiving freshwater (neutral, alkaline, acidic), and a model process g
 its data sheet, else GLAM's average. GLAM's and Scherer et al.'s methods reach BAFU 2025's flows too (codes of their
 own) by the names of the flow mapping's ecoinvent flows, GLAM's also by CAS number, land use also by the flow's name.
 
+**Map of the result**: Result, Map colours each country by the impact of the activities there (as "by location"):
+its own activities, a part of the country's and the points in it; a region is spread over its countries with the
+weights that also average its factors (production volume, EXIOBASE output, GDP or equal), or listed apart; global and
+rest of the world have no country and stand in the list. Model processes with coordinates are points. The countries'
+shapes come from the regionalization layer; without it the tab shows the list and offers the layer. Code:
+`analysis.on_map`, `POST /api/map`.
+
 **Result by location**: Result, Contributions, "by location" lists the impact by the location of the activities that
 cause it, with what the factors by location change there and how each factor was found; also in the export. Details:
 [regional-factors.md](regional-factors.md).

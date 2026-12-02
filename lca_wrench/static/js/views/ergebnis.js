@@ -5,7 +5,10 @@ import { treeSvg, sankeySvg } from '../charts.js';
 import { loadCw, tCw } from './crosswalk.js';
 import { locale } from '../i18n.js';
 
-export const tabs = () => [['beitraege', t('Beiträge')], ['kategorien', t('Alle Kategorien')], ['einzelwert', t('Einzelwert')], ['sankey', t('Sankey')], ['lieferkette', t('Lieferkette')], ['inventar', t('Inventar')], ['profil', t('Umweltprofil')], ['warum', t('Warum anders?')], ['versionen', t('Versionen')], ['crosswalk', t('Andere Datenbank')]];
+// the map of a result: the world in the 2:1 frame of the layer's map (place.js draws it the same way)
+const MAP_W = 960, MAP_H = 480;
+
+export const tabs = () => [['beitraege', t('Beiträge')], ['karte', t('Karte')], ['kategorien', t('Alle Kategorien')], ['einzelwert', t('Einzelwert')], ['sankey', t('Sankey')], ['lieferkette', t('Lieferkette')], ['inventar', t('Inventar')], ['profil', t('Umweltprofil')], ['warum', t('Warum anders?')], ['versionen', t('Versionen')], ['crosswalk', t('Andere Datenbank')]];
 
 export async function loadErgebnis() {
   if (!S.fu) return;
@@ -16,6 +19,13 @@ export async function loadErgebnis() {
   }
   if (S.tab === 'lieferkette' && (!S.graph || S.graph._key !== key() + S.cutoff + S.depth)) {
     S.graph = await api('/api/graph', { ...base, cutoff: S.cutoff, depth: S.depth }); S.graph._key = key() + S.cutoff + S.depth;
+  }
+  if (S.tab === 'karte') {
+    if (!S.rmap || S.rmap._key !== key()) { S.rmap = await api('/api/map', base); S.rmap._key = key(); }
+    const k = JSON.stringify(S.st.regional?.layer || null);  // the countries' shapes, once per layer
+    if (S.st.regional?.layer?.ready && (!S.worldMap || S.worldMap._key !== k)) {
+      S.worldMap = await api(`/api/regional/map?west=-180&south=-90&east=180&north=90&width=${MAP_W}&height=${MAP_H}`); S.worldMap._key = k;
+    }
   }
   if (S.tab === 'warum' && (!S.why || S.why._key !== key())) { S.why = await api('/api/why', base); S.why._key = key(); }
   if (S.tab === 'kategorien') await loadCats();
@@ -165,7 +175,7 @@ export function vErgebnis() {
   </section>
   <nav class="tabs" role="tablist" aria-label="${t('Auswertungen')}">${tabs().filter(([k]) => (k !== 'profil' || S.st.profile_family) && (k !== 'warum' || (S.st.is_copy && S.st.changes.length)) && (k !== 'versionen' || !r?.model)).map(([k, l]) => `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-k="${k}">${l}</button>`).join('')}</nav>`;
   if (!r) return head;
-  return head + ({ beitraege: tBeitraege, kategorien: tKategorien, einzelwert: tEinzelwert, sankey: tSankey, lieferkette: tTree, inventar: tInventar, profil: tProfil, warum: tWarum, versionen: tVersionen, crosswalk: tCw })[S.tab]();
+  return head + ({ beitraege: tBeitraege, karte: tKarte, kategorien: tKategorien, einzelwert: tEinzelwert, sankey: tSankey, lieferkette: tTree, inventar: tInventar, profil: tProfil, warum: tWarum, versionen: tVersionen, crosswalk: tCw })[S.tab]();
 }
 
 function tBeitraege() {
@@ -175,6 +185,39 @@ function tBeitraege() {
     <div class="row" style="justify-content:space-between"><h3>${t('Wo entsteht die Wirkung?')}</h3>
       <div class="seg" role="group" aria-label="${t('Beiträge nach')}"><button data-act="contrib" data-k="act" aria-pressed="${mode === 'act'}">${t('nach Prozess')}</button><button data-act="contrib" data-k="flow" aria-pressed="${mode === 'flow'}">${t('nach Stoff')}</button><button data-act="contrib" data-k="loc" aria-pressed="${mode === 'loc'}">${t('nach Ort')}</button></div></div>
     ${mode === 'loc' ? locTable(r) : `<div class="bars">${mode === 'act' ? bars(r.by_activity, r.by_activity_rest, r.score, 'open') : bars(r.by_flow, r.by_flow_rest, r.score, null)}</div>`}
+  </section>`;
+}
+
+// where the impact arises, on a map of the countries (the regionalization layer's): per country its activities and the
+// points in it; a region spread over its countries with the weights of its factors, or listed apart (switch); global
+// and rest of the world have no country and stand in the list (analysis.on_map)
+function tKarte() {
+  const m = S.rmap, u = esc(S.calc.method_unit);
+  if (!m) return `<p class="muted">${t('Lädt …')}</p>`;
+  const spread = S.mapSpread !== false, val = { ...m.own };
+  if (spread) for (const [c, v] of Object.entries(m.spread)) val[c] = (val[c] || 0) + v;
+  const share = v => m.score ? pct(v / m.score) : '';
+  const max = Math.max(1e-300, ...Object.values(val).map(Math.abs));
+  const fill = v => !v ? 'var(--surface)' : `color-mix(in srgb, var(${v > 0 ? '--hot' : '--neg'}) ${Math.round(15 + 85 * Math.sqrt(Math.abs(v) / max))}%, var(${v > 0 ? '--hot-soft' : '--neg-soft'}))`;
+  const tip = (label, v) => `<title>${esc(label)}${v ? `: ${nf(v)} ${u} (${share(v)})` : ''}</title>`;
+  const pmax = Math.max(1e-300, ...m.points.map(p => Math.abs(p.value)));
+  const dot = p => `<circle cx="${((p.lon + 180) * MAP_W / 360).toFixed(1)}" cy="${((90 - p.lat) * MAP_H / 180).toFixed(1)}" r="${(3 + 7 * Math.sqrt(Math.abs(p.value) / pmax)).toFixed(1)}" style="fill:var(${p.value < 0 ? '--neg' : '--fg'})">${tip(p.name, p.value)}</circle>`;
+  const ready = S.st.regional?.layer?.ready, shapes = ready && S.worldMap?.countries;
+  const map = shapes ? `<div class="rmap"><svg viewBox="0 0 ${MAP_W} ${MAP_H}" role="img" aria-label="${t('Karte der Wirkung nach Land')}">${shapes.map(c => `<path d="${c.d}" fill-rule="evenodd" style="fill:${fill(val[c.code])}">${tip(m.names[c.code] || c.code, val[c.code])}</path>`).join('')}${m.points.map(dot).join('')}</svg></div>
+      <div class="maplegend"><span>${t('kleiner')}</span><span class="ramp"></span><span>${t('grösser')}</span>${m.points.length ? `<span class="muted">· ${t('Punkte: Prozesse mit Koordinaten')}</span>` : ''}${Object.values(val).some(v => v < 0) ? `<span class="muted">· ${t('blau: Gutschrift')}</span>` : ''}</div>`
+    : ready ? `<p class="muted">${t('Lädt …')}</p>`
+      : `<div class="warnbox" style="align-items:center"><span>${t('Die Karte zeichnet die Länder der Regionalisierungsschicht; sie ist noch nicht geladen.')}</span><button class="btn small" data-act="odata-open">${t('Offene Daten herunterladen …')}</button></div>`;
+  const list = (rows, label) => rows.length ? `<h3>${label}</h3><div class="tblwrap"><table class="tbl"><tbody>${rows.map(x => `<tr><td class="nw">${esc(x.location || '–')}</td><td class="muted">${esc(x.name || '')}</td><td class="num nw">${nf(x.value)} ${u}</td><td class="num nw muted">${share(x.value)}</td></tr>`).join('')}</tbody></table></div>` : '';
+  const countries = Object.entries(val).filter(([, v]) => v).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([c, v]) => ({ location: c, name: m.names[c], value: v }));
+  const more = countries.length - 15;
+  return `${explain(t('<b>Wo</b> entsteht die Wirkung? Jedes Land ist nach der Wirkung der Prozesse dort gefärbt: ihre direkten Emissionen und Ressourcennutzungen in der ganzen Lieferkette, wie «nach Ort» bei den Beiträgen. Eine Region wie RER wird auf ihre Länder verteilt, mit den Gewichten, mit denen auch ihre Faktoren gemittelt werden; global (GLO) und Rest der Welt (RoW) haben kein Land und stehen in der Liste. Punkte sind Prozesse eigener Modelle mit Koordinaten.'))}
+  <section class="card" style="display:flex;flex-direction:column;gap:12px">
+    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h3>${t('Wo entsteht die Wirkung?')}</h3>
+      <label class="row" style="gap:6px;font-size:13.5px" title="${t('Eine Region (z.B. RER) wird mit den Gewichten auf ihre Länder verteilt, mit denen auch ihre Faktoren gemittelt werden: Produktionsmenge, Output ihrer Branche in EXIOBASE, BIP oder gleich. Ausgeschaltet zeigt die Karte nur Länder und Punkte; die Regionen stehen in der Liste.')}"><input type="checkbox" id="mapSpread" ${spread ? 'checked' : ''}> ${t('Regionen auf ihre Länder verteilen')}</label></div>
+    ${map}
+    ${list(countries.slice(0, 15), t('Länder'))}${more > 0 ? `<p class="muted" style="font-size:13px;margin:0">${t('{n} weitere Länder', { n: nf(more) })}</p>` : ''}
+    ${spread ? '' : list(m.regions, t('Regionen'))}
+    ${list(m.apart, t('Ohne Land (global, Rest der Welt)'))}
   </section>`;
 }
 

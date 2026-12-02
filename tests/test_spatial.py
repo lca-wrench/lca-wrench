@@ -504,3 +504,24 @@ def test_point_of_a_process_with_several_products(layer, unit_method, co2):  # n
         assert regional.point_of(bd.get_node(id=q)._data) == (46.5, 7.0)
     finally:
         models.delete_database(db)
+
+
+def test_points_on_the_result_map(layer, unit_method, co2):  # noqa: F811
+    """A model process with coordinates is a point on the map of its result, and counts for the country it lies in
+    (CH), not for its location code (DE)."""
+    from lca_wrench import analysis
+
+    db = "zz-spatial-map"
+    bd.projects.set_current(TEST_PROJECT)
+    if db in bd.databases:
+        models.delete_database(db)
+    models.create_database(db)
+    try:
+        p = int(models.create_process(db, "Trocknen", "kilogram", "DE", lat=46.5, lon=7.0))
+        models.add_exchange(p, co2[0], 1.0)
+        m = analysis.on_map(models.system(), p, 1.0, unit_method)
+        assert [(q["id"], q["lat"], q["lon"]) for q in m["points"]] == [(str(p), 46.5, 7.0)]
+        assert m["points"][0]["value"] == pytest.approx(m["score"], rel=1e-12)
+        assert list(m["own"]) == ["CH"] and m["own"]["CH"] == pytest.approx(m["score"], rel=1e-12)
+    finally:
+        models.delete_database(db)
