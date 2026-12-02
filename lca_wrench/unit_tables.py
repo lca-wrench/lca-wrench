@@ -836,13 +836,15 @@ def _water_flows() -> tuple[list[tuple], dict[int, tuple[float, str | None]]]:
         if not signs:
             continue
         flows: dict[int, tuple[float, str | None]] = {fid: (s, None) for fid, s in signs.items()}
+        databases(signs)
+        home = {fid: db_of.get(fid, "") for fid in signs}  # the list of each flow: a copy's is its generic flow's
         for generic, loc, _cf, copy in regional._copies(normal):
             if generic in signs:  # a country copy ("Water, AT"): that country's water
                 flows[copy] = (signs[generic], loc)
-        databases(flows)
+                home[copy] = home[generic]
         by_list: dict[str, dict] = {}
         for fid, v in flows.items():
-            by_list.setdefault(db_of.get(fid, ""), {})[fid] = v
+            by_list.setdefault(home[fid], {})[fid] = v
         for db, f in by_list.items():
             n = sum(1 for _s, home in f.values() if home is None)
             if n > (best[db][2] if db in best else 0):
@@ -852,7 +854,7 @@ def _water_flows() -> tuple[list[tuple], dict[int, tuple[float, str | None]]]:
         out.update(f)
     named = _water_by_name()  # the lists without such a method
     databases(named)
-    out.update({fid: v for fid, v in named.items() if db_of.get(fid) not in best})
+    out.update({fid: v for fid, v in named.items() if fid not in out and db_of.get(fid) not in best})
     return sorted({m for m, _f, _n in best.values()}), out
 
 
