@@ -1,6 +1,6 @@
 // Modal dialogs: search picker, method picker, target chooser, new project / import.
 'use strict';
-import { S, $, api, esc, mKey, methodLabel, familyLabel, regionalFamilies, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
+import { S, $, api, esc, mKey, methodLabel, familyLabel, regionalFamilies, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
 import { locList } from './views/daten.js';
 import { placeHtml, mountPlace } from './place.js';
 
@@ -150,8 +150,16 @@ function pickerHtml() {
     <div class="reslist pklist">${list}</div>`;
 }
 
+// the method picker again once the resolutions came, the filter field keeping its focus and caret
+export function refreshPicker() {
+  if (!S.mpicker) return;
+  const pos = document.activeElement?.id === 'mpQ' ? document.activeElement.selectionStart : null;
+  renderDialog();
+  if (pos !== null) { const box = $('mpQ'); box?.focus(); box?.setSelectionRange(pos, pos); }
+}
+
 function methodHtml() {
-  const mp = S.mpicker;
+  const mp = S.mpicker, shown = [];
   const q = mp.q.trim().toLowerCase();
   const fams = [...new Set(S.st.methods.map(m => m.family))].sort((a, b) => a === 'Werkbank' ? -1 : b === 'Werkbank' ? 1 : a.localeCompare(b));
   const group = f => {
@@ -159,14 +167,16 @@ function methodHtml() {
     if (!ms.length) return '';
     const nSel = ms.filter(m => mp.sel.has(mKey(m.id))).length;
     const open = q || mp.open.has(f) || f === 'Werkbank' || fams.length < 4;
+    if (open) shown.push(...ms);
     return `<details class="mfam" ${open ? 'open' : ''} data-fam="${esc(f)}"><summary><span>${esc(familyLabel(f))}</span><span class="muted">${nSel}/${ms.length}</span>
       <button class="linkbtn" data-act="mp-all" data-k="${esc(f)}">${nSel === ms.length ? t('keine') : t('alle')}</button></summary>
-      ${ms.map(m => `<label class="mrow"><input type="checkbox" data-mp='${esc(mKey(m.id))}' ${mp.sel.has(mKey(m.id)) ? 'checked' : ''}> <span>${esc(methodLabel(m))}</span> <span class="muted">${esc(m.unit)}</span></label>`).join('')}</details>`;
+      ${ms.map(m => `<label class="mrow"><input type="checkbox" data-mp='${esc(mKey(m.id))}' ${mp.sel.has(mKey(m.id)) ? 'checked' : ''}> <span>${esc(methodLabel(m))}</span> <span class="muted">${esc(m.unit)}</span>${S.res?.[mKey(m.id)] ? ` <span title="${esc(resolutionText(S.res[mKey(m.id)]))}">${RES_SYMBOL[S.res[mKey(m.id)].level]}</span>` : ''}</label>`).join('')}</details>`;
   };
   // standard methods, then the regionalized ones as a section of their own
   const reg = regionalFamilies(), head = label => `<div class="eyebrow" style="margin:10px 0 4px">${label}</div>`;
   const std = fams.filter(f => !reg.has(f)).map(group).join(''), rg = fams.filter(f => reg.has(f)).map(group).join('');
   const groups = rg ? (std ? head(t('Standardmethoden')) + std : '') + head(t('Regionalisierte Methoden')) + rg : std;
+  ensureResolution(shown, refreshPicker);  // the symbols of the families shown open
   return `<div class="dlghead"><h2>${t('Wirkungsmethoden wählen')}</h2>${closeBtn()}</div>
     <input type="search" id="mpQ" value="${esc(mp.q)}" placeholder="${t('Filtern, z.B. climate, water')}" aria-label="${t('Methoden filtern')}">
     <div class="mlist">${groups || `<p class="empty">${t('Keine Methode passt.')}</p>`}</div>

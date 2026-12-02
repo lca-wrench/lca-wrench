@@ -773,3 +773,16 @@ def test_result_on_the_map(methods, co2):
         assert m["names"]["DE"] and not m["points"]
     finally:
         models.delete_database(MODEL_DB)
+
+
+def test_resolution_of_methods(methods):
+    """Each method's spatial resolution, for the symbol in the method selection: by country where it has factors by
+    location, else global; through the API in the order asked, None for a method the project does not have."""
+    bd.projects.set_current(TEST_PROJECT)
+    r = regional.resolution(M_ROWS)
+    assert r["level"] == "country" and r["places"] >= 1 and not r["units"]
+    plain = next(m for m in sorted(bd.methods) if m[0] == "Werkbank")  # derived from UBP: no factors by location
+    assert regional.resolution(plain)["level"] == "global"
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as client:
+        res = client.post("/api/methods/resolution", json={"methods": [list(M_ROWS), list(plain), ["no", "such"]]})
+    assert [x and x["level"] for x in res.json()["resolution"]] == ["country", "global", None]

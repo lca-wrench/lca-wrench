@@ -28,7 +28,7 @@ const steps = () => {
     {
       view: 'start', target: ['[data-act=odata-open]'],
       title: t('Regionalisierte Methoden'),
-      text: t('Manche Faktoren hängen davon ab, wo ein Prozess liegt: Wasserknappheit, Landnutzung, Feinstaub, Versauerung, Eutrophierung, Toxizität. «Offene Daten herunterladen …» holt die Regionalisierungsschicht und die Faktoren von AWARE, LC-IMPACT, GLAM, Feinstaub und Landnutzung, einzeln oder alle auf einmal. Daraus werden Methoden in diesem Projekt; in der Auswahl der Methoden stehen sie unter «Regionalisierte Methoden».'),
+      text: t('Manche Faktoren hängen davon ab, wo ein Prozess liegt: Wasserknappheit, Landnutzung, Feinstaub, Versauerung, Eutrophierung, Toxizität. «Offene Daten herunterladen …» holt die Regionalisierungsschicht und die Faktoren von AWARE, LC-IMPACT, GLAM, Feinstaub und Landnutzung, einzeln oder alle auf einmal. Daraus werden Methoden in diesem Projekt; in der Auswahl der Methoden stehen sie unter «Regionalisierte Methoden». Ein Symbol bei jeder Methode zeigt ihre Auflösung: 🌐 global, 🏳 nach Land, 🗺 nach räumlicher Einheit.'),
     },
     {
       view: 'daten', prepare: 'sheet', target: ['.plist', '.dataview'],

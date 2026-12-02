@@ -386,7 +386,11 @@ the layer (the LCA Wrench site data: 17 methods with their own country factors, 
 sub-continental zone; [regional-factors.md](regional-factors.md)) and AWARE 1.2 per watershed from WULCA's own server
 (its page names no licence; LCA Wrench fetches it there and does not redistribute it). The JRC's EF 3.1 workbook and
 GLAM's researcher workbooks are listed with a link. The methods written from these data (tables by spatial unit, GLAM)
-form a section of their own, "Regionalized methods", in every method selection. Per impact category:
+form a section of their own, "Regionalized methods", in every method selection. A symbol at each method shows the
+spatial resolution of its factors: 🌐 global, 🏳 by country (rows with a location, country copies of flows, the JRC's
+workbook), 🗺 by spatial unit of the regionalization layer (watershed, ecoregion, unit; with the source's native
+resolution for LC-IMPACT and AWARE 2.0); the result shows it as a chip (`regional.resolution`,
+`POST /api/methods/resolution`). Per impact category:
 [regional-data.md](regional-data.md).
 
 **GLAM by freshwater type and by country**: Start → Add methods reads GLAM's workbooks (UNEP Life Cycle Initiative,

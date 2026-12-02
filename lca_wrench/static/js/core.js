@@ -50,6 +50,34 @@ export const methodInfo = (m = S.method) => S.st.methods.find(x => mKey(x.id) ==
 const LCA_WRENCH_METHODS = { Klimawandel: () => t('Klimawandel'), 'Umweltbelastungspunkte gesamt': () => t('Umweltbelastungspunkte gesamt') };
 export const methodLabel = m => { if (m.family !== 'Werkbank') return m.name; const n = m.name.split(' · ')[0]; return LCA_WRENCH_METHODS[n] ? LCA_WRENCH_METHODS[n]() : n; };
 export const familyLabel = f => f === 'Werkbank' ? t('Empfohlen') : f;
+// the spatial resolution of a method's factors (regional.resolution): a symbol, and in words
+export const RES_SYMBOL = { global: '🌐', country: '🏳', units: '🗺' };
+export const resolutionShort = r => r.level === 'units' ? t('räumliche Einheit') : r.level === 'country' ? t('nach Land') : t('global');
+export function resolutionText(r) {
+  if (!r) return '';
+  const names = { watershed: t('Einzugsgebiete'), ecoregion: t('Ökoregionen'), marine: t('Meeres-Ökoregionen'), fishing: t('Fanggebiete'), unit: t('Einheiten der Schicht') };
+  const base = r.level === 'units' ? t('nach räumlicher Einheit ({levels})', { levels: Object.keys(r.units || {}).map(k => names[k] || k).join(', ') })
+    : r.level === 'country' ? t('nach Land ({n} Orte)', { n: r.places }) : t('global');
+  return base + (r.native ? ' · ' + t('Quelle: {native}', { native: r.native }) : '') + (r.classes ? ' · ' + t('Metalle nach Gewässertyp') : '');
+}
+// a result's method, from its summary of factors by location (regional.summary)
+export const resolutionOfSummary = g => !g?.available ? { level: 'global' }
+  : Object.keys(g.units || {}).length ? { level: 'units', units: g.units } : g.locations ? { level: 'country', places: g.locations }
+    : { level: 'global', classes: !!Object.keys(g.classes || {}).length };
+// the resolutions of methods not asked yet, then `after` (a render); one request at a time, cached in S.res
+let resBusy = false;
+export async function ensureResolution(ms, after) {
+  S.res = S.res || {};
+  const miss = ms.filter(m => !(mKey(m.id) in S.res));
+  if (!miss.length || resBusy) return;
+  resBusy = true;
+  try {
+    const r = await api('/api/methods/resolution', { methods: miss.map(m => m.id) });
+    miss.forEach((m, i) => { S.res[mKey(m.id)] = r.resolution[i]; });
+  } catch (_) { miss.forEach(m => { S.res[mKey(m.id)] = null; }); }  // then shown without a symbol
+  finally { resBusy = false; }
+  after?.();
+}
 // regionalized methods (tables by spatial unit, GLAM; marked by the server) form a section of their own
 export const regionalFamilies = () => new Set(S.st.methods.filter(m => m.regional).map(m => m.family));
 export function familyOptions(fams, sel) {

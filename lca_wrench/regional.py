@@ -790,6 +790,23 @@ def table_rows(method: tuple) -> list[dict]:
 LOADABLE = {"water", "land", "acidification", "eutrophication"}
 
 
+def resolution(method: tuple) -> dict:
+    """The spatial resolution of a method's factors, for the symbol in the method selection: "units" (by spatial unit
+    of the regionalization layer: watershed, ecoregion, unit …), else "country" (by country or region: rows with a
+    location, country copies of flows, the JRC's workbook), else "global" (one factor everywhere). With the levels and
+    the number of places, whether metals go by freshwater type (GLAM), and a written table's native resolution."""
+    import bw2data as bd
+
+    T = table(method)
+    link = (bd.methods.get(tuple(method)) or {}).get("lca_wrench_units") or {}
+    units, places = (T.units(), len(T.locations())) if T else ({}, 0)
+    out = {"level": "units" if units else "country" if places else "global", "units": units, "places": places,
+           "classes": bool(T and T.units(classes=True))}
+    if isinstance(link, dict) and link.get("native"):
+        out["native"] = link["native"]
+    return out
+
+
 def summary(method: tuple) -> dict:
     """For the result: does the method have factors by location, is it on, how many flows and places, which loaded
     files it uses, and whether loading the EF 3.1 workbook could add some."""

@@ -221,6 +221,10 @@ class FlowmapIn(BaseModel):
     enabled: bool
 
 
+class ResolutionIn(BaseModel):
+    methods: list[list[str]] = Field(default_factory=list, max_length=5000)
+
+
 class NameIn(BaseModel):
     name: str
 
@@ -544,6 +548,12 @@ def post_graph(body: GraphIn):
 @app.post("/api/sankey")
 def post_sankey(body: SankeyIn):
     return run(s.sankey, body.id, body.amount, _method(body.method), body.cutoff, body.max_nodes)
+
+
+@app.post("/api/methods/resolution")
+def post_methods_resolution(body: ResolutionIn):
+    """The spatial resolution of methods' factors: global, by country, or by spatial unit (regional.resolution)."""
+    return run(s.method_resolutions, [tuple(m) for m in body.methods])
 
 
 @app.post("/api/map")

@@ -525,3 +525,9 @@ def test_points_on_the_result_map(layer, unit_method, co2):  # noqa: F811
         assert list(m["own"]) == ["CH"] and m["own"]["CH"] == pytest.approx(m["score"], rel=1e-12)
     finally:
         models.delete_database(db)
+
+
+def test_resolution_by_unit(unit_method):
+    """A method with factors by watershed has the resolution of spatial units."""
+    r = regional.resolution(unit_method)
+    assert r["level"] == "units" and set(r["units"]) == {"watershed"}

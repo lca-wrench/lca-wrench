@@ -120,6 +120,7 @@ def test_01_start_and_tour(page):
     assert {"Regionalisierte Methoden", "Ort auf der Karte", "Ergebnis nach Ort"} <= set(titles), titles
     page.click("[data-tour=skip]")
     expect(tour).to_have_count(0)
+    expect(page.locator("#methSel")).to_contain_text("🌐")  # the resolution of the categories: global here
     page.click("#rail [data-k=start]")
     expect(page.locator("h1")).to_contain_text("Modellieren und rechnen")
     expect(page.locator(".hero h2")).to_have_text(TEST_PROJECT)

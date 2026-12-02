@@ -1,6 +1,6 @@
 // LCA Wrench UI: plain JS modules, talks to the local FastAPI service.
 'use strict';
-import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
+import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, RES_SYMBOL, resolutionText, ensureResolution, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
 import { setLang } from './i18n.js';
 import { vStart } from './views/start.js';
 import { vDaten } from './views/daten.js';
@@ -12,7 +12,7 @@ import { loadCw, traceSpec } from './views/crosswalk.js';
 import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, openNewProject, openPlacePicker, openOpenData } from './dialogs.js';
+import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData } from './dialogs.js';
 import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
@@ -117,6 +117,9 @@ async function afterProjectChange() {
 // ---------- data loading ----------
 async function loadState(st) {
   S.st = st || await api('/api/state');
+  // the methods' resolutions are asked again when the methods or the regional data change
+  const rk = JSON.stringify([S.st.project, S.st.methods.length, S.st.unit_tables, S.st.glam, S.st.regional]);
+  if (S.resKey !== rk) { S.res = {}; S.resKey = rk; }
   if (!S.method || !S.st.methods.some(m => mKey(m.id) === mKey(S.method))) S.method = S.st.default_method;
   const models = S.st.databases.filter(d => d.role === 'model');
   if (!models.some(d => d.name === S.mdb)) { S.mdb = models[0]?.name || null; S.msel = null; S.mact = null; }
@@ -224,8 +227,12 @@ function renderTop() {
   const fam = methodInfo().family || fams[0];
   const allCats = S.view === 'ergebnis' && S.tab === 'kategorien' && S.cats.a === fam && !S.cats.b && !S.cats.topic;
   $('famSel').innerHTML = familyOptions(fams, fam);
-  $('methSel').innerHTML = `<option value="*" ${allCats ? 'selected' : ''}>${t('Alle Kategorien')}</option>` + listed.filter(m => m.family === fam).map(m =>
-    `<option value='${esc(mKey(m.id))}' ${!allCats && mKey(m.id) === mKey(S.method) ? 'selected' : ''}>${esc(methodLabel(m))} (${esc(m.unit)})${mark(m)}</option>`).join('');
+  // each category with the symbol of its resolution (global, by country, by spatial unit), asked once per family
+  const fms = listed.filter(m => m.family === fam), res = m => S.res?.[mKey(m.id)];
+  $('methSel').innerHTML = `<option value="*" ${allCats ? 'selected' : ''}>${t('Alle Kategorien')}</option>` + fms.map(m =>
+    `<option value='${esc(mKey(m.id))}' ${!allCats && mKey(m.id) === mKey(S.method) ? 'selected' : ''} title="${esc(resolutionText(res(m)))}">${esc(methodLabel(m))} (${esc(m.unit)})${res(m) ? ' ' + RES_SYMBOL[res(m).level] : ''}${mark(m)}</option>`).join('');
+  $('methSel').title = t('Auflösung der Faktoren: 🌐 global · 🏳 nach Land · 🗺 nach räumlicher Einheit (Regionalisierungsschicht)');
+  if (S.st.project) ensureResolution(fms, render);
   const bg = S.st.background, bgBox = $('bgBox');
   if (bgBox) {
     bgBox.hidden = !bg || bg.options.length < 2;
@@ -1143,6 +1150,7 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('toggle', ev => {
   const d = ev.target; if (d.classList?.contains('mfam') && S.mpicker) { d.open ? S.mpicker.open.add(d.dataset.fam) : S.mpicker.open.delete(d.dataset.fam); }
+  if (d.classList?.contains('mfam') && S.mpicker && d.open) ensureResolution(S.st.methods.filter(m => m.family === d.dataset.fam), refreshPicker);
 }, true);
 $('dlg').addEventListener('close', () => { S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = null; });
 // Esc must not hide a running copy or import

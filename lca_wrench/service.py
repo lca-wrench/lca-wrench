@@ -932,6 +932,12 @@ def sankey(activity_id: int | str, amount: float, method: tuple, cutoff: float =
     return analysis.sankey(models.system_for(activity_id), int(activity_id), amount, tuple(method), cutoff, max_nodes)
 
 
+def method_resolutions(methods: list[tuple]) -> dict:
+    """The spatial resolution of each method's factors (regional.resolution), in the order asked; None for a method
+    the project does not have."""
+    return {"resolution": [regional.resolution(m) if m in bd.methods else None for m in methods]}
+
+
 def result_map(activity_id: int | str, amount: float, method: tuple) -> dict:
     """Where the impact of a product arises, by country (analysis.on_map)."""
     return analysis.on_map(models.system_for(activity_id), int(activity_id), amount, tuple(method))
