@@ -138,7 +138,7 @@ background itself, d is just that product.
   first ("Heavy fuel oil" → Heavy Fuel Oil, "Petrol" → Motor Gasoline), else its main product. Region: the region
   matching of Peng & Pfister (2023); a location covering several regions (GLO, RER, RoW) takes the one with the largest
   production of the sector. Checked on all datasets of BAFU 2025 (90 % by name rules, the rest by category), BAFU 2026
-  (90 % by name rules) and ecoinvent 3.9.1 (99.9 % by ISIC), and against the EXIOBASE 3.8.2 tables of 2022 (all 163
+  (90 % by name rules) and ecoinvent 3.9.1 (by ISIC), and against the EXIOBASE 3.8.2 tables of 2022 (all 163
   industry and 200 product names recognised).
 
   The amount is converted into million euro with the price of the product: ecoinvent's property "price" (EUR 2005, not
