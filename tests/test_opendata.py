@@ -90,7 +90,7 @@ def test_glam_workbooks(flows, monkeypatch):  # noqa: F811
 
 def test_catalogue_and_api(cleanup, monkeypatch):  # noqa: F811
     bd.projects.set_current(TEST_PROJECT)
-    c = TestClient(app, base_url="http://127.0.0.1")
+    c = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
     cat = c.get("/api/opendata").json()
     assert [s["id"] for s in cat["sources"]] == ["layer", "pm", "landuse", "glam", "sitedata"]
     assert all(s["licence"] == "CC BY 4.0" and s["size"] > 0 and (s["doi"] or s["url"]) for s in cat["sources"])

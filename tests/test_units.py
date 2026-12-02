@@ -161,7 +161,7 @@ def test_table_by_watershed(layer, tmp_path, cleanup):  # noqa: F811
 
 
 def test_api(layer, tmp_path, cleanup):  # noqa: F811
-    c = TestClient(app, base_url="http://127.0.0.1")
+    c = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
     r = c.post("/api/units/load?name=6_CFs_LCI-LCIA_universal_matching_polygons.csv", content=pm_csv(tmp_path).read_bytes())
     assert r.status_code == 200 and r.json()["written"]["count"] == 3
     assert r.json()["state"]["unit_tables"]["methods"] == 3
@@ -277,7 +277,7 @@ def test_aware_method_of_its_own(layer, tmp_path, water_copy, cleanup):  # noqa:
 
     x = water_copy
     w, r, copy = x["w"], x["r"], x["copy"]
-    res = TestClient(app, base_url="http://127.0.0.1").post(
+    res = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}).post(
         "/api/units/load?name=AWARE_watersheds_v12_20240531.xlsx", content=aware_xlsx(tmp_path).read_bytes()).json()
     assert res["written"]["methods"] == [list(unit_tables.AWARE_METHOD)] and res["written"]["without"] == []
     assert [f["methods"] for f in res["state"]["unit_tables"]["files"]] == [1]

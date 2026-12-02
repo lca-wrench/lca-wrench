@@ -543,7 +543,9 @@ _marks: dict = {}  # (project, database) -> (modified, {activity id: (point, cla
 def activity_marks(act_ids, databases=None) -> dict[int, tuple]:
     """{activity id: ((lat, lon) or None, classes)} of the activities that have coordinates (``lca_wrench_lat``,
     ``lca_wrench_lon``, WGS84) or a class (``lca_wrench_freshwater``) in their data. Only models are read: LCA Wrench
-    gives coordinates and classes to processes of models only. A database is read once per change of it."""
+    gives coordinates and classes to processes of models only. A product of a process with several products
+    (functional.py) is a column of its own in the calculation: it gets its process's marks. A database is read once
+    per change of it."""
     import bw2data as bd
     from bw2data.backends import ActivityDataset as AD
 
@@ -565,11 +567,16 @@ def activity_marks(act_ids, databases=None) -> dict[int, tuple]:
         with _lock:
             hit = _marks.get(k)
         if not hit or hit[0] != stamp:
-            found = {}
-            for i, data in AD.select(AD.id, AD.data).where(AD.database == db).tuples().iterator():
+            found, by_code, products = {}, {}, []
+            for i, code, data in AD.select(AD.id, AD.code, AD.data).where(AD.database == db).tuples().iterator():
                 pt, cl = point_of(data), classes_of(data)
                 if pt or cl:
-                    found[i] = (pt, cl)
+                    found[i] = by_code[code] = (pt, cl)
+                elif isinstance(data, dict) and data.get("processor"):
+                    products.append((i, tuple(data["processor"])))
+            for i, (proc_db, proc_code) in products:  # a product: the place of its process
+                if proc_db == db and proc_code in by_code:
+                    found[i] = by_code[proc_code]
             hit = (stamp, found)
             with _lock:
                 _marks[k] = hit
