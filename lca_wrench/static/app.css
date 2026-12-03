@@ -429,3 +429,8 @@ label.row > input[type=checkbox],label.row > input[type=radio]{flex:none;margin-
    browser versions); the Start cards (inline padding, hence !important) and their table fit */
 @media (max-width:400px){.topbtns{gap:4px}.topbtns .btn{padding:4px 6px;flex:0 1 auto}.hero .card{padding:16px !important}.hero .tbl td.nw{white-space:normal}}
 @media (min-width:340px) and (max-width:400px){.topbtns{flex-wrap:nowrap}}
+
+/* the method and impact category in the head of the result: as wide as their names, within limits; on a phone each
+   takes a row of its own */
+.rpick select{max-width:280px}
+@media (max-width:760px){.rpick{flex:1 1 100%}.rpick select{width:100%;max-width:100%}}

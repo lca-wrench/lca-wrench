@@ -2,7 +2,7 @@
 // background database (another project or this one). Each background dataset the product uses directly gets a
 // counterpart: saved, by code, or suggested by name; the user confirms or changes it.
 'use strict';
-import { S, esc, nf, pct, explain, methodLabel, api, spellingNote, t } from '../core.js';
+import { S, esc, nf, sci, pct, explain, methodLabel, api, spellingNote, t } from '../core.js';
 import { locList } from './daten.js';
 
 export async function loadCw() {
@@ -101,7 +101,7 @@ function traceRows(path, depth, max) {
     const ratio = x.ratio === null || x.ratio === undefined ? '–' : t('{x}×', { x: nf(x.ratio) });
     return `<tr class="sub">
       <td></td><td style="${pad}">${x.kind === 'pair' ? toggle(p, open) : ''}${what}</td>
-      <td class="num nw" style="text-align:right">${sign(x.diff)}${nf(Math.abs(x.diff))}</td>
+      <td class="num nw" style="text-align:right">${sign(x.diff)}${sci(Math.abs(x.diff))}</td>
       <td><div class="share"><div class="t"><i class="${x.diff < 0 ? 'neg' : 'hot'}" style="width:${Math.abs(x.diff) / max * 100}%"></i></div><span>${x.share === null ? '' : pct(x.share)}</span></div></td>
       <td class="num nw" style="text-align:right">${ratio}</td>
       <td class="num nw" style="text-align:right">${pct(x.cumulative)}</td><td></td></tr>` + (open ? traceRows(p, depth + 1, max) : '');
@@ -124,7 +124,7 @@ function drivers(w, ml) {
     const path = `r${x.row}`, deeper = r && r.match && x.kind === 'dataset';
     return `<tr class="${x.cumulative - x.gross_share < 0.8 || S.cw.trace[path] ? '' : 'muted'}">
       <td class="num">${n + 1}</td><td>${deeper ? toggle(path, !!S.cw.trace[path]) : ''}${what}</td>
-      <td class="num nw" style="text-align:right">${sign(x.diff)}${nf(Math.abs(x.diff))}</td>
+      <td class="num nw" style="text-align:right">${sign(x.diff)}${sci(Math.abs(x.diff))}</td>
       <td><div class="share"><div class="t"><i class="${x.diff < 0 ? 'neg' : 'hot'}" style="width:${Math.abs(x.diff) / max * 100}%"></i></div><span>${x.share === null ? '' : pct(x.share)}</span></div></td>
       <td class="num nw" style="text-align:right" title="${t('Wirkung pro Einheit dort geteilt durch hier')}">${ratio}</td>
       <td class="num nw" style="text-align:right">${pct(x.cumulative)}</td>
@@ -161,18 +161,18 @@ export function tCw() {
   const rows = w.rows.map((r, i) => {
     const m = r.match;
     const line = `<tr class="${c.open === r.key ? 'sel' : ''}">
-      <td><b>${esc(r.name)}</b> <span class="muted">${esc(r.location || '')}</span><br><span class="muted" style="font-size:12.5px">${nf(r.amount)} ${esc(r.unit || '')}${r.database !== srcDb ? ' · ' + esc(r.database) : ''}</span></td>
-      <td class="num nw" style="text-align:right">${nf(r.score_a)}${bar(r.score_a, 'hot')}</td>
-      <td>${m ? `<b>${esc(m.name)}</b> <span class="muted">${esc(m.location || '')}</span><br><span class="muted" style="font-size:12.5px">${nf(m.amount)} ${esc(m.unit || '')}${m.factor !== 1 ? ' · ' + t('Faktor {f}', { f: nf(m.factor) }) : ''}</span>` : r.pending ? `<b>${esc(r.pending.name)}</b> <span class="muted">${esc(r.pending.location || '')}</span><br><span class="chip hot">${t('Preis fehlt')}</span>` : `<span class="muted">${r.problem ? t('Einheit {u} passt nicht', { u: esc(r.problem) }) : '–'}</span>`} ${originChip(r)}${proxyNote(r)}</td>
-      <td class="num nw" style="text-align:right">${m ? nf(r.score_b) : '–'}${m ? bar(r.score_b, '') : ''}</td>
-      <td class="num nw" style="text-align:right">${m ? sign(r.score_b - r.score_a) + nf(Math.abs(r.score_b - r.score_a)) : ''}</td>
+      <td><b>${esc(r.name)}</b> <span class="muted">${esc(r.location || '')}</span><br><span class="muted" style="font-size:12.5px">${sci(r.amount)} ${esc(r.unit || '')}${r.database !== srcDb ? ' · ' + esc(r.database) : ''}</span></td>
+      <td class="num nw" style="text-align:right">${sci(r.score_a)}${bar(r.score_a, 'hot')}</td>
+      <td>${m ? `<b>${esc(m.name)}</b> <span class="muted">${esc(m.location || '')}</span><br><span class="muted" style="font-size:12.5px">${sci(m.amount)} ${esc(m.unit || '')}${m.factor !== 1 ? ' · ' + t('Faktor {f}', { f: nf(m.factor) }) : ''}</span>` : r.pending ? `<b>${esc(r.pending.name)}</b> <span class="muted">${esc(r.pending.location || '')}</span><br><span class="chip hot">${t('Preis fehlt')}</span>` : `<span class="muted">${r.problem ? t('Einheit {u} passt nicht', { u: esc(r.problem) }) : '–'}</span>`} ${originChip(r)}${proxyNote(r)}</td>
+      <td class="num nw" style="text-align:right">${m ? sci(r.score_b) : '–'}${m ? bar(r.score_b, '') : ''}</td>
+      <td class="num nw" style="text-align:right">${m ? sign(r.score_b - r.score_a) + sci(Math.abs(r.score_b - r.score_a)) : ''}</td>
       <td class="nw">${r.origin === 'auto' && m ? `<button class="btn small" data-act="cw-ok" data-k="${i}" title="${t('Vorschlag bestätigen')}">✓</button> ` : ''}${r.origin !== 'same' ? `<button class="btn small" data-act="cw-edit" data-k="${i}">${t('Ändern')}</button>` : ''}</td></tr>`;
     return line + (c.open === r.key ? editor(r) : '');
   }).join('');
   const d = w.direct;
   const directRow = d.flows ? `<tr><td>${t('<b>Direkte Emissionen</b> der eigenen Prozesse ({n} Stoffe)', { n: d.flows })}${d.unmatched.length ? `<br><span class="muted" style="font-size:12.5px">${t('{n} Stoff(e) ohne Gegenstück: {names}', { n: d.unmatched.length, names: esc(d.unmatched.slice(0, 4).map(f => f.name).join(', ')) })}</span>` : ''}</td>
-    <td class="num nw" style="text-align:right">${nf(d.score_a)}${bar(d.score_a, 'hot')}</td><td class="muted">${t('gleiche Stoffe, Faktoren der Methode dort')}</td>
-    <td class="num nw" style="text-align:right">${nf(d.score_b)}${bar(d.score_b, '')}</td><td class="num nw" style="text-align:right">${sign(d.score_b - d.score_a)}${nf(Math.abs(d.score_b - d.score_a))}</td><td></td></tr>` : '';
+    <td class="num nw" style="text-align:right">${sci(d.score_a)}${bar(d.score_a, 'hot')}</td><td class="muted">${t('gleiche Stoffe, Faktoren der Methode dort')}</td>
+    <td class="num nw" style="text-align:right">${sci(d.score_b)}${bar(d.score_b, '')}</td><td class="num nw" style="text-align:right">${sign(d.score_b - d.score_a)}${sci(Math.abs(d.score_b - d.score_a))}</td><td></td></tr>` : '';
   const good = w.rows.filter(r => r.origin === 'auto' && r.quality === 'good' && r.match).length;
   const warn = [
     !w.same_unit ? t('Die Methoden haben verschiedene Einheiten ({a} hier, {b} dort). Wähle oben die passende Methode.', { a: esc(w.a.unit || '?'), b: esc(w.b.unit || '?') }) : '',
@@ -183,9 +183,9 @@ export function tCw() {
   const exp = `/api/crosswalk/export?source_database=${encodeURIComponent(srcDb || '')}&target_database=${encodeURIComponent(w.b.database)}`;
   return intro + form + `<section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="justify-content:space-between;align-items:flex-end">
-      <div><span class="eyebrow">${t('Hier')} · ${esc(srcDb || w.a.project)}</span><div class="kpi"><span class="big">${nf(w.a.score)}</span><span class="u">${esc(w.a.unit || '')}</span></div><span class="muted" style="font-size:12.5px">${esc(ml(w.a.method))}</span></div>
-      <div><span class="eyebrow">${t('Dort')} · ${esc(w.b.database)}</span><div class="kpi"><span class="big">${nf(w.b.score)}</span><span class="u">${esc(w.b.unit || '')}</span></div><span class="muted" style="font-size:12.5px">${esc(ml(w.b.method))}</span></div>
-      <div><span class="eyebrow">${t('Differenz')}</span><div class="kpi"><span class="big">${sign(w.difference)}${nf(Math.abs(w.difference))}</span><span class="u">${pct(pctDiff)}</span></div></div>
+      <div><span class="eyebrow">${t('Hier')} · ${esc(srcDb || w.a.project)}</span><div class="kpi"><span class="big">${sci(w.a.score)}</span><span class="u">${esc(w.a.unit || '')}</span></div><span class="muted" style="font-size:12.5px">${esc(ml(w.a.method))}</span></div>
+      <div><span class="eyebrow">${t('Dort')} · ${esc(w.b.database)}</span><div class="kpi"><span class="big">${sci(w.b.score)}</span><span class="u">${esc(w.b.unit || '')}</span></div><span class="muted" style="font-size:12.5px">${esc(ml(w.b.method))}</span></div>
+      <div><span class="eyebrow">${t('Differenz')}</span><div class="kpi"><span class="big">${sign(w.difference)}${sci(Math.abs(w.difference))}</span><span class="u">${pct(pctDiff)}</span></div></div>
     </div>
     ${warn.map(x => `<div class="warnbox"><b>${t('Hinweis')}</b><span>${x}</span></div>`).join('')}
     <p class="muted" style="font-size:13px">${t('{n} Hintergrund-Datensätze direkt verwendet: {m} zugeordnet, davon {c} bestätigt oder eindeutig, {u} unsicher.', { n: nf(w.counts.inputs), m: nf(w.counts.matched), c: nf(w.counts.confirmed), u: nf(w.counts.unsure) })}</p>
@@ -197,6 +197,6 @@ export function tCw() {
     <nav class="tabs" role="tablist" aria-label="${t('Ansicht des Vergleichs')}">${[['datasets', t('Zuordnung')], ['drivers', t('Grösste Unterschiede')]].map(([k, l]) => `<button role="tab" aria-selected="${(c.view || 'datasets') === k}" data-act="cw-view" data-k="${k}">${l}</button>`).join('')}</nav>
     ${c.view === 'drivers' ? drivers(w, ml) : `<div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Datensatz hier')}</th><th style="text-align:right">${t('Hier ({unit})', { unit: esc(w.a.unit || '') })}</th><th>${t('Gegenstück dort')}</th><th style="text-align:right">${t('Dort ({unit})', { unit: esc(w.b.unit || '') })}</th><th style="text-align:right">${t('Differenz')}</th><th></th></tr></thead>
     <tbody>${rows}${directRow}</tbody></table></div>`}
-    <p class="muted" style="font-size:12.5px">${t('Hier gerechnet: {a}; Kontrolle mit der normalen Rechnung: {check}. Exportiert werden die bestätigten Zuordnungen, ecoinvent nur mit Code (wie in sentier-mappings).', { a: `<span class="num">${nf(w.a.score)}</span>`, check: `<span class="num">${nf(w.a.check)}</span>` })}</p>
+    <p class="muted" style="font-size:12.5px">${t('Hier gerechnet: {a}; Kontrolle mit der normalen Rechnung: {check}. Exportiert werden die bestätigten Zuordnungen, ecoinvent nur mit Code (wie in sentier-mappings).', { a: `<span class="num">${sci(w.a.score)}</span>`, check: `<span class="num">${sci(w.a.check)}</span>` })}</p>
   </section>`;
 }

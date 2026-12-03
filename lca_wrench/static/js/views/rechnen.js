@@ -1,6 +1,6 @@
 // Rechnen: calculation setups (products × methods), shared with the Activity Browser.
 'use strict';
-import { S, esc, nf, explain, methodInfo, methodLabel, isModelDb, t } from '../core.js';
+import { S, esc, nf, sci, explain, methodInfo, methodLabel, isModelDb, t } from '../core.js';
 import { mcSection, sensSection } from './unsicherheit.js';
 
 export function vRechnen() {
@@ -47,7 +47,7 @@ function results() {
   const head = r.methods.map(m => { const mi = methodInfo(m.id); return `<th title="${esc(m.id.join(' · '))}">${esc(methodLabel(mi))}<br><span class="muted" style="font-weight:400">${esc(m.unit)}</span>${m.completed ? ` <span class="chip acc" title="${t('Ein Teil der Faktoren ist für Subkompartimente ergänzt (Schalter und Liste unter Ergebnis).')}">${t('mit ergänzten Faktoren')}</span>` : ''}</th>`; }).join('');
   const max = r.scores.map(col => Math.max(...col.map(Math.abs), 1e-300));
   const rows = r.fus.map((f, i) => `<tr><td>${esc(f.name)} <span class="muted">${esc(f.location)} · ${nf(f.amount)} ${esc(f.unit)}</span></td>${r.scores.map((col, j) =>
-    `<td class="cell"><button class="cellbtn" data-act="open-result" data-k="${i}:${j}" title="${t('Details öffnen')}"><span class="num">${nf(col[i])}</span><span class="minibar"><i class="${col[i] < 0 ? 'neg' : col[i] === max[j] ? 'hot' : ''}" style="width:${Math.abs(col[i]) / max[j] * 100}%"></i></span></button></td>`).join('')}</tr>`).join('');
+    `<td class="cell"><button class="cellbtn" data-act="open-result" data-k="${i}:${j}" title="${t('Details öffnen')}"><span class="num">${sci(col[i])}</span><span class="minibar"><i class="${col[i] < 0 ? 'neg' : col[i] === max[j] ? 'hot' : ''}" style="width:${Math.abs(col[i]) / max[j] * 100}%"></i></span></button></td>`).join('')}</tr>`).join('');
   return `<section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="justify-content:space-between"><h3>${t('Ergebnis · {f} × {m} in {ms} ms', { f: r.fus.length, m: r.methods.length, ms: nf(r.seconds * 1000) })}</h3><div class="row">${check}<button class="btn small" data-act="export-setup" data-k="xlsx" title="${t('Ergebnis als Excel-Datei, breit und lang')}">${t('Als Excel')}</button><button class="btn small" data-act="csv-setup">${t('Als CSV')}</button></div></div>
     <div class="tblwrap"><table class="tbl restbl"><thead><tr><th>${t('Produkt')}</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>

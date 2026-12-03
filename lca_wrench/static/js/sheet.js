@@ -1,6 +1,6 @@
 // Data sheet of one process. Read-only for background data, a live editor for own models.
 'use strict';
-import { S, esc, nf, pct, signedPct, U, methodInfo, methodLabel, shareBar, unitChoices, explain, t } from './core.js';
+import { S, esc, nf, sci, pct, signedPct, U, methodInfo, methodLabel, shareBar, unitChoices, explain, t } from './core.js';
 import { locList } from './views/daten.js';
 
 const typeLabel = type => type === 'substitution' ? t('Gutschrift') : t('Input');
@@ -8,7 +8,7 @@ const typeLabel = type => type === 'substitution' ? t('Gutschrift') : t('Input')
 function delta(a) {
   if (S.prevScore === null || a.score === null || S.prevScore.id !== a.id || S.prevScore.v === a.score) return '';
   const d = S.prevScore.v ? (a.score - S.prevScore.v) / Math.abs(S.prevScore.v) : 0;
-  return `<span class="chip ${d > 0 ? 'hot' : 'acc'} flash" title="${t('vorher {v}', { v: nf(S.prevScore.v) })}">${t('{d} gegenüber vorher', { d: signedPct(d) })}</span>`;
+  return `<span class="chip ${d > 0 ? 'hot' : 'acc'} flash" title="${t('vorher {v}', { v: sci(S.prevScore.v) })}">${t('{d} gegenüber vorher', { d: signedPct(d) })}</span>`;
 }
 
 // uncertainty of an exchange: the 95 % range, the distribution, the pedigree scores as a tooltip
@@ -99,7 +99,7 @@ const allocLabel = s => s === 'equal' ? t('zu gleichen Teilen') : s === 'manual'
 
 function allocCompare(c) {
   const head = c.products.map(p => `<th style="text-align:right">${esc(p.name)} <span class="muted">${t('pro {u}', { u: esc(p.unit) })}</span></th>`).join('');
-  const rows = c.rows.map(r => `<tr><td>${allocLabel(r.strategy)}${r.current ? ` <span class="chip acc">${t('gewählt')}</span>` : ''}</td>${c.products.map(p => `<td class="num" style="text-align:right">${nf(r.scores[p.id])} <span class="muted">(${pct(r.factors[p.id])})</span></td>`).join('')}</tr>`).join('');
+  const rows = c.rows.map(r => `<tr><td>${allocLabel(r.strategy)}${r.current ? ` <span class="chip acc">${t('gewählt')}</span>` : ''}</td>${c.products.map(p => `<td class="num" style="text-align:right">${sci(r.scores[p.id])} <span class="muted">(${pct(r.factors[p.id])})</span></td>`).join('')}</tr>`).join('');
   return `<div style="display:flex;flex-direction:column;gap:6px"><h4 style="margin:0">${t('Wirkung pro Produkt bei jeder Allokation ({unit})', { unit: esc(c.unit) })}</h4>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Allokation')}</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
     <p class="muted" style="font-size:12.5px">${t('In Klammern der Anteil des Produkts. Nichts wird gespeichert; alle übrigen Daten bleiben, wie sie sind.')}</p></div>`;
@@ -139,7 +139,7 @@ function allocationCard(a, amt, model) {
   const rows = al.products.map(p => `<tr><td>${edit ? `<input type="text" data-pp="product" data-k="${p.id}" value="${esc(p.name)}" aria-label="${t('Name des Produkts')}" style="width:150px"> <button class="linkbtn" data-act="open" data-k="${p.id}" data-db="${esc(a.database)}" title="${t('Datenblatt des Produkts')}">↗</button>` : `<button class="linkbtn" data-act="open" data-k="${p.id}" data-db="${esc(a.database)}">${esc(p.name)}</button>`}${p.waste ? ` <span class="chip">${t('Abfall')}</span>` : ''}</td>
       <td>${model && prodEx(p.id) ? amt(prodEx(p.id)) : `<span class="num">${nf(p.amount)}</span>`} ${edit ? unitSel(p) : `<span class="muted">${esc(p.unit || '')}</span>`}</td>${propCells(p)}
       <td class="num">${manual ? `<input type="number" step="any" min="0" data-alloc="${p.id}" value="${+(p.factor ?? 1).toPrecision(6)}" aria-label="${t('Anteil von {name}', { name: esc(p.name) })}" style="width:90px">` : pct(p.factor ?? 1)}</td>
-      <td class="num">${p.score === null || p.score === undefined ? '–' : `${nf(p.score)} <span class="muted">${esc(U())}</span>`}</td>${edit ? `<td><button class="iconbtn" data-act="prod-del" data-k="${p.id}" aria-label="${t('{name} entfernen', { name: esc(p.name) })}" title="${t('Entfernen')}">×</button></td>` : ''}</tr>`).join('');
+      <td class="num">${p.score === null || p.score === undefined ? '–' : `${sci(p.score)} <span class="muted">${esc(U())}</span>`}</td>${edit ? `<td><button class="iconbtn" data-act="prod-del" data-k="${p.id}" aria-label="${t('{name} entfernen', { name: esc(p.name) })}" title="${t('Entfernen')}">×</button></td>` : ''}</tr>`).join('');
   const off = Math.abs(al.sum - 1) > 1e-6 ? `<div class="warnbox"><span>${t('Die Anteile ergeben zusammen {p} statt 100 %.', { p: pct(al.sum) })}</span></div>` : '';
   const sel = al.editable
     ? `<label class="f">${t('Allokation')}<select id="allocSel">${al.strategies.map(s => `<option value="${esc(s)}" ${s === al.strategy ? 'selected' : ''}>${allocLabel(s)}</option>`).join('')}</select></label>`
@@ -210,8 +210,8 @@ export function sheet(a, { showAllTech, showAllBio }) {
       <div class="row" style="justify-content:space-between;align-items:flex-end">
         <div>${a.allocation && a.score === null ? '' : `<div class="eyebrow">${t('{method} pro 1 {unit}, mit ganzer Lieferkette', { method: esc(methodLabel(m)), unit: esc(a.unit) })}</div>`}
           ${a.allocation && a.score === null ? `<div class="muted" style="font-size:13.5px;max-width:52ch">${t('Mehrere Produkte: die Wirkung pro Produkt steht unten bei der Allokation.')}</div>` : ''}
-          ${a.allocation && a.score === null ? '' : `<div class="kpi"><span class="big ${S.prevScore && S.prevScore.id === a.id && S.prevScore.v !== a.score ? 'flashnum' : ''}">${nf(a.score)}</span><span class="u">${esc(U())}</span>${delta(a)}</div>`}
-          <div class="muted" style="font-size:13px">${a.score !== null ? t('davon direkt in diesem Prozess: {v} ({p})', { v: `${nf(a.direct)} ${esc(U())}`, p: pct(a.score ? a.direct / a.score : 0) }) : ''}</div>
+          ${a.allocation && a.score === null ? '' : `<div class="kpi"><span class="big ${S.prevScore && S.prevScore.id === a.id && S.prevScore.v !== a.score ? 'flashnum' : ''}">${sci(a.score)}</span><span class="u">${esc(U())}</span>${delta(a)}</div>`}
+          <div class="muted" style="font-size:13px">${a.score !== null ? t('davon direkt in diesem Prozess: {v} ({p})', { v: `${sci(a.direct)} ${esc(U())}`, p: pct(a.score ? a.direct / a.score : 0) }) : ''}</div>
           ${a.calculated_alone ? `<div class="muted" style="font-size:13px">${t('Allein mit «{db}» gerechnet: diese Datenbank gehört nicht zu den Hintergrunddaten der Rechnung (unter Start wählen).', { db: esc(a.calculated_alone) })}</div>` : ''}</div>
         ${a.allocation && a.score === null ? '' : `<div class="row" style="gap:8px"><button class="btn" data-act="add-cmp-act">${t('Zum Vergleich')}</button><button class="btn" data-act="add-setup" data-k="${a.id}">${t('Zur Rechnung')}</button><button class="btn" data-act="graph-act">${t('Lieferkette')}</button><button class="btn primary" data-act="calc-act">${t('Ergebnis')}</button></div>`}
       </div>

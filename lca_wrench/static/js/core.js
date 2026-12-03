@@ -42,6 +42,13 @@ export function nf(v) {
   const o = a >= 1000 ? { maximumFractionDigits: 0 } : a >= 10 ? { maximumFractionDigits: 1 } : a >= 1 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 3 };
   return v.toLocaleString(locale(), o);
 }
+// results in scientific notation, as a spreadsheet writes them: 1.23E-08, three significant digits; 0 stays 0
+export function sci(v) {
+  if (v === null || v === undefined || !isFinite(v)) return '–';
+  if (v === 0) return '0';
+  const [m, e] = v.toExponential(2).split('e');
+  return `${m}E${e[0] === '-' ? '-' : '+'}${e.replace(/^[+-]/, '').padStart(2, '0')}`;
+}
 export const pct = x => !isFinite(x) ? '–' : (x * 100).toLocaleString(locale(), { maximumFractionDigits: Math.abs(x) < 0.1 ? 1 : 0 }).replace('-', '−') + (LANG === 'en' ? '%' : ' %');
 export const signedPct = x => !isFinite(x) ? '' : (x > 0 ? '+' : x < 0 ? '−' : '±') + pct(Math.abs(x));
 export const mKey = m => JSON.stringify(m);
@@ -86,6 +93,14 @@ export function familyOptions(fams, sel) {
   if (!rg.length) return fams.map(opt).join('');
   return (std.length ? `<optgroup label="${t('Standardmethoden')}">${std.map(opt).join('')}</optgroup>` : '')
     + `<optgroup label="${t('Regionalisierte Methoden')}">${rg.map(opt).join('')}</optgroup>`;
+}
+// the categories of one method as options: name (unit), the symbol of their resolution once known (ensureResolution)
+export const cautionMark = m => m.caution ? ' · ' + (m.caution.level === 'not_recommended' ? t('nicht empfohlen') : t('mit Vorsicht')) : '';
+export function categoryOptions(ms, sel, mark = cautionMark) {
+  return ms.map(m => {
+    const r = S.res?.[mKey(m.id)];
+    return `<option value='${esc(mKey(m.id))}' ${sel && mKey(m.id) === mKey(sel) ? 'selected' : ''} title="${esc(resolutionText(r))}">${esc(methodLabel(m))} (${esc(m.unit)})${r ? ' ' + RES_SYMBOL[r.level] : ''}${mark(m)}</option>`;
+  }).join('');
 }
 export const methodShort = id => methodLabel(methodInfo(id));
 export const U = () => methodInfo().unit;
@@ -165,7 +180,7 @@ export function bars(items, rest, total, act) {
   // the rest: many small items together, not a hotspot, so never in the warning colour
   if (Math.abs(rest) > 1e-15) all.push({ name: t('Übrige'), value: rest, rest: true });
   const max = Math.max(...all.map(x => Math.abs(x.value)), 1e-15);
-  return all.map(x => `<button class="bar" ${act && x.id ? `data-act="${act}" data-k="${x.id}"` : 'tabindex="-1"'} title="${esc(x.name)}"><span>${esc(x.name)}${x.location ? ` <span class="muted">${esc(x.location)}</span>` : ''}${x.categories ? ` <span class="muted">${esc(x.categories)}</span>` : ''}${x.database && isModelDb(x.database) ? ` <span class="chip acc">${t('Modell')}</span>` : ''}</span><span class="t"><i class="${x.rest ? 'rest' : x.value < 0 ? 'neg' : total && x.value / total >= 0.25 ? 'hot' : ''}" style="width:${Math.abs(x.value) / max * 100}%"></i></span><span class="v"><span>${nf(x.value)}</span><span class="p">${pct(total ? x.value / total : 0)}</span></span></button>`).join('');
+  return all.map(x => `<button class="bar" ${act && x.id ? `data-act="${act}" data-k="${x.id}"` : 'tabindex="-1"'} title="${esc(x.name)}"><span>${esc(x.name)}${x.location ? ` <span class="muted">${esc(x.location)}</span>` : ''}${x.categories ? ` <span class="muted">${esc(x.categories)}</span>` : ''}${x.database && isModelDb(x.database) ? ` <span class="chip acc">${t('Modell')}</span>` : ''}</span><span class="t"><i class="${x.rest ? 'rest' : x.value < 0 ? 'neg' : total && x.value / total >= 0.25 ? 'hot' : ''}" style="width:${Math.abs(x.value) / max * 100}%"></i></span><span class="v"><span>${sci(x.value)}</span><span class="p">${pct(total ? x.value / total : 0)}</span></span></button>`).join('');
 }
 
 // a file the server makes (CSV, Excel): POST the request, save the answer under the name the server gives

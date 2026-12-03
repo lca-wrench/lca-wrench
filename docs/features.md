@@ -282,6 +282,16 @@ nearest region (DE → ENTSO-E/UCTE/RER → GLO). "Preview" lists every switch a
 stay as they are. The copy is called "Model [DE]", its activities get the new location; the original stays. Models with
 parameters cannot be moved yet. Suppliers are swapped by name only, not consumption mixes or imports.
 
+## Result: another impact category, scientific notation
+
+The head of the result has the method and the impact category next to the amount: choosing another one calculates the
+product again with it, on every tab (the choice at the top of the window does the same). Results are shown in
+scientific notation with three significant digits, as a spreadsheet writes them: 1.23E-04 is 1.23 × 10⁻⁴, and zero
+stays 0. This holds for scores and contributions, the map, all categories, single scores, Sankey and tree, inventory
+amounts and factors, "Why different?", versions and other databases, the result in the data sheet, the table of a
+calculation, the comparison and the Monte Carlo statistics. Counts, shares, weights, prices and the amount of the product stay as they are; the Excel
+and CSV exports keep every digit.
+
 ## Sankey definition
 
 A bar in the Sankey shows either the sum up to that activity (everything that passes through it, with its whole supply

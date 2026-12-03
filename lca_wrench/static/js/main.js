@@ -1,6 +1,6 @@
 // LCA Wrench UI: plain JS modules, talks to the local FastAPI service.
 'use strict';
-import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, RES_SYMBOL, resolutionText, ensureResolution, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
+import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, cautionMark, ensureResolution, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
 import { setLang } from './i18n.js';
 import { vStart } from './views/start.js';
 import { vDaten } from './views/daten.js';
@@ -220,17 +220,15 @@ function renderTop() {
   // in Compare only the methods with factors for every product there (the open one stays, marked)
   const cover = S.view === 'vergleich' ? S.cmpCover : null;
   const listed = cover ? S.st.methods.filter(m => cover.has(mKey(m.id)) || mKey(m.id) === mKey(S.method)) : S.st.methods;
-  const mark = m => (!cover ? '' : !cover.has(mKey(m.id)) ? ' ⚠' : cover.get(mKey(m.id)) === 'mapped' ? ' ≈' : '')
-    + (m.caution ? ' · ' + (m.caution.level === 'not_recommended' ? t('nicht empfohlen') : t('mit Vorsicht')) : '');
+  const mark = m => (!cover ? '' : !cover.has(mKey(m.id)) ? ' ⚠' : cover.get(mKey(m.id)) === 'mapped' ? ' ≈' : '') + cautionMark(m);
   const fams = [...new Set(listed.map(m => m.family))].sort((a, b) => a === 'Werkbank' ? -1 : b === 'Werkbank' ? 1 : a.localeCompare(b));
   // two steps: the method (EF v3.1, ReCiPe …), then one of its categories, or all of them side by side
   const fam = methodInfo().family || fams[0];
   const allCats = S.view === 'ergebnis' && S.tab === 'kategorien' && S.cats.a === fam && !S.cats.b && !S.cats.topic;
   $('famSel').innerHTML = familyOptions(fams, fam);
   // each category with the symbol of its resolution (global, by country, by spatial unit), asked once per family
-  const fms = listed.filter(m => m.family === fam), res = m => S.res?.[mKey(m.id)];
-  $('methSel').innerHTML = `<option value="*" ${allCats ? 'selected' : ''}>${t('Alle Kategorien')}</option>` + fms.map(m =>
-    `<option value='${esc(mKey(m.id))}' ${!allCats && mKey(m.id) === mKey(S.method) ? 'selected' : ''} title="${esc(resolutionText(res(m)))}">${esc(methodLabel(m))} (${esc(m.unit)})${res(m) ? ' ' + RES_SYMBOL[res(m).level] : ''}${mark(m)}</option>`).join('');
+  const fms = listed.filter(m => m.family === fam);
+  $('methSel').innerHTML = `<option value="*" ${allCats ? 'selected' : ''}>${t('Alle Kategorien')}</option>` + categoryOptions(fms, allCats ? null : S.method, mark);
   $('methSel').title = t('Auflösung der Faktoren: 🌐 global · 🏳 nach Land · 🗺 nach räumlicher Einheit (Regionalisierungsschicht)');
   if (S.st.project) ensureResolution(fms, render);
   const bg = S.st.background, bgBox = $('bgBox');
@@ -943,9 +941,10 @@ async function showAllCategories(fam) {
 document.addEventListener('change', ev => {
   const el = ev.target;
   guard(async () => {
+    // the method and impact category: in the head, and in the result (resFam, resMeth) to run it again with another
     if (el.id === 'methSel' && el.value === '*') { await showAllCategories(methodInfo().family); }
-    else if (el.id === 'methSel') { S.method = JSON.parse(el.value); render(); await loadView(); render(); }
-    else if (el.id === 'famSel') {
+    else if (el.id === 'methSel' || el.id === 'resMeth') { S.method = JSON.parse(el.value); render(); await loadView(); render(); }
+    else if (el.id === 'famSel' || el.id === 'resFam') {
       // the same kind of impact in the new method if it has one (climate change → climate change), else its first category
       const pool = S.view === 'vergleich' && S.cmpCover ? S.st.methods.filter(m => S.cmpCover.has(mKey(m.id))) : S.st.methods;
       const ms = pool.filter(m => m.family === el.value), tp = methodInfo().topic;
@@ -1117,7 +1116,7 @@ document.addEventListener('change', ev => {
     else if (el.id === 'bgSingle' && S.bgForm) { S.bgForm.single = el.value; }
     else if (el.dataset.bgdb !== undefined && S.bgForm) { el.checked ? S.bgForm.multi.add(el.dataset.bgdb) : S.bgForm.multi.delete(el.dataset.bgdb); }
     else if (el.id === 'mdbSel') { S.mdb = el.value; S.msel = null; S.mact = null; await loadView(); render(); }
-    else if (el.id === 'fuSetup') { fuFromSetup(+el.value); render(); await loadErgebnis(); render(); }
+    else if (el.id === 'fuSetup') { fuFromSetup(+el.value, undefined, true); render(); await loadErgebnis(); render(); }
     else if (el.id === 'fuAmt') { const v = parseFloat(el.value); if (isFinite(v) && v > 0) { S.fu.amount = v; resetErgebnis(); await loadErgebnis(); } render(); }
     else if (el.id === 'ssSel') { S.ss.set = el.value; S.ss.picked = true; S.ss.w = null; S.ss.res = null; render(); await loadErgebnis(); render(); }
     else if (el.id === 'ssW') { S.ss.w = el.value; S.ss.res = null; render(); await loadErgebnis(); render(); }

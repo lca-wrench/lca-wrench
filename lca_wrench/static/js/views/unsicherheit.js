@@ -1,12 +1,12 @@
 // Unsicherheit: coupled Monte-Carlo for a calculation setup (box plots and "A better than B").
 'use strict';
-import { S, esc, nf, pct, explain, methodInfo, methodLabel, t } from '../core.js';
+import { S, esc, nf, sci, pct, explain, methodInfo, methodLabel, t } from '../core.js';
 
 export const MC_N = [100, 250, 500, 1000, 2000, 5000, 10000];
 
 const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 const sig = () => JSON.stringify([S.setup.fus.map(f => [f.id, f.amount]), S.setup.methods]);
-const range = (a, b) => `<span class="nw">${nf(a)} – ${nf(b)}</span>`;
+const range = (a, b) => `<span class="nw">${sci(a)} – ${sci(b)}</span>`;
 const note = text => `<div class="warnbox"><b>${t('Hinweis')}</b><span>${esc(text)}</span></div>`;
 
 export const mcSignature = sig;
@@ -35,7 +35,7 @@ function results(r) {
   const seg = r.methods.length > 1 ? `<div class="seg" role="group" aria-label="${t('Methode')}">${r.methods.map((x, i) => `<button data-act="mc-method" data-k="${i}" aria-pressed="${i === k}">${esc(methodLabel(methodInfo(x.id)))}</button>`).join('')}</div>` : '';
   const rows = r.fus.map((f, j) => {
     const med = r.median[k][j], cv = r.mean[k][j] ? r.std[k][j] / Math.abs(r.mean[k][j]) : 0;
-    return `<tr><td>${esc(f.name)} <span class="muted">${esc(f.location || '')}</span></td><td class="num">${nf(r.reference[k][j])}</td><td class="num">${nf(med)}</td><td class="num">${range(r.p5[k][j], r.p95[k][j])}</td><td class="num">${pct(cv)}</td></tr>`;
+    return `<tr><td>${esc(f.name)} <span class="muted">${esc(f.location || '')}</span></td><td class="num">${sci(r.reference[k][j])}</td><td class="num">${sci(med)}</td><td class="num">${range(r.p5[k][j], r.p95[k][j])}</td><td class="num">${pct(cv)}</td></tr>`;
   }).join('');
   return `${stale}${explain(t('<b>Boxplot:</b> Der Kasten umfasst die mittleren 50 % der Ziehungen, der Strich darin ist der Median, die Linien reichen von 5 % bis 95 %. Die Raute ist das normale Ergebnis ohne Zufall. <b>Gekoppelt:</b> In jeder Ziehung gelten für alle Produkte dieselben Datenwerte. Darum sagt «A besser als B» etwas über den echten Unterschied und nicht über Rauschen.'))}
     <div class="row" style="justify-content:space-between"><span class="muted" style="font-size:13px">${t('{n} Ziehungen, {s} s, Startwert {seed}, {w} Kerne', { n: nf(r.n), s: nf(r.seconds ?? S.mc.job.seconds), seed: r.seed, w: r.workers })}</span>${seg}</div>
@@ -53,14 +53,14 @@ function boxplot(r, k) {
   const sc = log ? Math.log : (v => v);
   const X = v => L + (sc(v) - sc(lo)) / (sc(hi) - sc(lo) || 1) * (W - L - R);
   const ticks = Array.from({ length: 5 }, (_, i) => log ? Math.exp(sc(lo) + (sc(hi) - sc(lo)) * i / 4) : lo + (hi - lo) * i / 4);
-  const grid = ticks.map(v => `<line class="mc-grid" x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H - B}"/><text class="m" x="${X(v)}" y="${H - B + 16}" text-anchor="middle" font-size="11">${nf(v)}</text>`).join('');
+  const grid = ticks.map(v => `<line class="mc-grid" x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H - B}"/><text class="m" x="${X(v)}" y="${H - B + 16}" text-anchor="middle" font-size="11">${sci(v)}</text>`).join('');
   const rows = r.fus.map((f, j) => {
     const y = T + j * RH + RH / 2;
     return `<text x="${L - 10}" y="${y + 4}" text-anchor="end" font-size="12.5"><title>${esc(f.name)}</title>${esc(trunc(f.name, 32))}</text>
       <line class="mc-whisk" x1="${X(r.p5[k][j])}" x2="${X(r.p95[k][j])}" y1="${y}" y2="${y}"/>
       <rect class="mc-box" x="${X(r.p25[k][j])}" y="${y - 9}" width="${Math.max(1, X(r.p75[k][j]) - X(r.p25[k][j]))}" height="18" rx="3"/>
       <line class="mc-med" x1="${X(r.median[k][j])}" x2="${X(r.median[k][j])}" y1="${y - 9}" y2="${y + 9}"/>
-      <path class="mc-ref" d="M${X(r.reference[k][j])} ${y - 6}l5 6-5 6-5-6z"><title>${t('Ohne Zufall: {v}', { v: nf(r.reference[k][j]) })}</title></path>`;
+      <path class="mc-ref" d="M${X(r.reference[k][j])} ${y - 6}l5 6-5 6-5-6z"><title>${t('Ohne Zufall: {v}', { v: sci(r.reference[k][j]) })}</title></path>`;
   }).join('');
   // scales down with the card, never above its natural size
   return `<svg class="fit" style="max-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t('Boxplot der Ziehungen')}">${grid}${rows}<text class="m" x="${W - R}" y="${H - 4}" text-anchor="end" font-size="11">${esc(r.methods[k].unit)}${log ? t(', logarithmische Achse') : ''}</text></svg>`;
@@ -126,6 +126,6 @@ function sensResults(r) {
     sob ? t('Sobol für die {k} wichtigsten Datenwerte aus {pairs} Paaren von Ziehungen: allein zusammen S₁ = {s1}, mit Wechselwirkungen S_T = {st}.', { k: nf(sob.k), pairs: nf(sob.pairs), s1: Math.max(sob.s1_sum, 0).toFixed(2), st: sob.st_sum.toFixed(2) }) : '',
   ].filter(Boolean).join(' ');
   return `${explain(t('<b>Rangkorrelation</b> (−1 bis +1): Je weiter weg von 0, desto stärker bestimmt dieser Datenwert, ob das Ergebnis in einer Ziehung hoch oder tief ausfällt. Werte unter {floor} sind bei dieser Zahl Ziehungen nicht von Zufall zu unterscheiden. <b>CTV</b> (Beitrag zur Varianz): Ableitung des Ergebnisses im Quadrat mal Varianz des Datenwerts, als Anteil an der Summe über alle Datenwerte; genau für kleine Streuungen, ohne zusätzliche Ziehungen. <b>Sobol S₁</b>: Anteil der Varianz, der allein von diesem Datenwert kommt. <b>Sobol S_T</b>: inklusive Wechselwirkungen mit anderen Datenwerten; S_T deutlich über S₁ heisst Wechselwirkung. Darunter das 95-%-Intervall. <b>Vorgehen:</b> Aus allen Datenwerten werden die {k} mit dem grössten möglichen Beitrag ausgewählt und in {n} Ziehungen mitgeschrieben.', { k: nf(r.candidates), n: nf(r.n), floor: (2 / Math.sqrt(r.n)).toFixed(2) }))}
-    <p class="muted" style="font-size:13px">${t('{name}: {median} im Median, 5 % bis 95 %: {range}.', { name: esc(r.fu.name), median: `${nf(r.score.median)} ${esc(r.method.unit)}`, range: range(r.score.p5, r.score.p95) })} ${sums}</p>
+    <p class="muted" style="font-size:13px">${t('{name}: {median} im Median, 5 % bis 95 %: {range}.', { name: esc(r.fu.name), median: `${sci(r.score.median)} ${esc(r.method.unit)}`, range: range(r.score.p5, r.score.p95) })} ${sums}</p>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>#</th><th>${t('Datenwert')}</th><th>${t('Korrelation')}</th><th style="text-align:right">CTV</th><th style="text-align:right">Sobol S₁</th><th style="text-align:right">Sobol S_T</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }

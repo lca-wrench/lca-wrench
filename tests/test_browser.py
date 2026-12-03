@@ -6,6 +6,7 @@ Uses the installed Google Chrome (no separate browser download); other browsers 
 fails: see browser_support.py.
 """
 
+import json
 import os
 import re
 import signal
@@ -306,6 +307,85 @@ def test_04b_bafu_ecoinvent_tab(page):
     expect(page.locator("#main")).to_contain_text("Kein Unterschied")
     page.click("[data-act=cw-view][data-k=datasets]")
 
+
+SCI = re.compile(r"^(?:-?\d\.\d\dE[+-]\d{2,3}|0)$")  # a result as the UI writes it: 1.23E-08, or 0
+
+
+def sci(v: float) -> str:
+    """The UI's scientific notation (core.js sci)."""
+    if v == 0:
+        return "0"
+    m, e = f"{v:.2e}".split("e")
+    return f"{m}E{e}"
+
+
+def test_04d_another_impact_category_in_the_result(page):
+    """The head of the result chooses method and impact category, like the top of the window; another one calculates
+    the product again. Results are in scientific notation."""
+    page.click("[data-act=tab][data-k=beitraege]")
+    head = page.locator("main section.card").first
+    label = head.locator(".eyebrow").nth(1)  # the number's label: the category it was calculated with
+    kpi = head.locator(".kpi .big")
+    expect(kpi).to_have_text(SCI)
+    for v in page.locator("#main .bars .bar .v > span:first-child").all_inner_texts():
+        assert SCI.match(v), v
+
+    def choose(select, value):
+        """Choose in the result's head; the product is calculated again with the category then chosen."""
+        with page.expect_response(lambda r: r.url.endswith("/api/calc")) as answer:
+            page.select_option(select, value)
+        chosen = page.locator("#resMeth").input_value()
+        assert answer.value.request.post_data_json["method"] == json.loads(chosen)
+        expect(kpi).to_have_text(sci(answer.value.json()["score"]))
+        assert page.locator("#resMeth option:checked").inner_text().startswith(label.text_content() + " (")  # as written, not in capitals
+        expect(page.locator("#methSel")).to_have_value(chosen)  # the top of the window follows
+        return chosen
+
+    sel = page.locator("#resMeth")
+    current = sel.input_value()
+    assert page.locator("#methSel").input_value() == current  # the same choice as at the top
+    options = sel.locator("option").evaluate_all("os => os.map(o => o.value)")
+    assert len(options) > 1
+    choose("#resMeth", next(v for v in options if v != current))
+    # another method: one of its categories
+    fam = page.locator("#resFam")
+    before = fam.input_value()
+    families = fam.locator("option").evaluate_all("os => os.map(o => o.value)")
+    choose("#resFam", next(f for f in families if f != before))
+    expect(page.locator("#famSel")).not_to_have_value(before)
+    page.select_option("#resFam", before)
+    assert choose("#resMeth", current) == current
+    # the notation: three significant digits, a two-digit exponent, zero as 0
+    written = page.evaluate("""async () => {
+        const core = await import(document.querySelector('script[type=module]').src.replace(/main\\.js.*$/, 'core.js'));
+        return [1.2345e-8, -98765, 0, 9.999e-5, 1e100, null, 42].map(core.sci);
+    }""")
+    assert written == ["1.23E-08", "-9.88E+04", "0", "1.00E-04", "1.00E+100", "–", "4.20E+01"]
+
+
+
+def test_04e_another_product_keeps_the_category(page):
+    """A product of a calculation in the result: the category chosen there stays when another product of the
+    calculation is chosen, also one the calculation does not have (before, it went back to the calculation's first)."""
+    page.click("#rail [data-k=rechnen]")
+    page.locator(".reslist .res").first.click()
+    expect(page.locator(".restbl").first).to_be_visible()
+    in_setup = page.locator(".restbl thead th[title]").evaluate_all("ths => ths.map(th => th.title)")
+    page.locator(".restbl .cellbtn").first.click()
+    expect(page.locator(".kpi .big")).to_be_visible()
+    start = page.locator("#resMeth").input_value()
+    others = [v for v in page.locator("#resMeth option").evaluate_all("os => os.map(o => o.value)") if v != start]
+    chosen = ([v for v in others if " · ".join(json.loads(v)) not in in_setup] or others)[0]
+    with page.expect_response(lambda r: r.url.endswith("/api/calc")):
+        page.select_option("#resMeth", chosen)
+    first = page.locator("#fuSetup").input_value()
+    for i in ("1" if first == "0" else "0", first):
+        with page.expect_response(lambda r: r.url.endswith("/api/calc")) as answer:
+            page.select_option("#fuSetup", i)
+        assert answer.value.request.post_data_json["method"] == json.loads(chosen)
+        expect(page.locator("#resMeth")).to_have_value(chosen)
+    with page.expect_response(lambda r: r.url.endswith("/api/calc")):
+        page.select_option("#resMeth", start)
 
 def test_05_uncertainty(page):
     page.click("#rail [data-k=rechnen]")
