@@ -33,9 +33,9 @@ since then, the fixes of 0.1.1 included. Version, changelog, `CITATION.cff` and 
 - `CITATION.cff` says `date-released: "2026-12-07"`, the day the release was prepared: set it to the actual day.
 - The GitHub workflow on the release commit: the pull request #3 carries all of 0.2.0; its macOS run failed on a timing
   problem in WebKit, fixed in the tests (4a471b7) and to be confirmed by the next run.
-- `docs/validation.md`: the Windows run of the 0.2.0 candidate is in; the macOS run of the release (and Linux, if
-  wanted) is still to do and to add. The macOS report of 0.1.1 never came in; its row is gone, as 0.1.1 was not
-  released.
+- `docs/validation.md`: the runs of the 0.2.0 candidates on Windows (4a471b7) and macOS (64b47f5) are in, all cases
+  within the bounds. Rerun on the release commit if it changes the calculation after them (Linux too, if wanted).
+  The macOS report of 0.1.1 never came in; its row is gone, as 0.1.1 was not released.
 - `lca_wrench/premise-requirements.txt` still pins bw2data 4.7 (the app uses 4.8), with deepdiff 7.0.1 in the
   separate premise environment; see `notes/2026-11-22-bw2data-4.8-fuer-stephan.md`. A decision for Stephan and Kilian:
   switch to 4.8 and try one real premise run (needs ecoinvent), or keep 4.7 and say so in the release notes.
