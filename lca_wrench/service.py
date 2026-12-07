@@ -158,7 +158,9 @@ def _project_state(reg: dict, cur: str) -> dict:
         "changes": [{**c, "exchange": str(c["exchange"])} for c in copy["changes"]] if copy else [],
         "databases": dbs,
         "methods": methods,
-        "default_method": default_method([tuple(m["id"]) for m in methods]),
+        # an own method (a copy) is never the one a project opens with
+        "default_method": default_method([tuple(m["id"]) for m in methods if not m.get("own")]
+                                         or [tuple(m["id"]) for m in methods]),
         "profile_family": PROFILE_FAMILY if any(mt[0] == PROFILE_FAMILY for mt in bd.methods) else None,
         "examples": examples(),
         "setups": setups.list_setups(),

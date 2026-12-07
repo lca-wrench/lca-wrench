@@ -161,7 +161,7 @@ def test_add_and_remove_a_flow(electricity):
     assert score(electricity, new) == pytest.approx(bw2calc_score(electricity, new).score, rel=1e-9)
     me.remove_factor(new, str(so2), None, whole=True)
     assert rows(new) == before_rows and score(electricity, new) == pytest.approx(before, rel=1e-12)
-    # only flows of the biosphere; a flow the method does not have cannot be removed; the last one stays
+    # only flows of the biosphere; a flow the method does not have cannot be removed
     with pytest.raises(ValueError):
         me.set_factor(new, str(electricity), None, 1.0)
     with pytest.raises(KeyError):

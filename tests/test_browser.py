@@ -668,6 +668,54 @@ def test_11b_start_lists_the_ones_used_last(page):
     assert got["meta"] == ["1 Produkt · 2 Methoden", "3 Produkte · 1 Methode"]
 
 
+def test_11c_method_editor_copy_edit_and_the_result_follows(page):
+    """A method of the project is read-only and offers a copy; a factor changed in the copy changes the result at once,
+    as bw2calc calculates it on the changed method. Undo brings the number back; the copy is deleted again."""
+    climate = json.dumps(["Werkbank", "Klimawandel", "kg CO2-eq, abgeleitet aus UBP 2021"], separators=(",", ":"),
+                         ensure_ascii=False)
+    if page.locator("[data-tour=skip]").count():  # run on its own, the first-run tour is still open
+        page.click("[data-tour=skip]")
+    page.click("#rail [data-k=start]")
+    page.locator("[data-act=open]").first.click()  # an example dataset (aluminium): its data sheet, then its result
+    page.click("[data-act=calc-act]")
+    kpi = page.locator(".kpi .big").first
+    expect(kpi).to_be_visible()
+    page.select_option("#famSel", "Werkbank")
+    page.select_option("#methSel", climate)
+    expect(page.locator("#resMeth")).to_have_value(climate)
+    expect(kpi).to_have_text(SCI)
+    before = kpi.inner_text()
+    page.click("[data-act=me-open]")
+    expect(page.locator("[data-act=me-copy]")).to_be_visible()
+    expect(page.locator("#meTbl input[data-mf]")).to_have_count(0)  # read-only: the factors only as numbers
+    expect(page.locator("#meScore .big")).to_have_text(before)
+    page.click("[data-act=me-copy]")
+    expect(page.locator("#famSel")).to_have_value("Eigene Methoden")
+    expect(page.locator("#meTbl input[data-mf]").first).to_be_visible()
+    expect(page.locator("#meScore .big")).to_have_text(before)  # the copy calculates as the original
+    page.fill("#meQ", "carbon dioxide fossil")
+    expect(page.locator("#meTbl tbody tr")).to_have_count(2)
+    field = page.locator("#meTbl input[data-mf]").first
+    expect(page.locator("#meTbl tbody tr").first).to_contain_text("emissions to air")
+    assert float(field.input_value()) == 1.0
+    field.fill("3")
+    field.press("Tab")
+    expect(page.locator("#meScore .big")).not_to_have_text(before, timeout=15000)
+    after = page.locator("#meScore .big").inner_text()
+    assert num(after) > num(before)
+    page.click("#main [data-act=view][data-k=ergebnis]")
+    expect(kpi).to_have_text(after)
+    page.click("[data-act=verify-fu]")
+    expect(page.locator(".check")).to_contain_text("Gegenprobe mit bw2calc stimmt")
+    page.click("#undoBtn")  # the factor as before, and the result with it
+    expect(kpi).to_have_text(before, timeout=15000)
+    page.click("[data-act=me-open]")
+    page.click("[data-act=me-delete]")
+    page.click("#dlg [data-act=confirm-ok]")
+    expect(page.locator("#toast")).to_contain_text("gelöscht")
+    assert not [m for m in page.request.get(f"{URL}/api/state").json()["methods"] if m.get("own")]
+
+
 def test_12_local_fonts_and_no_external_requests(page):
     """The bundled IBM Plex is used, and in all the tests above the page asked nothing from the internet."""
     page.evaluate("document.fonts.ready")

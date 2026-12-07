@@ -11,6 +11,7 @@ import { vErgebnis, loadErgebnis, resetErgebnis, invRows, loadTargets, fuFromSet
 import { loadCw, traceSpec } from './views/crosswalk.js';
 import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
+import { vMethode, loadMethode, ME_LIMIT } from './views/methode.js';
 import { mcSignature } from './views/unsicherheit.js';
 import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData } from './dialogs.js';
 import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
@@ -144,6 +145,7 @@ async function loadView() {
   if (S.view === 'ergebnis') await loadErgebnis();
   if (S.view === 'vergleich') await runCompare();
   if (S.view === 'parameter') S.par.data = await api(`/api/params${S.mdb ? '?db=' + encodeURIComponent(S.mdb) : ''}`);
+  if (S.view === 'methode') await loadMethode();
 }
 async function runCompare() {
   S.cmpRes = S.cmp.length ? await api('/api/compare', { items: S.cmp.map(({ project, id, amount, background }) => ({ project, id, amount, background: background || null })), method: S.method }) : [];
@@ -200,6 +202,16 @@ async function afterModelChange(st) {
   const a = currentSheet();
   if (a) S.prevScore = { id: a.id, v: a.score };
   await refreshSheet();
+}
+// an own method changed (views/methode.js): the new state, every result calculated again, the factor list read again
+async function methodChanged(st) {
+  if (st) await loadState(st);
+  resetErgebnis(); S.setupRes = null; S.cmpRes = null;
+  await loadView(); render();
+}
+// an undone step of an own method: show the method it left (a renamed one under its old name, a deleted one again)
+function afterUndo(r) {
+  if (r.method && S.st.methods.some(m => mKey(m.id) === mKey(r.method))) S.method = r.method;
 }
 
 // ---------- render ----------
@@ -272,7 +284,7 @@ function render() {
   const active = document.activeElement;
   const typing = active && active.id && $('main').contains(active) && /^(text|search)$/.test(active.type)
     ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
-  $('main').innerHTML = ({ start: vStart, daten: vDaten, modell: vModell, parameter: vParameter, rechnen: vRechnen, ergebnis: vErgebnis, vergleich: vVergleich })[S.view]();
+  $('main').innerHTML = ({ start: vStart, daten: vDaten, modell: vModell, parameter: vParameter, rechnen: vRechnen, ergebnis: vErgebnis, vergleich: vVergleich, methode: vMethode })[S.view]();
   const el = typing && $(typing.id);
   if (el) { el.value = typing.value; el.focus(); el.setSelectionRange(typing.start, typing.end); }
   // the Sankey grows to the left; start at the product on the right
@@ -473,14 +485,70 @@ const A = {
   },
   async undo() {
     const r = await api('/api/models/undo', {});
-    await afterModelChange(r.state); resetErgebnis(); await loadView(); render();
+    await afterModelChange(r.state); afterUndo(r); resetErgebnis(); S.setupRes = null; await loadView(); render();
     toast(t('Rückgängig: {label}', { label: r.undone }));
   },
   async 'undo-to'(k) {
     const r = await api('/api/models/undo', { n: +k });
-    await afterModelChange(r.state); resetErgebnis(); await loadView(); render();
+    await afterModelChange(r.state); afterUndo(r); resetErgebnis(); S.setupRes = null; await loadView(); render();
     toast(t('Zurück bis vor: {label}', { label: r.undone }));
   },
+
+  // impact methods: the factors of the method chosen at the top; an own method (a copy) is edited (views/methode.js)
+  async 'me-open'(k) {
+    if (k) { S.method = JSON.parse(k); noteUse('m', S.method); }
+    S.me = { q: '', limit: ME_LIMIT }; await go('methode');
+  },
+  async 'me-copy'() {
+    const r = await api('/api/methods/copy', { method: S.method });
+    await loadState(r.state); S.method = r.method; noteUse('m', S.method); S.me = { q: S.me?.q || '', limit: ME_LIMIT };
+    await methodChanged();
+    toast(t('Kopie «{name}» angelegt: eine eigene Methode, die sich hier bearbeiten lässt.', { name: r.method.join(' · ') }), { act: 'undo', label: t('Rückgängig') });
+  },
+  'me-add-flow'() {
+    const d = S.me.data;
+    openPicker({
+      kind: 'flow', title: t('Stofffluss für «{name}»', { name: d.name }), amountLabel: t('Faktor'),
+      hint: t('Der Faktor gilt pro Einheit des Flusses, in {unit}. Hat die Methode den Fluss schon, ändert sich sein Faktor.', { unit: esc(d.unit || '–') }),
+      pick: async (item, amount) => {
+        const r = await api('/api/methods/factor', { method: S.method, flow: item.id, location: null, factor: amount });
+        closeDialog(); await methodChanged(r.state);
+        toast(r.added ? t('«{name}» hinzugefügt.', { name: item.name }) : t('Faktor von «{name}» geändert.', { name: item.name }), { act: 'undo', label: t('Rückgängig') });
+      },
+    });
+  },
+  async 'me-del-row'(k) {
+    const r = S.me.data.rows[+k];
+    const res = await api('/api/methods/factor/delete', { method: S.method, flow: r.flow, location: r.location, whole: r.location === null });
+    await methodChanged(res.state);
+    toast(r.location === null ? t('«{name}» entfernt.', { name: r.name }) : t('Faktor für {loc} entfernt.', { loc: r.location_label }), { act: 'undo', label: t('Rückgängig') });
+  },
+  'me-loc'(k) { S.me.addLoc = +k; render(); $('meLocCode')?.focus(); },
+  'me-loc-cancel'() { S.me.addLoc = null; render(); },
+  async 'me-loc-save'() {
+    const r = S.me.data.rows[S.me.addLoc], code = ($('meLocCode')?.value || '').trim(), v = parseFloat($('meLocVal')?.value);
+    if (!code) { toast(t('Bitte einen Ort eingeben, z.B. CH.'), null, true); return; }
+    if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.'), null, true); return; }
+    const res = await api('/api/methods/factor', { method: S.method, flow: r.flow, location: code, factor: v });
+    S.me.addLoc = null; await methodChanged(res.state);
+  },
+  'me-rename'() { S.me.renaming = !S.me.renaming; render(); document.querySelector('[data-mname="1"]')?.focus(); },
+  'me-rename-cancel'() { S.me.renaming = false; render(); },
+  'me-delete'() {
+    const d = S.me.data, name = d.method.join(' · ');
+    openConfirm({
+      title: t('Methode löschen'), ok: t('Löschen'), danger: true, busy: t('Wird gelöscht …'),
+      text: t('Die eigene Methode «{name}» löschen?', { name: esc(name) }) + (d.setups.length ? ' ' + t('Die Rechnungen {list} verlieren sie.', { list: esc(d.setups.join(', ')) }) : '') + ' ' + t('«Rückgängig» bringt sie zurück.'),
+      run: async () => {
+        const r = await api('/api/methods/delete', { method: d.method });
+        await loadState(r.state); resetErgebnis(); S.setupRes = null; S.me = null; await go('start');
+        toast(t('Methode «{name}» gelöscht.', { name }) + (r.setups.length ? ' ' + t('Aus den Rechnungen entfernt: {list}.', { list: r.setups.join(', ') }) : ''), { act: 'undo', label: t('Rückgängig') });
+      },
+    });
+  },
+  async 'me-export'(k) { await download('/api/methods/export', { method: S.method, format: k }); },
+  async 'me-more'() { S.me.limit += ME_LIMIT; await loadMethode(); render(); },
+  'me-report-close'() { S.me.report = null; render(); },
 
   // calculation setups
   'new-setup'() { S.newSetup = true; render(); $('newSetupName')?.focus(); },
@@ -907,6 +975,10 @@ document.addEventListener('keydown', ev => {
   }
   if (ev.key === 'Escape' && ev.target.dataset?.exf && S.formulaFor === ev.target.dataset.exf) { S.formulaFor = null; render(); return; }
   if ((ev.target.id === 'cwQ' || ev.target.id === 'cwLoc') && ev.key === 'Enter') { ev.preventDefault(); guard(() => A['cw-search']()); return; }
+  // the factor for a location of an own method: Enter adds it, Escape closes the line
+  if ((ev.target.id === 'meLocCode' || ev.target.id === 'meLocVal') && (ev.key === 'Enter' || ev.key === 'Escape')) {
+    ev.preventDefault(); guard(() => ev.key === 'Enter' ? A['me-loc-save']() : A['me-loc-cancel']()); return;
+  }
   const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);
   if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !editing && (S.st?.journal || []).length) {
     ev.preventDefault(); guard(() => A.undo());
@@ -944,6 +1016,11 @@ document.addEventListener('submit', ev => {
       const a = currentSheet(); if (a) S.prevScore = { id: a.id, v: a.score };
       await api('/api/models/exchange/uncertainty', { exchange: f.dataset.k, spec }); S.uncFor = null;
       await afterModelChange(); render(); toast(t('Unsicherheit gespeichert. Sie gilt in der Unsicherheitsrechnung.'));
+    } else if (f.id === 'meRenameForm') {
+      const name = [...f.querySelectorAll('[data-mname]')].map(x => x.value);
+      const r = await api('/api/methods/update', { method: S.method, name, unit: $('meUnit').value });
+      await loadState(r.state); S.method = r.method; noteUse('m', S.method); S.me.renaming = false; await methodChanged();
+      toast(r.setups.length ? t('Gespeichert; die Rechnungen {list} verwenden den neuen Namen.', { list: r.setups.join(', ') }) : t('Gespeichert.'), { act: 'undo', label: t('Rückgängig') });
     } else if (f.id === 'chNewForm') {
       await chosen($('chNew').value.trim(), true);
     } else if (f.id === 'nprjForm') {
@@ -1041,6 +1118,21 @@ document.addEventListener('change', ev => {
       const name = el.value;
       el.value = S.st.project || '';  // the select shows the open project until the new one is really open
       await A['open-project'](name);
+    }
+    else if (el.dataset.mf !== undefined && S.me?.data) {
+      const r = S.me.data.rows[+el.dataset.mf], v = parseFloat(el.value);
+      if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.'), null, true); render(); return; }
+      await methodChanged((await api('/api/methods/factor', { method: S.method, flow: r.flow, location: r.location, factor: v })).state);
+    }
+    else if (el.id === 'meMode' && S.me) { S.me.mode = el.value; }
+    else if (el.id === 'meFile') {
+      const f = el.files[0]; el.value = ''; if (!f) return;
+      const q = new URLSearchParams({ method: JSON.stringify(S.method), mode: $('meMode')?.value || 'replace', name: f.name });
+      const r = await request(`/api/methods/import?${q}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+      S.me.report = d; await methodChanged(d.state);
+      toast(t('{n} Faktoren aus «{name}» übernommen.', { n: nf(d.matched), name: f.name }), { act: 'undo', label: t('Rückgängig') });
     }
     else if (el.dataset.ex) {
       const v = parseFloat(el.value); if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.'), null, true); render(); return; }
@@ -1158,10 +1250,11 @@ document.addEventListener('change', ev => {
     }
   });
 });
-let invT;
+let invT, meT;
 document.addEventListener('input', ev => {
   const el = ev.target;
   if (el.id === 'invQ') { clearTimeout(invT); invT = setTimeout(() => { S.invQ = el.value; render(); }, 160); }
+  else if (el.id === 'meQ' && S.me) { clearTimeout(meT); meT = setTimeout(() => guard(async () => { S.me.q = el.value; S.me.limit = ME_LIMIT; S.me.addLoc = null; await loadMethode(); render(); }), 250); }
   else if (el.dataset.np && S.newp && el.type !== 'radio' && el.type !== 'checkbox') S.newp[el.dataset.np] = el.value;
   else if (el.dataset.npf && S.newProc) S.newProc[el.dataset.npf] = el.value;
   else if (el.id === 'mpQ') { S.mpicker.q = el.value; const pos = el.selectionStart; renderDialog(); const box = $('mpQ'); box.focus(); box.setSelectionRange(pos, pos); }

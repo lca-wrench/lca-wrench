@@ -1,6 +1,6 @@
 // Start: project overview and entry points.
 'use strict';
-import { S, esc, nf, icon, views, lastUse, recentFirst, t } from '../core.js';
+import { S, esc, nf, icon, views, lastUse, recentFirst, mKey, methodInfo, methodLabel, familyLabel, t } from '../core.js';
 
 const role = r => ({ background: t('Hintergrunddaten'), model: t('Eigene Modelle'), biosphere: t('Stoffflüsse'), empty: t('Leer') })[r];
 // a long list on Start: the five used last, the others behind a button (S.more, per list)
@@ -130,7 +130,19 @@ function methodsCard() {
       ${g.methods ? `<span class="muted" style="font-size:13px">${t('{n} GLAM-Methoden in diesem Projekt', { n: nf(g.methods) })}</span>` : ''}</div>
     ${files.length ? `<div><div class="eyebrow" style="margin:6px 0 8px">${t('Geladene Dateien')}</div>
       <div class="reslist filelist">${cut('files', ordered).map(x => x.html()).join('')}</div>${moreBtn('files', files.length)}</div>` : ''}
+    ${ownMethods()}
   </section>`;
+}
+
+// methods of one's own: a copy of a method, edited (views/methode.js); the ones used last first
+function ownMethods() {
+  const own = recentFirst(S.st.methods.filter(m => m.own), 'm', m => m.id);
+  const cur = methodInfo();
+  return `<div><div class="eyebrow" style="margin:6px 0 8px">${t('Eigene Methoden')}</div>
+    <p class="muted" style="font-size:13.5px;margin:0 0 8px">${t('Eine Methode ändern: ihre Faktoren ansehen, als eigene Methode kopieren und dort Faktoren ändern, Stoffflüsse und Faktoren nach Ort hinzufügen, eine Liste aus CSV oder Excel laden.')}</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button class="btn small" data-act="me-open">${cur.own ? t('«{name}» bearbeiten', { name: esc(methodLabel(cur)) }) : t('Faktoren von «{name}» …', { name: esc(methodLabel(cur)) })}</button></div>
+    ${own.length ? `<div class="reslist filelist" style="margin-top:8px">${cut('own', own).map(m => `<div class="row" style="justify-content:space-between;gap:8px;font-size:13.5px;flex-wrap:nowrap"><span>${esc(familyLabel(m.family))} · ${esc(methodLabel(m))} <span class="muted">· ${esc(m.unit)}</span></span><button class="linkbtn" data-act="me-open" data-k="${esc(mKey(m.id))}">${t('bearbeiten')}</button></div>`).join('')}</div>${moreBtn('own', own.length)}` : ''}
+  </div>`;
 }
 
 // how LCA Wrench is organized: the parts of a project, and the views (the bar on the left) that work on them

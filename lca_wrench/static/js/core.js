@@ -111,6 +111,8 @@ export async function ensureResolution(ms, after) {
 }
 // regionalized methods (tables by spatial unit, GLAM; marked by the server) form a section of their own
 export const regionalFamilies = () => new Set(S.st.methods.filter(m => m.regional).map(m => m.family));
+// so do the families of own methods (copies the user edits, method_editor.py): those with only own methods
+export const ownFamilies = () => { const all = new Set(S.st.methods.map(m => m.family)); S.st.methods.forEach(m => { if (!m.own) all.delete(m.family); }); return all; };
 // a long choice of methods or categories begins with the ones used last (lastUse), once more; the choice is marked once
 const RECENT = { n: 5, families: 8, categories: 12 };
 const recentGroup = (items, opt) => items.length ? `<optgroup label="${t('Zuletzt verwendet')}">${items.map(opt).join('')}</optgroup>` : '';
@@ -120,10 +122,11 @@ export function familyOptions(fams, sel) {
   const used = new Map();
   if (fams.length > RECENT.families) for (const m of S.st.methods) { const u = lastUse('m', m.id); if (u > (used.get(m.family) || 0)) used.set(m.family, u); }
   const top = recentGroup(fams.filter(f => used.get(f)).sort((a, b) => used.get(b) - used.get(a)).slice(0, RECENT.n), opt);
-  const std = fams.filter(f => !reg.has(f)), rg = fams.filter(f => reg.has(f));
-  if (!rg.length) return top ? top + `<optgroup label="${t('Alle Methoden')}">${fams.map(opt).join('')}</optgroup>` : fams.map(opt).join('');
+  const own = ownFamilies(), std = fams.filter(f => !reg.has(f) && !own.has(f)), rg = fams.filter(f => reg.has(f) && !own.has(f)), ow = fams.filter(f => own.has(f));
+  if (!rg.length && !ow.length) return top ? top + `<optgroup label="${t('Alle Methoden')}">${fams.map(opt).join('')}</optgroup>` : fams.map(opt).join('');
   return top + (std.length ? `<optgroup label="${t('Standardmethoden')}">${std.map(opt).join('')}</optgroup>` : '')
-    + `<optgroup label="${t('Regionalisierte Methoden')}">${rg.map(opt).join('')}</optgroup>`;
+    + (rg.length ? `<optgroup label="${t('Regionalisierte Methoden')}">${rg.map(opt).join('')}</optgroup>` : '')
+    + (ow.length ? `<optgroup label="${t('Eigene Methoden')}">${ow.map(opt).join('')}</optgroup>` : '');
 }
 // the categories of one method as options: name (unit), the symbol of their resolution once known (ensureResolution)
 export const cautionMark = m => m.caution ? ' · ' + (m.caution.level === 'not_recommended' ? t('nicht empfohlen') : t('mit Vorsicht')) : '';

@@ -1,6 +1,6 @@
 // Modal dialogs: search picker, method picker, target chooser, new project / import.
 'use strict';
-import { S, $, api, esc, mKey, methodLabel, familyLabel, regionalFamilies, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
+import { S, $, api, esc, mKey, methodLabel, familyLabel, regionalFamilies, ownFamilies, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
 import { locList } from './views/daten.js';
 import { placeHtml, mountPlace } from './place.js';
 
@@ -8,8 +8,9 @@ let onPick = null;
 let onChoose = null;
 let onConfirm = null;
 
-export function openPicker({ kind, title, hint, withAmount = true, pick }) {
-  S.picker = { kind, title, hint, withAmount, q: '', loc: '', unit: '', comp: '', results: [], amount: 1 };
+// amountLabel: what the number next to the search is (default «Menge»; a factor when a flow is added to a method)
+export function openPicker({ kind, title, hint, withAmount = true, amountLabel = null, pick }) {
+  S.picker = { kind, title, hint, withAmount, amountLabel, q: '', loc: '', unit: '', comp: '', results: [], amount: 1 };
   S.mpicker = null; S.chooser = null; S.confirm = null; onPick = pick;
   renderDialog(); showDlg(); setTimeout(() => $('pkQ')?.focus(), 30);
   // the unit and compartment lists come from the data
@@ -144,7 +145,7 @@ function pickerHtml() {
         ? `<select id="pkComp" aria-label="${t('Kompartiment')}"><option value="">${t('Alle Kompartimente')}</option>${Object.entries(compartments()).filter(([k]) => !S.sopts || (S.sopts.compartments || []).includes(k)).map(([k, l]) => `<option value="${k}" ${k === p.comp ? 'selected' : ''}>${l}</option>`).join('')}</select>`
         : `<input type="text" id="pkLoc" list="pkLocList" value="${esc(p.loc || '')}" placeholder="${t('Ort')}" style="width:130px" aria-label="${t('Ort')}" autocomplete="off">${locList('pkLocList')}`}
       <select id="pkUnit" aria-label="${t('Einheit')}"><option value="">${t('Alle Einheiten')}</option>${Object.entries(unitGroups()).filter(([k]) => !S.sopts || (p.kind === 'flow' ? S.sopts.flow_units || [] : S.sopts.units).includes(k)).map(([k, l]) => `<option value="${k}" ${k === p.unit ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      ${p.withAmount ? `<label class="f" style="flex-direction:row;align-items:center;gap:6px">${t('Menge')}<input type="number" id="pkAmt" step="any" value="${p.amount}"></label>` : ''}
+      ${p.withAmount ? `<label class="f" style="flex-direction:row;align-items:center;gap:6px">${p.amountLabel ? esc(p.amountLabel) : t('Menge')}<input type="number" id="pkAmt" step="any" value="${p.amount}"></label>` : ''}
       <button class="btn primary" type="submit">${t('Suchen')}</button>
     </form>
     <div class="reslist pklist">${list}</div>`;
@@ -172,10 +173,11 @@ function methodHtml() {
       <button class="linkbtn" data-act="mp-all" data-k="${esc(f)}">${nSel === ms.length ? t('keine') : t('alle')}</button></summary>
       ${ms.map(m => `<label class="mrow"><input type="checkbox" data-mp='${esc(mKey(m.id))}' ${mp.sel.has(mKey(m.id)) ? 'checked' : ''}> <span>${esc(methodLabel(m))}</span> <span class="muted">${esc(m.unit)}</span>${S.res?.[mKey(m.id)] ? ` <span title="${esc(resolutionText(S.res[mKey(m.id)]))}">${RES_SYMBOL[S.res[mKey(m.id)].level]}</span>` : ''}</label>`).join('')}</details>`;
   };
-  // standard methods, then the regionalized ones as a section of their own
-  const reg = regionalFamilies(), head = label => `<div class="eyebrow" style="margin:10px 0 4px">${label}</div>`;
-  const std = fams.filter(f => !reg.has(f)).map(group).join(''), rg = fams.filter(f => reg.has(f)).map(group).join('');
-  const groups = rg ? (std ? head(t('Standardmethoden')) + std : '') + head(t('Regionalisierte Methoden')) + rg : std;
+  // standard methods, then the regionalized ones and the own ones as sections of their own
+  const reg = regionalFamilies(), own = ownFamilies(), head = label => `<div class="eyebrow" style="margin:10px 0 4px">${label}</div>`;
+  const std = fams.filter(f => !reg.has(f) && !own.has(f)).map(group).join(''), rg = fams.filter(f => reg.has(f) && !own.has(f)).map(group).join('');
+  const ow = fams.filter(f => own.has(f)).map(group).join('');
+  const groups = rg || ow ? (std ? head(t('Standardmethoden')) + std : '') + (rg ? head(t('Regionalisierte Methoden')) + rg : '') + (ow ? head(t('Eigene Methoden')) + ow : '') : std;
   ensureResolution(shown, refreshPicker);  // the symbols of the families shown open
   return `<div class="dlghead"><h2>${t('Wirkungsmethoden wählen')}</h2>${closeBtn()}</div>
     <input type="search" id="mpQ" value="${esc(mp.q)}" placeholder="${t('Filtern, z.B. climate, water')}" aria-label="${t('Methoden filtern')}">

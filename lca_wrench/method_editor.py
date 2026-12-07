@@ -642,7 +642,7 @@ def _cells(data: bytes) -> list[list]:
             return [list(r) for r in wb.worksheets[0].iter_rows(values_only=True)]
         finally:
             wb.close()
-    for enc in ("utf-8-sig", "cp1252"):
+    for enc in ("utf-8-sig", "cp1252", "latin-1"):  # Excel on Windows writes cp1252; latin-1 reads any byte
         try:
             text = data.decode(enc)
             break
