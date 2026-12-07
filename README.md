@@ -8,7 +8,7 @@ LCA Wrench is a local web interface for [Brightway](https://docs.brightway.dev) 
 (Python 3.12, FastAPI, plain JavaScript). It builds product models, calculates several products and methods at once,
 and shows results as contributions, Sankey diagram, supply chain tree and inventory. It runs in the browser on the
 local computer only (127.0.0.1) and works on ordinary Brightway projects, so models and calculation setups can be
-opened in the [Activity Browser](https://github.com/LCA-ActivityBrowser/activity-browser) as well. Version 0.1.1.
+opened in the [Activity Browser](https://github.com/LCA-ActivityBrowser/activity-browser) as well. Version 0.2.0.
 
 ![Result view: climate impact of a product with contributions](docs/screenshots/result.png)
 
@@ -145,7 +145,7 @@ flows without sub-compartment, so emissions into sub-compartments count as zero 
 
 See [CITATION.cff](CITATION.cff). In plain text:
 
-Pfister, K. and Pfister, S. (2026). LCA Wrench (version 0.1.1). https://github.com/lca-wrench/lca-wrench
+Pfister, K. and Pfister, S. (2026). LCA Wrench (version 0.2.0). https://github.com/lca-wrench/lca-wrench
 
 ## Licence
 

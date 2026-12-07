@@ -1,10 +1,65 @@
 # Changelog
 
-## 0.1.1
+## 0.2.0
+
+Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are part of this release.
 
 **Monte Carlo results with the same seed differ from 0.1.0.** This is intended: in 0.1.0 every database got the same
 random draws, so uncertain values in separate models were perfectly correlated, and comparing two alternatives
-("A better than B") was wrong. Deterministic results (scores, contributions, inventories) are unchanged.
+("A better than B") was wrong. Deterministic results (scores, contributions, inventories) are unchanged, except
+where completed factors no longer apply (see Changed).
+
+### New
+
+- **Several products and allocation**: processes with several products, stored as the Activity Browser 3 stores them
+  (bw_functional). Allocation in equal parts, by a property all products have (mass, energy, price …) or by hand, and
+  "Compare allocations" with every way side by side. "+ Product" on a process makes a model of this format; undo
+  stores it in the classic format again. Results equal to bw2calc on bw_functional's processing.
+- **Single scores**: EF 3.1 normalized and weighted, ReCiPe 2016 endpoint in points (normalization of RIVM v1.1, with
+  land use) and the total of ecological scarcity in UBP, each with its parts by category; a warning when a set's
+  methods do not cover a product's elementary flows.
+- **Factors by location** (regionalized impact assessment): a flow's factor where the process is.
+  - By country: EF 3.1's country factors from the JRC workbook, also for ecoinvent's EF 3.1 methods; a region
+    weighs its countries by EXIOBASE output, the rest of the world by GDP; EXIOBASE's rest-of-world regions as
+    locations.
+  - By spatial unit of the universal regionalization layer: AWARE 1.2 per watershed (also as a method of its own),
+    AWARE 2.0 and LC-IMPACT 1.3 per unit, health impacts of particulate matter (Oberschelp et al. 2020), land use per
+    ecoregion (Scherer et al. 2023), GLAM's toxicity by freshwater type.
+  - A process's place on a map of the layer, with a search for places and postcodes (OpenStreetMap, only when
+    allowed); new processes and copies take a point.
+  - The result by location, and a map of where the impact arises. Factors by location also apply in the sensitivity
+    analysis and on both sides of "Other database".
+- **Open data in the app**: Start → Impact methods → "Download open data …" fetches the regionalization layer and the
+  openly licensed factor data where they are published, checks size and checksum and loads them, one by one or all
+  at once. The methods are written into the open project.
+- **Methods**: each category shows the spatial resolution of its factors (🌐 global, 🏳 by country, 🗺 by spatial
+  unit); regionalized methods form a section of their own; methods their source does not recommend, or wants used
+  with care (GLAM beta), are marked.
+- **Result**: method and impact category can be changed in the head of the result. Results are written in scientific
+  notation (1.23E-04).
+- **Other database**: scenarios and EXIOBASE are scored on their own data, EXIOBASE with proxy sectors; the same name,
+  product, location and unit count as a sure match.
+- **Models made elsewhere** (Activity Browser) are marked read-only, with "Copy as own model" (processes, exchanges,
+  parameters and formulas).
+- **Waste treatments** stored as in ecoinvent 3 (the waste as product, produced negative) are marked. Waste that
+  arises is entered negative; adding one with a positive amount asks whether that is meant as a credit.
+- **Start**: a diagram of how LCA Wrench is organized. With many databases and method files, the five used last
+  first and the rest behind "Show all"; long method lists begin with "Recently used".
+- **Phones and narrow windows**: no sideways scrolling, a compact header, choosing from a list goes down to the
+  detail, no zoom when a field is tapped on an iPhone. Error messages stand out and say when the server is gone;
+  deleting asks in the app's own dialog.
+- **Linux installer**: `LCA-Wrench-Linux.tar.gz` with `install.sh` and `start.sh`, as on macOS: its own Python 3.12
+  and checked packages inside the folder, no root password, a menu entry "LCA Wrench". Tested on Ubuntu 26.04 and
+  22.04, Debian 12, Fedora 41 and Arch Linux (x86_64).
+- **Tests on Linux, Windows and macOS**: the GitHub workflow installs the release packages as a user does, checks a
+  known result, runs lint and all tests (browser tests in Chromium, on macOS also WebKit) and updates from the last
+  release.
+
+### Changed
+
+- **Completed factors** apply only to method families that leave most sub-compartments without a factor of their own
+  (the BAFU 2025 template, as before). Families that characterize sub-compartments themselves (ecoinvent's LCIA
+  methods) are no longer completed, so their results match the method again.
 
 ### Fixes
 
@@ -22,7 +77,12 @@ random draws, so uncertain values in separate models were perfectly correlated, 
   restores it.
 - **Installers**: started from the source code (a clone or "Source code (zip)"), the macOS and Windows installers now
   say so and point to the release packages instead of failing with a misleading network error (#1).
-- **`scripts/validate.py`** works again: it sends the header the stricter origin check requires.
+- **`scripts/validate.py`** works again: it sends the header the stricter origin check requires. On Windows it
+  also deletes its temporary project copy at the end (its own bw2calc objects kept the files open).
+- **GLAM**: Namibia's rows were read as the world's (GLAM's files lose the code "NA"), so the global factors of
+  terrestrial acidification, land use and fine particulate matter were Namibia's.
+- **Windows installer**: no red "NativeCommandError" lines in `installation-log.txt` when a step writes to its error
+  output.
 
 ### Security
 
@@ -31,19 +91,14 @@ random draws, so uncertain values in separate models were perfectly correlated, 
 - Stricter check that requests come from LCA Wrench itself: the full origin including the port must match, and
   changes need the app's own header.
 
-### New
-
-- **Linux installer**: `LCA-Wrench-Linux.tar.gz` with `install.sh` and `start.sh`, as on macOS: its own Python 3.12
-  and checked packages inside the folder, no root password, a menu entry "LCA Wrench". Tested on Ubuntu 26.04 and
-  22.04, Debian 12, Fedora 41 and Arch Linux (x86_64).
-- **Tests on Windows and macOS**: the GitHub workflow runs lint and all tests on Ubuntu, Windows and macOS.
-
 ### Other
 
 - Faster background builds: production amounts are read in one vectorized step (results identical).
+- Documentation: validation results per platform, what the CI checks, a release checklist, and how to update.
 
 Download `LCA-Wrench-Mac.zip`, `LCA-Wrench-Windows.zip` or `LCA-Wrench-Linux.tar.gz` from the release page.
-"Source code" is not the installer.
+"Source code" is not the installer. To update from 0.1.0, close LCA Wrench and install the new package over the old
+folder, as the package's `README.txt` describes.
 
 ## 0.1.0
 

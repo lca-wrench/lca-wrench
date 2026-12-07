@@ -411,7 +411,7 @@ def remove_project(name: str) -> None:
 
 def _folder_taken(name: str, full_hash: bool) -> bool:
     """A folder of that name without a registered project: left over where a deletion failed (on Windows before
-    0.1.1). A new copy takes the next name instead of failing with "Project directory already exists"."""
+    0.2.0). A new copy takes the next name instead of failing with "Project directory already exists"."""
     return (Path(bd.projects._base_data_dir) / safe_filename(name, full=full_hash)).exists()
 
 

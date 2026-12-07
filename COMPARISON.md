@@ -1,7 +1,7 @@
 # LCA Wrench, Activity Browser and Brightway compared
 
-Compared: LCA Wrench 0.1.1, Activity Browser 3.0, Brightway 2.5 (bw2data 4.8, bw2calc 2.5.0). Feature rows describe
-the documented feature sets as of November 2026.
+Compared: LCA Wrench 0.2.0, Activity Browser 3.0, Brightway 2.5 (bw2data 4.8, bw2calc 2.5.0). Feature rows describe
+the documented feature sets as of December 2026.
 
 All three work on the same thing: a **Brightway 2.5 project** (bw2data 4, bw2calc 2) in the Brightway folder on
 your computer. Brightway is the library that stores the data and calculates. The Activity Browser and LCA Wrench
@@ -26,8 +26,10 @@ are two interfaces on top of it. A model built in one opens in the others.
 | Scenarios (e.g. future electricity mixes, premise) | ✓ datapackages, premise | ✓ scenario difference files | ✓ premise from the app (own environment, one database per year); the same model on today or a scenario by choosing the background, "With every background" in Compare |
 | Several background databases in one project | ✓ | ✓ | ✓ one chosen (inputs taken from the counterpart there) or several combined; databases can be added to an existing project |
 | Input-output data (EXIOBASE), hybrid LCA | ✓ bw2io importer | see its documentation | ✓ EXIOBASE 3 import (download or file), dense solver, models with inputs in euro next to process data |
-| Multifunctional activities, allocation choices | ✓ `multifunctional` package | ✓ supported in version 3 | – not handled specially |
-| Create or edit impact methods | ✓ | ✓ | – uses the methods in the project |
+| Multifunctional activities, allocation choices | ✓ `multifunctional` package | ✓ supported in version 3 | ✓ the same format (bw_functional): in equal parts, by a property or by hand; every allocation side by side |
+| Regionalized impact assessment (factors by location) | possible, in code | see its documentation | ✓ by country and by spatial unit (watersheds, ecoregions): AWARE, LC-IMPACT, GLAM, particulate matter, land use; the open data downloaded in the app; the result on a map |
+| Single scores (normalization and weighting) | possible, in code | see its documentation | ✓ EF 3.1, ReCiPe 2016 endpoint and UBP, each with its parts by category |
+| Create or edit impact methods | ✓ | ✓ | – uses the methods in the project; adds regionalized ones from open data and tables by spatial unit |
 | Edit background data | ✓ | ✓ | only in a working copy |
 | Uncertainty (Monte Carlo) | ✓ | ✓ | ✓ up to 10,000 coupled iterations |
 | Sensitivity analysis | ✓ any method you code (e.g. SALib) | ✓ global sensitivity analysis | top 10 of the 250 most promising uncertain values: rank correlation, CTV (exact derivatives, all values) and Sobol S₁/S_T with intervals |
@@ -85,6 +87,6 @@ one project at the same time, the last one to save wins.
 
 | | Brightway | Activity Browser | LCA Wrench |
 |---|---|---|---|
-| How | `pip` or `conda`, in a Python environment | `conda` or `pip` | zip packages for macOS and Windows (double-click installer), or from source with pip |
+| How | `pip` or `conda`, in a Python environment | `conda` or `pip` | zip packages for macOS and Windows (double-click installer), a tar.gz for Linux (`install.sh`), or from source with pip |
 | Runs as | Python, Jupyter | desktop app | web page on your own computer (127.0.0.1), only you can reach it |
 | Language | English | English | English and German |
