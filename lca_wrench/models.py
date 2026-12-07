@@ -243,25 +243,36 @@ def takes_waste(node_id: int | str, S=None) -> bool:
 
 
 def delete_database(name: str) -> None:
-    _require_model_db(name)
-    users = _external_users(name)
-    if users:
-        raise ValueError(_("«{name}» wird noch von {n} Prozess(en) in anderen Datenbanken verwendet.", name=name, n=len(users)))
+    delete_databases([name])
+
+
+def delete_databases(names: list[str]) -> None:
+    """Several models at once, e.g. copies made together that use each other: only other databases using one of them
+    keep it from being deleted."""
+    for name in names:
+        _require_model_db(name)
+    for name in names:
+        users = _external_users(name, names)
+        if users:
+            raise ValueError(_("«{name}» wird noch von {n} Prozess(en) in anderen Datenbanken verwendet.", name=name, n=len(users)))
     from . import params
-    codes = [a["code"] for a in bd.Database(name)]
-    del bd.databases[name]
-    params.forget_database(name, codes)
+    for name in names:
+        codes = [a["code"] for a in bd.Database(name)]
+        del bd.databases[name]
+        params.forget_database(name, codes)
     reg = registry.load()
     lst = reg.get("models", {}).get(bd.projects.current, [])
-    if name in lst:
-        lst.remove(name)
+    for name in names:
+        if name in lst:
+            lst.remove(name)
     registry.save(reg)
     engine.bump_foreground(bd.projects.current)
 
 
-def _external_users(name: str) -> list[int]:
+def _external_users(name: str, besides=()) -> list[int]:
     q = ExchangeDataset.select(ExchangeDataset.output_database).where(
-        ExchangeDataset.input_database == name, ExchangeDataset.output_database != name).distinct()
+        ExchangeDataset.input_database == name, ExchangeDataset.output_database != name,
+        ExchangeDataset.output_database.not_in(list(besides) or [name])).distinct()
     return [r for (r,) in q.tuples()]
 
 
@@ -1254,8 +1265,10 @@ def _apply_undo(u: dict) -> dict[int, int]:
         if u.get("setup") and u["setup"] in bd.calculation_setups:
             del bd.calculation_setups[u["setup"]]
             bd.calculation_setups.serialize()
-        if u["name"] in bd.databases:
-            delete_database(u["name"])
+        # "names": several made in one step (relink.py), which may use each other
+        names = [n for n in u.get("names") or [u["name"]] if n in bd.databases]
+        if names:
+            delete_databases(names)
         if u.get("project_params"):
             from . import params
             params.drop_unused_project_parameters(u["project_params"])
