@@ -709,10 +709,13 @@ def _search_once(q: str, dbs: list[str], roles: dict, location: str | None, limi
         hits = sorted(best.values(), key=lambda h: (h[0], rank[h[2].get("location")], h[1]))
     else:
         hits.sort(key=lambda h: (h[0], h[1]))
+    S = models.system() if kind != "flow" else None
     out = []
     for _l, _p, a in hits[:limit]:
         row = _act_summary(a)
         row["role"] = roles.get(a["database"])
+        if S is not None and models.takes_waste(a.id, S):
+            row["waste"] = True  # a waste treatment as ecoinvent 3 stores it: the waste that arises is entered negative
         if kind != "flow" and a.get("comment"):
             text = " ".join(str(a["comment"]).split())
             row["comment"] = text if len(text) <= 400 else text[:400].rsplit(" ", 1)[0] + " …"

@@ -282,6 +282,36 @@ nearest region (DE → ENTSO-E/UCTE/RER → GLO). "Preview" lists every switch a
 stay as they are. The copy is called "Model [DE]", its activities get the new location; the original stays. Models with
 parameters cannot be moved yet. Suppliers are swapped by name only, not consumption mixes or imports.
 
+## Models made elsewhere: read-only, and a copy
+
+LCA Wrench changes only models made in it (or anything in a test copy of the project). A model made elsewhere, for
+example in the Activity Browser, is calculated live but read-only, so nothing gets lost there. Model and data sheet say
+so ("🔒 read-only") and offer two ways to change it: "Copy as own model" copies the whole model into a new own model,
+"Name (copy)", with all processes and exchanges (also with several products per process, as the Activity Browser 3
+stores them), the database's parameters, each process's parameters (in groups named as LCA Wrench names them) and the
+exchange formulas. Inputs from the original's own processes come from the copy's; inputs from other databases stay. The
+original is only read. The results of the copy are those of the original, and undo deletes the copy again. The other
+way is a test copy of the whole project. "Copy into your model" on a data sheet still copies a single process.
+
+## Waste treatments: the sign
+
+ecoinvent 3 stores a waste treatment with the waste as its product, produced in a negative amount (−1 kg: it takes the
+waste in). An input of such a treatment counts with its sign, in LCA Wrench as in Brightway and the Activity Browser:
+**waste that arises is entered negative** (−0.2 kg), and the treatment adds its impact. Entered positive, it counts as
+a credit, as if the treatment were avoided. BAFU's disposal services (ecoinvent 2 conventions) produce +1 kg and are
+entered positive. LCA Wrench marks such treatments ("waste treatment") in the data sheet, in the search and when an input
+is picked; picking one with a positive amount asks whether to enter it as waste (negative) or keep it as a credit, and a
+positive amount in an own model is marked as a credit in the data sheet.
+
+## Start: how LCA Wrench is organized
+
+A diagram on Start shows the parts of a project and the views that work on them, with the icons of the bar on the left:
+the project (Start) holds background data (Data) and your models (Model), each with its processes (inputs, emissions,
+products; the processes of models also with parameters); the biosphere flows they emit or take; the impact methods with
+a factor per flow and category (chosen at the top of the window); and the calculation setups, products × methods
+(Calculate, then Result). Compare puts products from several projects side by side. Each view in the diagram opens on a
+click.
+
 ## Start: the databases and methods used last
 
 With many databases and methods, Start stays short. "Current project" lists the five databases used last, "Impact

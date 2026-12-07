@@ -1,6 +1,6 @@
 // Start: project overview and entry points.
 'use strict';
-import { S, esc, nf, lastUse, recentFirst, t } from '../core.js';
+import { S, esc, nf, icon, views, lastUse, recentFirst, t } from '../core.js';
 
 const role = r => ({ background: t('Hintergrunddaten'), model: t('Eigene Modelle'), biosphere: t('Stoffflüsse'), empty: t('Leer') })[r];
 // a long list on Start: the five used last, the others behind a button (S.more, per list)
@@ -133,12 +133,42 @@ function methodsCard() {
   </section>`;
 }
 
+// how LCA Wrench is organized: the parts of a project, and the views (the bar on the left) that work on them
+function structureCard(st) {
+  const name = Object.fromEntries(views());
+  const what = { daten: t('Prozesse suchen, Inputs und Emissionen ansehen'), modell: t('Eigene Produkte aus Hintergrunddaten bauen'),
+    rechnen: t('Mehrere Produkte × mehrere Methoden'), ergebnis: t('Beiträge, Sankey, Lieferkette, Inventar') };
+  const view = k => `<button class="vchip" data-act="view" data-k="${k}"${what[k] ? ` title="${what[k]}"` : ''}>${icon(k)}<span>${name[k]}</span></button>`;
+  const box = (title, chips, note, inner = '', cls = '') => `<div class="sbox ${cls}"><div class="shead"><span class="eyebrow sname">${title}</span>${chips}</div>${note ? `<p class="snote">${note}</p>` : ''}${inner}</div>`;
+  const act = (note, chips = '') => `<div class="sact"><div class="shead"><span class="eyebrow sname">${t('Prozess')}</span>${chips}</div><p class="snote">${note}</p></div>`;
+  const arrow = (label = '') => `<div class="slink" aria-hidden="true"><span class="sarr">⟶</span>${label ? `<span>${label}</span>` : ''}</div>`;
+  return `<section class="card" id="structCard" style="display:flex;flex-direction:column;gap:12px" aria-label="${t('So ist LCA Wrench aufgebaut')}">
+    <h2>${t('So ist LCA Wrench aufgebaut')}</h2>
+    <p class="muted" style="margin:0">${t('Die Ansichten links arbeiten mit diesen Teilen eines Projekts. Ein Klick auf eine Ansicht öffnet sie.')}</p>
+    <div class="sproj">
+      <div class="shead"><span class="eyebrow sname">${t('Projekt')}</span><b>${esc(st.project)}</b>${view('start')}</div>
+      <p class="snote">${t('Ein Brightway-Projekt. Alles hier gehört dazu; eine Testkopie ändert am Original nichts.')}</p>
+      <div class="sdbs">
+        ${box(t('Hintergrunddaten'), view('daten'), t('BAFU, ecoinvent, premise, EXIOBASE · schreibgeschützt'), act(t('Inputs aus anderen Prozessen · Emissionen')))}
+        ${arrow(t('Inputs'))}
+        ${box(t('Eigene Modelle'), view('modell'), t('Deine Datenbanken: bearbeitbar, jede Änderung gleich gerechnet'), act(t('Inputs · Emissionen · Produkte'), view('parameter')), 'own')}
+      </div>
+      <div class="sflow">
+        ${box(t('Stoffflüsse'), '', t('Emissionen und Ressourcen der Prozesse'))}
+        ${arrow()}
+        ${box(t('Wirkungsmethoden'), `<span class="vchip static">${t('oben im Fenster')}</span>`, t('Ein Faktor je Stofffluss und Wirkungskategorie'))}
+        ${arrow()}
+        ${box(t('Rechnungen'), `${view('rechnen')}<span class="sarr" aria-hidden="true">→</span>${view('ergebnis')}`, t('Mehrere Produkte × mehrere Methoden'))}
+      </div>
+    </div>
+    <div class="shead">${view('vergleich')}<span class="snote">${t('Produkte aus mehreren Projekten oder mit anderem Hintergrund nebeneinander')}</span></div>
+  </section>`;
+}
+
 export function vStart() {
   const st = S.st;
   if (!st.project || st.load_error) return vChoose();
   const hasModels = st.databases.some(d => d.role === 'model');
-  const steps = [['daten', t('Daten'), t('Prozesse suchen, Inputs und Emissionen ansehen')], ['modell', t('Modellieren'), t('Eigene Produkte aus Hintergrunddaten bauen')],
-    ['rechnen', t('Rechnen'), t('Mehrere Produkte × mehrere Methoden')], ['ergebnis', t('Ergebnis'), t('Beiträge, Sankey, Lieferkette, Inventar')]];
   // a machine with only Activity Browser 2 projects: LCA Wrench starts in an empty project and offers copies
   const older = st.projects.filter(p => p.legacy);
   const offer = older.length && !st.databases.length ? `<section class="card" style="display:flex;flex-direction:column;gap:10px">
@@ -171,11 +201,7 @@ export function vStart() {
         <tr><td>${t('Gespeicherte Rechnungen')}</td><td class="num" style="text-align:right">${st.setups.length}</td></tr>
       </tbody></table>
     </div>
-  </section>${backgroundCard()}${methodsCard()}
-  <section class="flow" aria-label="${t('Ablauf')}">
-    ${steps.map((c, i) =>
-      `<button class="card" data-act="view" data-k="${c[0]}"><span class="k">${i + 1}</span><h3>${c[1]}</h3><span class="muted" style="font-size:13.5px">${c[2]}</span></button>`).join('')}
-  </section>
+  </section>${structureCard(st)}${backgroundCard()}${methodsCard()}
   <section class="card truth">
     <div><h3>${t('Anders als im Activity Browser')}</h3><ul>
       <li>${t('<b>Live:</b> Jede Änderung am Modell ist in Millisekunden gerechnet und sofort im Datenblatt sichtbar')}</li>

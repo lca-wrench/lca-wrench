@@ -1026,6 +1026,13 @@ def post_model_db_delete(body: NameIn):
     return run(s.state)
 
 
+@app.post("/api/models/db/copy")
+def post_model_db_copy(body: NameIn):
+    """A model as an own model, e.g. one made in the Activity Browser that LCA Wrench only reads."""
+    new = run(mdl.copy_database, body.name)
+    return {"database": new, "state": run(s.state)}
+
+
 @app.post("/api/models/process")
 def post_model_process(body: ProcessIn):
     return {"id": run(mdl.create_process, body.database, body.name, body.unit, body.location, body.product, body.comment,

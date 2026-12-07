@@ -134,7 +134,7 @@ const closeBtn = () => `<button class="iconbtn" data-act="dlg-close" aria-label=
 
 function pickerHtml() {
   const p = S.picker;
-  const list = p.results.length ? spellingNote(p.results) + p.results.map((r, i) => `<button class="res" data-act="pk-pick" data-k="${i}"><span>${esc(r.name)}</span><span class="meta">${p.kind === 'flow' ? esc(r.categories) + ' · ' : esc(r.location) + (r.region ? ` <span class="chip">${t('statt {loc}', { loc: esc(r.region) })}</span>` : '') + ' · '}${esc(r.unit)}${isModelDb(r.database) ? ' · ' + t('Modell') : ''}</span>${r.comment ? `<span class="rdesc" title="${esc(r.comment)}">${esc(r.comment)}</span>` : ''}</button>`).join('')
+  const list = p.results.length ? spellingNote(p.results) + p.results.map((r, i) => `<button class="res" data-act="pk-pick" data-k="${i}"><span>${esc(r.name)}</span><span class="meta">${p.kind === 'flow' ? esc(r.categories) + ' · ' : esc(r.location) + (r.region ? ` <span class="chip">${t('statt {loc}', { loc: esc(r.region) })}</span>` : '') + ' · '}${esc(r.unit)}${isModelDb(r.database) ? ' · ' + t('Modell') : ''}${r.waste ? ` <span class="chip hot">${t('Abfallbehandlung: Menge negativ')}</span>` : ''}</span>${r.comment ? `<span class="rdesc" title="${esc(r.comment)}">${esc(r.comment)}</span>` : ''}</button>`).join('')
     : `<p class="empty">${p.q ? t('Kein Treffer. Versuch einen englischen Begriff.') : p.kind === 'flow' ? t('Suche nach einem Stoff, z.B. «carbon dioxide», «CO2», «PM2.5» oder «Lachgas». Tippfehler werden korrigiert.') : t('Suche nach einem Prozess, z.B. «steel», «electricity» oder «transport».')}</p>`;
   return `<div class="dlghead"><h2>${esc(p.title)}</h2>${closeBtn()}</div>
     ${p.hint ? `<p class="muted" style="font-size:13.5px">${p.hint}</p>` : ''}

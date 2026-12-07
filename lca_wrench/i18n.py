@@ -444,4 +444,9 @@ EN = {
         "“{name}” is not the published file ({what}). Nothing loaded.",
     "Lese «{name}» …": "Reading “{name}” …",
     "Schreibe die Methoden …": "Writing the methods …",
+    "Nur Modelle lassen sich so kopieren; einen Prozess der Hintergrunddaten übernimmt «In eigenes Modell kopieren».":
+        "Only models can be copied this way; an activity of the background data is taken over with “Copy into your model”.",
+    "{name} (Kopie)": "{name} (copy)",
+    "{name} (Kopie {n})": "{name} (copy {n})",
+    "Modell «{name}» kopiert als «{new}»": "Model “{name}” copied as “{new}”",
 }

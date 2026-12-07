@@ -177,6 +177,11 @@ export function sheet(a, { showAllTech, showAllBio }) {
   const kind = e => model && e.type !== 'production'
     ? `<select data-extype="${e.exchange}" aria-label="${t('Art')}"><option value="technosphere" ${e.type !== 'substitution' ? 'selected' : ''}>${t('Input')}</option><option value="substitution" ${e.type === 'substitution' ? 'selected' : ''}>${t('Gutschrift')}</option></select>`
     : `<span class="muted">${typeLabel(e.type)}</span>`;
+  // a waste treatment as ecoinvent 3 stores it (its product is the waste, produced negative): waste that arises is
+  // entered negative, a positive amount counts as a credit (the treatment avoided)
+  const own = model || copy || a.role === 'model';  // also a model LCA Wrench only reads: the sign is worth knowing there
+  const waste = e => !e.waste ? '' : ` <span class="chip ${own && e.amount > 0 ? 'hot' : ''}" title="${t('Abfallbehandlung wie in ecoinvent 3: Ihr Produkt ist der Abfall, mit negativer Menge. Abfall, der hier anfällt, wird negativ eingetragen (z.B. −0.2 kg); positiv zählt er als Gutschrift, als ob die Behandlung vermieden würde.')}">${t('Abfallbehandlung')}</span>`
+    + (own && e.amount > 0 ? `<div class="wastenote">${t('Positiv: zählt als Gutschrift. Abfall, der anfällt, negativ eintragen.')}</div>` : '');
   const del = e => model ? `<button class="iconbtn" data-act="ex-del" data-k="${e.exchange}" aria-label="${t('{name} entfernen', { name: esc(e.name) })}" title="${t('Entfernen')}">×</button>` : '';
   const share = v => v === null || v === undefined || a.score === null ? '<span class="muted">–</span>' : shareBar(v, a.score);
   const tech = showAllTech ? a.technosphere : a.technosphere.slice(0, 30);
@@ -197,14 +202,18 @@ export function sheet(a, { showAllTech, showAllBio }) {
     : `<h2>${esc(a.name)}</h2>${a.product && a.product !== a.name ? `<div class="muted" style="font-size:13.5px">${t('Referenzprodukt')}: ${esc(a.product)}</div>` : ''}${description(a)}${shareNote(a)}`;
 
   const errors = a.errors && a.errors.length ? `<div class="warnbox"><b>${t('Modell nicht lösbar')}</b><span>${a.errors.map(esc).join(' ')}</span></div>` : '';
-  const roBox = ro && (a.share === null || a.share === undefined) ? `<div class="ro"><span>${t('Hintergrunddaten bleiben unverändert. Um diesen Prozess anzupassen, kopiere ihn in ein eigenes Modell.')}</span>
+  // a model LCA Wrench only reads (made in the Activity Browser): it says so, and how to change it
+  const lockedModel = ro && a.role === 'model';
+  const roBox = lockedModel && (a.share === null || a.share === undefined) ? `<div class="ro"><span>🔒 ${t('Schreibgeschützt: «{db}» wurde nicht in LCA Wrench angelegt (z.B. im Activity Browser). Zum Ändern das ganze Modell kopieren oder nur diesen Prozess.', { db: esc(a.database) })}</span>
+      <div class="row"><button class="btn primary" data-act="copy-db" data-k="${esc(a.database)}">${t('Als eigenes Modell kopieren')}</button><button class="btn" data-act="copy-to-model" data-k="${a.id}">${t('In eigenes Modell kopieren')}</button></div></div>`
+    : ro && (a.share === null || a.share === undefined) ? `<div class="ro"><span>${t('Hintergrunddaten bleiben unverändert. Um diesen Prozess anzupassen, kopiere ihn in ein eigenes Modell.')}</span>
       <div class="row"><button class="btn primary" data-act="copy-to-model" data-k="${a.id}">${t('In eigenes Modell kopieren')}</button>${S.st.is_copy ? '' : `<button class="btn" data-act="copy" title="${t('Kopiert das ganze Projekt, ca. 420 MB')}">${t('Arbeitskopie des Projekts')}</button>`}</div></div>` : '';
 
   const prodRows = model ? a.production_exchanges.map(e => `<tr><td>${esc(a.product || a.name)}</td><td>${amt(e)}</td><td class="muted">${esc(a.unit)}</td></tr>`).join('') : '';
   const role = model || a.role === 'model' ? t('Eigenes Modell') : a.role === 'background' ? t('Hintergrunddaten') : esc(a.role || '');
 
   return `<section class="card sheethead" style="display:flex;flex-direction:column;gap:12px">
-      <div class="row" style="gap:6px"><span class="chip ${model ? 'acc' : ''}">${role}</span><span class="chip">${esc(a.database)}</span>${model ? '' : `<span class="chip">${esc(a.location || '–')}</span><span class="chip">${esc(a.unit)}</span>`}${a.categories ? `<span class="chip">${esc(a.categories)}</span>` : ''}${uncSummary(a)}</div>
+      <div class="row" style="gap:6px"><span class="chip ${model ? 'acc' : ''}">${role}</span>${lockedModel ? `<span class="chip hot">🔒 ${t('schreibgeschützt')}</span>` : ''}<span class="chip">${esc(a.database)}</span>${model ? '' : `<span class="chip">${esc(a.location || '–')}</span><span class="chip">${esc(a.unit)}</span>`}${a.categories ? `<span class="chip">${esc(a.categories)}</span>` : ''}${uncSummary(a)}</div>
       ${head}
       ${errors}
       <div class="row" style="justify-content:space-between;align-items:flex-end">
@@ -222,7 +231,7 @@ export function sheet(a, { showAllTech, showAllBio }) {
       <div class="tblwrap"><table class="tbl"><tbody>${prodRows}</tbody></table></div><div class="row" style="gap:8px;margin-top:8px"><button class="btn small" data-act="prod-add" title="${t('Ein Koppelprodukt hinzufügen: dann wird alloziert')}">${t('+ Produkt')}</button></div>${productForm({ process: a.id, classic: !a.functional, db: a.database })}</section>` : ''}
     <section class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>${t('Inputs aus anderen Prozessen · {n}', { n: a.technosphere.length })}</h3>${model ? `<button class="btn" data-act="pick-input">${t('+ Input hinzufügen')}</button>` : ''}</div>
       <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Input')}</th><th>${a.allocation ? t('Menge (für die Produktmengen oben)') : t('Menge pro {v}', { v: `${nf(a.production)} ${esc(a.unit)}` })}</th><th>${t('Einheit')}</th>${model ? `<th>${t('Art')}</th>` : ''}<th title="${t('Bereich, in dem die Menge mit 95 % Wahrscheinlichkeit liegt, und die Verteilung')}">${t('Unsicherheit (95 %)')}</th><th>${t('Anteil an der Wirkung')}</th>${model ? '<th></th>' : ''}</tr></thead><tbody>
-      ${tech.map(e => `<tr><td><button class="linkbtn" data-act="open" data-k="${e.id}" data-db="${esc(e.database)}">${esc(e.name)}</button> <span class="muted">${esc(e.location)}</span></td><td>${amt(e)}</td><td class="muted">${esc(e.unit)}</td>${model ? `<td>${kind(e)}</td>` : ''}<td>${uncCell(e, model)}</td><td>${share(e.contribution)}</td>${model ? `<td>${del(e)}</td>` : ''}</tr>${model && S.uncFor === e.exchange ? uncEditor(e, 7) : ''}`).join('') || `<tr><td colspan="7" class="muted">${model ? t('Noch keine Inputs. Füge Material, Energie oder Transporte hinzu.') : t('Keine Inputs.')}</td></tr>`}
+      ${tech.map(e => `<tr><td><button class="linkbtn" data-act="open" data-k="${e.id}" data-db="${esc(e.database)}">${esc(e.name)}</button> <span class="muted">${esc(e.location)}</span>${waste(e)}</td><td>${amt(e)}</td><td class="muted">${esc(e.unit)}</td>${model ? `<td>${kind(e)}</td>` : ''}<td>${uncCell(e, model)}</td><td>${share(e.contribution)}</td>${model ? `<td>${del(e)}</td>` : ''}</tr>${model && S.uncFor === e.exchange ? uncEditor(e, 7) : ''}`).join('') || `<tr><td colspan="7" class="muted">${model ? t('Noch keine Inputs. Füge Material, Energie oder Transporte hinzu.') : t('Keine Inputs.')}</td></tr>`}
       </tbody></table></div>
       ${a.technosphere.length > 30 ? `<button class="linkbtn" data-act="all-tech" style="margin-top:8px">${showAllTech ? t('Weniger anzeigen') : t('Alle {n} anzeigen', { n: a.technosphere.length })}</button>` : ''}
     </section>

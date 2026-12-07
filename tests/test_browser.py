@@ -126,6 +126,9 @@ def test_01_start_and_tour(page):
     expect(page.locator("h1")).to_contain_text("Modellieren und rechnen")
     expect(page.locator(".hero h2")).to_have_text(TEST_PROJECT)
     expect(page.locator("#rail .nav")).to_have_count(7)
+    # how LCA Wrench is organized: every view of the bar on the left has its place in the parts of a project
+    rail = page.locator("#rail .nav").evaluate_all("bs => bs.map(b => b.dataset.k)")
+    assert sorted(page.locator("#structCard .vchip[data-k]").evaluate_all("bs => bs.map(b => b.dataset.k)")) == sorted(rail)
     # the tour can be restarted and closed with Escape
     page.click("#tourBtn")
     expect(tour).to_be_visible()
@@ -202,6 +205,45 @@ def test_02b_parameters_and_formula(page):
     params = page.request.get(f"{URL}/api/params").json()
     assert params["project"] == []
     assert num(page.locator(".kpi .big").first.inner_text()) == pytest.approx(before, rel=1e-6)
+
+
+def test_02c_read_only_model_offers_a_copy(page):
+    """A model made elsewhere (here written with Brightway, as the Activity Browser would) is read-only in LCA Wrench:
+    the Model view says so, and copies it as an own model that can be changed."""
+    import bw2data as bd
+
+    from urllib.parse import quote
+
+    name = "AB-Testmodell"
+    bd.projects.set_current(TEST_PROJECT)
+    bg = bd.get_node(id=int(page.request.get(f"{URL}/api/state").json()["examples"][0]["id"]))
+    bd.Database(name).write({(name, "p"): {"name": "Rahmen aus dem AB", "reference product": "Rahmen", "unit": "unit",
+                                           "location": "CH", "type": "process",
+                                           "exchanges": [{"input": (name, "p"), "amount": 1, "type": "production"},
+                                                         {"input": bg.key, "amount": 2, "type": "technosphere"}]}})
+    copy = f"{name} (Kopie)"
+    try:
+        page.reload()
+        page.click("#rail [data-k=modell]")
+        page.select_option("#mdbSel", name)
+        box = page.locator(".lockbox")
+        expect(box).to_contain_text("Schreibgeschützt")
+        expect(page.locator("#mdbSel option:checked")).to_contain_text("schreibgeschützt")
+        expect(page.locator("[data-act=new-proc]")).to_have_count(0)
+        page.locator(".reslist .res", has_text="Rahmen aus dem AB").click()
+        expect(page.locator(".sheethead")).to_contain_text("schreibgeschützt")
+        box.locator("[data-act=copy-db]").click()
+        expect(page.locator("#toast")).to_contain_text(f"Kopie «{copy}» angelegt")
+        expect(page.locator("#mdbSel")).to_have_value(copy)
+        expect(page.locator(".lockbox")).to_have_count(0)
+        expect(page.locator("[data-act=new-proc]")).to_be_visible()
+        assert page.request.get(f"{URL}/api/models/processes?db={quote(copy)}").json()[0]["name"] == "Rahmen aus dem AB"
+    finally:
+        page.request.post(f"{URL}/api/models/db/delete", data={"name": copy}, headers={"X-LCA-Wrench": "1"})
+        bd.projects.set_current(TEST_PROJECT)
+        if name in bd.databases:
+            del bd.databases[name]
+        page.reload()
 
 
 def test_03_setup_result_and_crosscheck(page):

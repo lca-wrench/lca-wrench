@@ -444,10 +444,25 @@ const A = {
   async 'ex-del'(k) { await api('/api/models/exchange/delete', { exchange: k }); await afterModelChange(); render(); },
   'pick-input'() {
     const a = currentSheet();
+    const add = async (item, amount) => { await api('/api/models/exchange/add', { id: a.id, input: item.id, amount }); closeDialog(); await afterModelChange(); render(); toast(t('«{name}» hinzugefügt.', { name: item.name })); };
     openPicker({
       kind: 'process', title: t('Input für «{name}»', { name: a.name }), hint: t('Menge pro {amount} {unit} {name}. Eigene Prozesse stehen zuoberst.', { amount: a.production, unit: esc(a.unit), name: esc(a.name) }),
-      pick: async (item, amount) => { await api('/api/models/exchange/add', { id: a.id, input: item.id, amount }); closeDialog(); await afterModelChange(); render(); toast(t('«{name}» hinzugefügt.', { name: item.name })); },
+      // a waste treatment as ecoinvent 3 stores it takes the waste in: waste that arises is entered negative. Asked,
+      // because a positive amount is a credit, which nobody sees in the number alone
+      pick: (item, amount) => !item.waste || amount <= 0 ? add(item, amount) : openConfirm({
+        title: t('Abfall eintragen'), busy: t('Wird eingetragen …'),
+        text: t('«{name}» behandelt Abfall und ist wie in ecoinvent 3 gespeichert: Sein Produkt ist der Abfall, mit negativer Menge. Abfall, der in deinem Prozess anfällt, wird deshalb negativ eingetragen. Positiv zählt er als Gutschrift, als ob die Behandlung vermieden würde.', { name: esc(item.name) }),
+        ok: t('Als Abfall eintragen: {amount}', { amount: nf(-amount) }), run: () => add(item, -amount),
+        alt: t('Positiv lassen (Gutschrift)'), altRun: () => add(item, amount),
+      }),
     });
+  },
+  // a model LCA Wrench only reads (made in the Activity Browser) as an own model that can be changed
+  async 'copy-db'(k) {
+    const r = await api('/api/models/db/copy', { name: k });
+    await loadState(r.state); S.mdb = r.database; S.msel = null; S.mact = null; noteUse('db', r.database);
+    await go('modell');
+    toast(t('Kopie «{name}» angelegt: ein eigenes Modell, das sich ändern lässt. Das Original bleibt, wie es ist.', { name: r.database }));
   },
   'pick-flow'() {
     const a = currentSheet();

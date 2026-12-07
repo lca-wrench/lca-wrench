@@ -185,6 +185,63 @@ def register_model(name: str, project_params=()) -> None:
     _changed(msg("Modell «{name}» importiert", name=name), {"op": "delete_database", "name": name, "project_params": list(project_params)})
 
 
+def copy_database(name: str) -> str:
+    """A model as an own model of LCA Wrench, e.g. one made in the Activity Browser, which LCA Wrench only reads:
+    every process (also with several products, as the Activity Browser 3 stores them), exchange and parameter. Inputs
+    from the original's own processes come from the copy's, all others stay. The original is only read. Undo deletes
+    the copy again."""
+    import copy
+
+    from . import params
+
+    if roles().get(name) != "model":
+        raise ValueError(_("Nur Modelle lassen sich so kopieren; einen Prozess der Hintergrunddaten übernimmt «In eigenes "
+                           "Modell kopieren»."))
+    new, i = _("{name} (Kopie)", name=name), 1
+    while new in bd.databases:
+        i += 1
+        new = _("{name} (Kopie {n})", name=name, n=i)
+    src = bd.Database(name)
+    data = src.relabel_data(copy.deepcopy(src.load()), name, new)
+    for ds in data.values():  # a product names its process (Activity Browser 3): the copy's
+        p = ds.get("processor")
+        if isinstance(p, (list, tuple)) and len(p) == 2 and p[0] == name:
+            ds["processor"] = (new, p[1])
+    if functional.is_functional(name):
+        functional.ensure_current()
+        db = bd.Database(new, backend=functional.BACKEND)
+        db.register(description=f"Copy of {name}, made in LCA Wrench (processes with several products)")
+    else:
+        db = bd.Database(new)
+        db.register(backend="sqlite", description=f"Copy of {name}, made in LCA Wrench")
+    try:
+        db.write(data)
+        add_model(new)
+        params.copy_parameters(name, new)
+    except Exception:  # nothing half done stays behind
+        reg = registry.load()
+        lst = reg.get("models", {}).get(bd.projects.current, [])
+        if new in lst:
+            lst.remove(new)
+            registry.save(reg)
+        if new in bd.databases:
+            del bd.databases[new]
+        params.forget_database(new, [code for _db, code in data])
+        engine.bump_foreground(bd.projects.current)
+        raise
+    _changed(msg("Modell «{name}» kopiert als «{new}»", name=name, new=new), {"op": "delete_database", "name": new, "project_params": []})
+    return new
+
+
+def takes_waste(node_id: int | str, S=None) -> bool:
+    """A waste treatment as ecoinvent 3 stores it: its product is the waste, produced in a negative amount (it takes
+    the waste in). An input of it counts with its sign: waste that arises is entered negative, as in ecoinvent; a
+    positive amount is a credit, as if the treatment were avoided. BAFU's disposal services (ecoinvent 2) produce +1."""
+    S = S or system()
+    c = S.col.get(int(node_id))
+    return c is not None and float(S.production[c]) < 0
+
+
 def delete_database(name: str) -> None:
     _require_model_db(name)
     users = _external_users(name)
@@ -1298,6 +1355,8 @@ def process_detail(node_id: int | str, method: tuple) -> dict:
             except KeyError:
                 r = None
             row["contribution"] = sign * amt / prod * float(u[r]) if (u is not None and r is not None) else None
+            if takes_waste(inp_id, S):
+                row["waste"] = True
             tech.append(row)
     key = lambda x: -abs(x["contribution"] or 0)
     tech.sort(key=key)
