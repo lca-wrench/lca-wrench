@@ -406,6 +406,66 @@ warns and marks the categories "not characterized".
 API: `GET /api/singlescore/sets` (with `?id=<product>`: a `coverage` per set: native, mapped or missing),
 `POST /api/singlescore` with `{"id", "amount", "set", "weighting"}`.
 
+## Editing impact methods
+
+The methods of a project (EF 3.1, Ecological Scarcity, IPCC, GLAM …) stay as they are. "Factors of the method" in the
+head of the result, or the button under Start → Impact methods, opens the factors of the method chosen at the top of
+the window: flow, compartment, unit, location and factor, filterable by flow, compartment, location or database, with
+the result of the product open in Result. A method of the project is read-only there and offers **Copy to edit**; the
+copy is an own method, changed in the same view. Code: `lca_wrench/method_editor.py`, interface
+`lca_wrench/static/js/views/methode.js`, API `/api/methods/…`.
+
+- **The copy** has every row of the original, also rows with a location `(flow, factor, location)` and rows by spatial
+  unit, its unit, its description, its link to a table by spatial unit and the caution of its source. The origin is
+  kept in the method's metadata, `lca_wrench_own: {"from": [original name], "created": time}`; only methods with this
+  mark are changed, the API refuses the others (409). **Name:** the family "Own methods" (German "Eigene Methoden",
+  in the language of the interface when the copy is made), then the original's category and indicator (without
+  ecoinvent's namespace); "(copy 2)", "(copy 3)" … when that name exists. Own methods form a section of their own in
+  every method selection, and Start lists them.
+- **Calculated as the original:** the completed factors of a copy follow the method it was copied from (its family
+  decides; a copy of the UBP total adds what the categories get), the flow mapping goes by the kind of impact in its
+  name, and the factors by location come from its rows, its table by spatial unit and a loaded JRC workbook as for
+  the original. A fresh copy therefore gives the original's result. Own methods never count in another family's
+  completion or in the UBP total, so editing one changes no other method's result.
+- **Changes**, each one step of the history:
+  - a factor, typed into the list; several rows of the same flow and location become one, and an uncertainty
+    distribution of that factor is replaced by the number;
+  - "+ Biosphere flow": the flow search with its unit and compartment fields, and the factor (a flow the method has
+    already gets the new factor);
+  - × on a flow: the flow with its factors by location (and, in a copy of a method by spatial unit, its factors by
+    unit);
+  - "+ Location" on a flow: a factor for a country or region, as a code or a name ("CH", "Switzerland"); it applies
+    to the activities there by the rules of factors by location below. × removes it;
+  - "Name and unit …": family, category, indicator and the unit label;
+  - "Delete method". A method keeps at least one factor.
+- **Calculation setups follow:** renaming renames the method in every setup that uses it; deleting drops it from
+  them, and the message names them. Undo brings both back, in their place.
+- **Undo** writes the method back as it was before the step, after checking that it is still as LCA Wrench left it
+  (a fingerprint of its rows and unit); changed by another program, the history is cleared instead, as for models.
+  The method as it was is kept in `lca-wrench-undo/` next to `lca-wrench.json` while the step is in the history.
+- **Import and export:** CSV (semicolon, UTF-8) or Excel with the columns `database, code, name, categories, unit,
+  location, amount`: those of bw2io's LCIA Excel format (`name`, `categories` joined by `::`, `amount`; bw2io's
+  `ExcelLCIAImporter` reads the Excel export) and the flow's database and code. A flow is found by database and code,
+  else by name and compartment (and unit, where several match); `factor`, `compartment` and `flow` are understood as
+  column names, "/" between compartments and a decimal comma too. An empty location is the normal factor; a spatial
+  unit is written as JSON (`["watershed", 1234]`). "Import replaces all factors" makes the file's lines the method's
+  rows (export and import give the same rows again, uncertainty included); "Import only changes and adds" sets the
+  factors of its lines and keeps the others. Lines that match no flow, several flows or have no number are listed
+  with their line number; if no line matches, nothing changes. One undo step.
+- **Results at once:** a change drops only what the calculation keeps of this method (its factors in each cached
+  calculation, its flow mapping, completed factors and factors by location); the background is not prepared again.
+  The first result with a new factor by location takes a moment while the weights of the regions are prepared.
+
+Not yet: methods made from scratch (only copies), editing the uncertainty of a factor, and adding factors by spatial
+unit in the list (they come with a copy and can be changed or removed there, or imported). Tested in
+`tests/test_method_editor.py`: the copy keeps every row and its metadata; it gives the original's result with
+completed factors; a changed factor changes the score by exactly the change times the flow's inventory, equal to
+bw2calc on the changed method; adding and removing a flow, against bw2calc; a factor for CH given to the Swiss
+activities by regional.py and not to the German ones; renaming and deleting with a calculation setup; undo of every
+step, and refused after a change elsewhere; CSV and Excel round trips, a file in bw2io's layout, lines that match
+nothing; the API refuses methods that are not own. In the browser (`tests/test_browser.py`): copy, change a factor,
+the result and the cross-check with bw2calc follow, undo, delete.
+
 ## Factors by location (regionalized impact assessment)
 
 A characterization factor can depend on where the emitting activity is: EF 3.1 water use has a factor per country

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Editing impact methods**: a method's factors are listed with flow, compartment, unit and location (from the
+  result, or Start → Impact methods). A method of the project is read-only and offers "Copy to edit": an own method
+  ("Own methods" · category · indicator) with every row, also those by location and by spatial unit. In the copy,
+  factors are changed in the list, flows added through the flow search or removed, factors for a country added or
+  removed, name and unit changed, and the method deleted; each change is a step that can be undone, and every result
+  shows it at once. Calculation setups are renamed along or lose a deleted method. The factor list is exported and
+  imported as CSV or Excel (bw2io's LCIA columns, or database and code); lines that do not match are listed.
+
 ## 0.2.0
 
 Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are part of this release.
