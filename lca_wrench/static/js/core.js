@@ -24,6 +24,8 @@ export const S = {
   cmp: [], cmpRes: null,
   // Dialoge
   picker: null, mpicker: null, copyTo: null,
+  // Start: the long lists shown in full
+  more: {},
 };
 
 export function loadPrefs() {
@@ -33,6 +35,28 @@ export function loadPrefs() {
   } catch (_) { /* storage unavailable */ }
 }
 export function savePref(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (_) { } }
+
+// what was used last in each project, in this browser: databases (by name) and methods. For the short lists on Start
+// and «Zuletzt verwendet» in the method choice. {project: {db: {name: time}, m: {method key: time}}}, 60 of each kind
+let recentMem = null;
+function recentAll() {
+  if (!recentMem) { try { recentMem = JSON.parse(localStorage.getItem('wb-recent') || '{}') || {}; } catch (_) { recentMem = {}; } }
+  return recentMem;
+}
+const useKey = (kind, k) => kind === 'm' && typeof k !== 'string' ? mKey(k) : k;
+export function noteUse(kind, ...keys) {
+  const p = S.st?.project;
+  keys = keys.filter(Boolean);
+  if (!p || !keys.length) return;
+  const all = recentAll(), mine = all[p] = all[p] || {}, now = Date.now(), seen = { ...mine[kind] };
+  keys.forEach((k, i) => { seen[useKey(kind, k)] = now - i; });  // several at once: the first counts as the latest
+  mine[kind] = Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 60));
+  savePref('wb-recent', all);
+}
+export const lastUse = (kind, k) => recentAll()[S.st?.project]?.[kind]?.[useKey(kind, k)] || 0;
+// the items used last first, the others after them in their own order
+export const recentFirst = (items, kind, keyOf = x => x) =>
+  items.map((x, i) => [x, lastUse(kind, keyOf(x)), i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(a => a[0]);
 
 export const $ = id => document.getElementById(id);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -87,24 +111,38 @@ export async function ensureResolution(ms, after) {
 }
 // regionalized methods (tables by spatial unit, GLAM; marked by the server) form a section of their own
 export const regionalFamilies = () => new Set(S.st.methods.filter(m => m.regional).map(m => m.family));
+// a long choice of methods or categories begins with the ones used last (lastUse), once more; the choice is marked once
+const RECENT = { n: 5, families: 8, categories: 12 };
+const recentGroup = (items, opt) => items.length ? `<optgroup label="${t('Zuletzt verwendet')}">${items.map(opt).join('')}</optgroup>` : '';
 export function familyOptions(fams, sel) {
-  const reg = regionalFamilies(), opt = f => `<option value="${esc(f)}" ${f === sel ? 'selected' : ''}>${esc(familyLabel(f))}</option>`;
+  let marked = false;
+  const reg = regionalFamilies(), opt = f => { const s = f === sel && !marked; marked ||= s; return `<option value="${esc(f)}" ${s ? 'selected' : ''}>${esc(familyLabel(f))}</option>`; };
+  const used = new Map();
+  if (fams.length > RECENT.families) for (const m of S.st.methods) { const u = lastUse('m', m.id); if (u > (used.get(m.family) || 0)) used.set(m.family, u); }
+  const top = recentGroup(fams.filter(f => used.get(f)).sort((a, b) => used.get(b) - used.get(a)).slice(0, RECENT.n), opt);
   const std = fams.filter(f => !reg.has(f)), rg = fams.filter(f => reg.has(f));
-  if (!rg.length) return fams.map(opt).join('');
-  return (std.length ? `<optgroup label="${t('Standardmethoden')}">${std.map(opt).join('')}</optgroup>` : '')
+  if (!rg.length) return top ? top + `<optgroup label="${t('Alle Methoden')}">${fams.map(opt).join('')}</optgroup>` : fams.map(opt).join('');
+  return top + (std.length ? `<optgroup label="${t('Standardmethoden')}">${std.map(opt).join('')}</optgroup>` : '')
     + `<optgroup label="${t('Regionalisierte Methoden')}">${rg.map(opt).join('')}</optgroup>`;
 }
 // the categories of one method as options: name (unit), the symbol of their resolution once known (ensureResolution)
 export const cautionMark = m => m.caution ? ' · ' + (m.caution.level === 'not_recommended' ? t('nicht empfohlen') : t('mit Vorsicht')) : '';
 export function categoryOptions(ms, sel, mark = cautionMark) {
-  return ms.map(m => {
-    const r = S.res?.[mKey(m.id)];
-    return `<option value='${esc(mKey(m.id))}' ${sel && mKey(m.id) === mKey(sel) ? 'selected' : ''} title="${esc(resolutionText(r))}">${esc(methodLabel(m))} (${esc(m.unit)})${r ? ' ' + RES_SYMBOL[r.level] : ''}${mark(m)}</option>`;
-  }).join('');
+  let marked = false;
+  const opt = m => {
+    const r = S.res?.[mKey(m.id)], s = !!sel && !marked && mKey(m.id) === mKey(sel);
+    marked ||= s;
+    return `<option value='${esc(mKey(m.id))}' ${s ? 'selected' : ''} title="${esc(resolutionText(r))}">${esc(methodLabel(m))} (${esc(m.unit)})${r ? ' ' + RES_SYMBOL[r.level] : ''}${mark(m)}</option>`;
+  };
+  const used = ms.length > RECENT.categories ? ms.filter(m => lastUse('m', m.id)).sort((a, b) => lastUse('m', b.id) - lastUse('m', a.id)) : [];
+  const top = recentGroup(used.slice(0, RECENT.n), opt);
+  return top ? top + `<optgroup label="${esc(familyLabel(ms[0].family))}">${ms.map(opt).join('')}</optgroup>` : ms.map(opt).join('');
 }
 export const methodShort = id => methodLabel(methodInfo(id));
 export const U = () => methodInfo().unit;
 export const isModelDb = name => S.st.databases.some(d => d.name === name && d.role === 'model');
+// a calculation setup in a list: «2 Produkte · 1 Methode»
+export const setupMeta = c => `${c.fus === 1 ? t('1 Produkt') : t('{n} Produkte', { n: c.fus })} · ${c.methods === 1 ? t('1 Methode') : t('{n} Methoden', { n: c.methods })}`;
 
 // the server answers in the language of the UI
 // X-LCA-Wrench: the server accepts changes only with it (protection against other websites, see api.local_only)

@@ -1,10 +1,10 @@
 // Rechnen: calculation setups (products × methods), shared with the Activity Browser.
 'use strict';
-import { S, esc, nf, sci, explain, methodInfo, methodLabel, isModelDb, t } from '../core.js';
+import { S, esc, nf, sci, explain, methodInfo, methodLabel, isModelDb, setupMeta, t } from '../core.js';
 import { mcSection, sensSection } from './unsicherheit.js';
 
 export function vRechnen() {
-  const list = S.st.setups.length ? S.st.setups.map(c => `<button class="res" data-act="open-setup" data-k="${esc(c.name)}" aria-current="${S.setup && S.setup.name === c.name}"><span>${esc(c.name)}</span><span class="meta">${t('{f} Produkte · {m} Methoden', { f: c.fus, m: c.methods })}</span></button>`).join('')
+  const list = S.st.setups.length ? S.st.setups.map(c => `<button class="res" data-act="open-setup" data-k="${esc(c.name)}" aria-current="${S.setup && S.setup.name === c.name}"><span>${esc(c.name)}</span><span class="meta">${setupMeta(c)}</span></button>`).join('')
     : `<p class="empty">${t('Noch keine Rechnung gespeichert.')}</p>`;
   const newForm = S.newSetup ? `<form id="newSetupForm" class="miniform"><label class="f">${t('Name der Rechnung')}<input type="text" id="newSetupName" required maxlength="120" placeholder="${t('z.B. Varianten Fassade')}"></label><div class="row"><button class="btn primary" type="submit">${t('Anlegen')}</button><button class="btn" type="button" data-act="new-setup-cancel">${t('Abbrechen')}</button></div></form>` : '';
   return `${explain(t('Eine <b>Rechnung</b> fasst mehrere Produkte und mehrere Wirkungsmethoden zusammen und rechnet alle Kombinationen auf einmal. Rechnungen werden im Projekt gespeichert, im selben Format wie im Activity Browser: Was du hier anlegst, siehst du dort auch, und umgekehrt.'))}

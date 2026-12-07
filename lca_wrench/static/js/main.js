@@ -1,6 +1,6 @@
 // LCA Wrench UI: plain JS modules, talks to the local FastAPI service.
 'use strict';
-import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, cautionMark, ensureResolution, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
+import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, cautionMark, ensureResolution, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, noteUse, recentFirst, setupMeta, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
 import { setLang } from './i18n.js';
 import { vStart } from './views/start.js';
 import { vDaten } from './views/daten.js';
@@ -125,7 +125,7 @@ async function loadState(st) {
   if (!models.some(d => d.name === S.mdb)) { S.mdb = models[0]?.name || null; S.msel = null; S.mact = null; }
 }
 async function sheetFor(id) {
-  try { return await api('/api/activity', { id, method: S.method }); }
+  try { const a = await api('/api/activity', { id, method: S.method }); noteUse('db', a.database); noteUse('m', S.method); return a; }
   catch (e) { toast(e.message, null, true); return null; }
 }
 async function loadView() {
@@ -166,6 +166,7 @@ async function runSetup() {
   if (!cs.fus.length || !cs.methods.length) { S.setupRes = null; return; }
   S.setupVerify = null;
   S.setupRes = await api('/api/results', { fus: cs.fus.map(f => ({ id: f.id, amount: f.amount })), methods: cs.methods });
+  noteUse('m', ...cs.methods); noteUse('db', ...new Set(cs.fus.map(f => f.database)));
 }
 async function saveSetup(oldName) {
   const cs = S.setup;
@@ -347,7 +348,8 @@ const A = {
   async open(k, el) { await openNode(k, el.dataset.db); },
   async 'open-here'(k) { S.sel = k; S.showAllTech = S.showAllBio = false; S.act = await sheetFor(k); render(); showDetail(); },
   async 'open-proc'(k) { S.msel = k; S.uncFor = null; S.prevScore = null; S.showAllTech = S.showAllBio = false; S.mact = await sheetFor(k); render(); showDetail(); },
-  async 'open-db'(k) { S.mdb = k; S.msel = null; S.mact = null; await go('modell'); },
+  async 'open-db'(k) { S.mdb = k; S.msel = null; S.mact = null; noteUse('db', k); await go('modell'); },
+  more(k) { S.more[k] = !S.more[k]; render(); },  // a long list on Start in full, or short again
   'all-tech'() { S.showAllTech = !S.showAllTech; render(); },
   'all-bio'() { S.showAllBio = !S.showAllBio; render(); },
   async 'calc-act'() { const a = currentSheet(); await setFu(a.id, 'beitraege'); },
@@ -559,7 +561,7 @@ const A = {
   },
   async 'add-setup'(k) {
     openChooser({
-      title: t('Zu welcher Rechnung hinzufügen?'), options: S.st.setups.map(c => ({ value: c.name, label: c.name, meta: t('{f} Produkte · {m} Methoden', { f: c.fus, m: c.methods }) })),
+      title: t('Zu welcher Rechnung hinzufügen?'), options: S.st.setups.map(c => ({ value: c.name, label: c.name, meta: setupMeta(c) })),
       newLabel: t('Neue Rechnung'), newPlaceholder: t('Name der neuen Rechnung'),
       choose: async (name, isNew) => {
         if (isNew) S.setup = { name, fus: [], methods: [S.method] };
@@ -679,11 +681,13 @@ const A = {
   },
   async 'bg-apply'() {
     const f = S.bgForm, dbs = f.mode === 'single' ? [f.single] : f.mode === 'combined' ? [...f.multi] : [];
-    await loadState(await api('/api/background', { mode: f.mode, databases: dbs })); S.bgForm = null;
+    await loadState(await api('/api/background', { mode: f.mode, databases: dbs })); S.bgForm = null; noteUse('db', ...dbs);
     S.sopts = null; resetErgebnis(); S.setupRes = null; await loadView(); render();
     toast(t('Hintergrund: {list}', { list: S.st.background.used.join(', ') }));
   },
   'bg-remove'(k) {
+    k = k || $('bgRemoveSel')?.value;  // Start: the one chosen in the list of added databases
+    if (!k) return;
     openConfirm({
       title: t('Datenbank entfernen'), ok: t('Entfernen'), danger: true, busy: t('Wird entfernt …'),
       text: t('Datenbank «{name}» aus dem Projekt entfernen? Das lässt sich nicht rückgängig machen; sie lässt sich aber neu importieren.', { name: esc(k) }),
@@ -899,7 +903,7 @@ document.addEventListener('submit', ev => {
     if (f.id === 'moveForm') await A['move-preview']();
     if (f.id === 'plSearch' && S.place) await placeSearch($('plQ').value);
     else if (f.id === 'searchForm') {
-      S.q = $('q').value; S.loc = $('loc').value.trim(); S.dbf = $('dbf').value; S.unit = $('unit').value;
+      S.q = $('q').value; S.loc = $('loc').value.trim(); S.dbf = $('dbf').value; S.unit = $('unit').value; noteUse('db', S.dbf);
       S.results = await api(`/api/search?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&db=${encodeURIComponent(S.dbf)}&unit=${encodeURIComponent(S.unit)}`); render(); $('q').focus();
     } else if (f.id === 'pkForm') {
       const p = S.picker; p.q = $('pkQ').value; p.loc = ($('pkLoc')?.value || '').trim(); p.amount = parseFloat($('pkAmt')?.value ?? '1') || 1;
@@ -907,7 +911,7 @@ document.addEventListener('submit', ev => {
       p.results = await api(`/api/search?q=${encodeURIComponent(p.q)}&loc=${encodeURIComponent(p.loc)}&kind=${p.kind}&unit=${encodeURIComponent(p.unit)}&comp=${encodeURIComponent(p.comp)}&limit=80`); renderDialog(); $('pkQ').focus();
     } else if (f.id === 'newDbForm') {
       const name = $('newDbName').value.trim();
-      await loadState(await api('/api/models/db', { name })); S.newDb = false; S.mdb = name; S.msel = null; S.mact = null; await loadView(); render();
+      await loadState(await api('/api/models/db', { name })); S.newDb = false; S.mdb = name; S.msel = null; S.mact = null; noteUse('db', name); await loadView(); render();
       toast(t('Modell «{name}» angelegt. Jetzt den ersten Prozess anlegen.', { name }));
     } else if (f.id === 'newProcForm') {
       const n = S.newProc || {};
@@ -943,12 +947,13 @@ document.addEventListener('change', ev => {
   guard(async () => {
     // the method and impact category: in the head, and in the result (resFam, resMeth) to run it again with another
     if (el.id === 'methSel' && el.value === '*') { await showAllCategories(methodInfo().family); }
-    else if (el.id === 'methSel' || el.id === 'resMeth') { S.method = JSON.parse(el.value); render(); await loadView(); render(); }
+    else if (el.id === 'methSel' || el.id === 'resMeth') { S.method = JSON.parse(el.value); noteUse('m', S.method); render(); await loadView(); render(); }
     else if (el.id === 'famSel' || el.id === 'resFam') {
-      // the same kind of impact in the new method if it has one (climate change → climate change), else its first category
+      // the same kind of impact in the new method if it has one (climate change → climate change), else the category
+      // of it used last, else its first
       const pool = S.view === 'vergleich' && S.cmpCover ? S.st.methods.filter(m => S.cmpCover.has(mKey(m.id))) : S.st.methods;
       const ms = pool.filter(m => m.family === el.value), tp = methodInfo().topic;
-      S.method = (ms.find(m => m.topic === tp && tp !== 'other') || ms[0]).id; render(); await loadView(); render();
+      S.method = (ms.find(m => m.topic === tp && tp !== 'other') || recentFirst(ms, 'm', m => m.id)[0]).id; noteUse('m', S.method); render(); await loadView(); render();
     }
     else if (el.id === 'complChk') {
       S.st.completion = await api('/api/completion', { enabled: el.checked });
@@ -1082,7 +1087,7 @@ document.addEventListener('change', ev => {
       try { await afterModelChange(await api('/api/models/exchange/formula', { exchange: el.dataset.exf, formula: el.value })); }
       finally { render(); }
     }
-    else if (el.id === 'parDb') { S.mdb = el.value; S.msel = null; S.mact = null; S.par.adding = null; await loadView(); render(); }
+    else if (el.id === 'parDb') { S.mdb = el.value; S.msel = null; S.mact = null; S.par.adding = null; noteUse('db', S.mdb); await loadView(); render(); }
     else if (el.id === 'verProj') { S.ver.project = el.value; S.ver.targets = null; S.ver.res = S.ver.detail = null; await loadTargets(); render(); }
     else if (el.id === 'verDb') { S.ver.database = el.value; S.ver.res = S.ver.detail = null; render(); }
     else if (el.id === 'cwProj') { S.cw.project = el.value; S.cw.targets = null; S.cw.res = null; S.cw.open = null; await loadCw(); render(); }
@@ -1115,7 +1120,7 @@ document.addEventListener('change', ev => {
     else if (el.name === 'bgMode' && S.bgForm) { S.bgForm.mode = el.value; render(); }
     else if (el.id === 'bgSingle' && S.bgForm) { S.bgForm.single = el.value; }
     else if (el.dataset.bgdb !== undefined && S.bgForm) { el.checked ? S.bgForm.multi.add(el.dataset.bgdb) : S.bgForm.multi.delete(el.dataset.bgdb); }
-    else if (el.id === 'mdbSel') { S.mdb = el.value; S.msel = null; S.mact = null; await loadView(); render(); }
+    else if (el.id === 'mdbSel') { S.mdb = el.value; S.msel = null; S.mact = null; noteUse('db', S.mdb); await loadView(); render(); }
     else if (el.id === 'fuSetup') { fuFromSetup(+el.value, undefined, true); render(); await loadErgebnis(); render(); }
     else if (el.id === 'fuAmt') { const v = parseFloat(el.value); if (isFinite(v) && v > 0) { S.fu.amount = v; resetErgebnis(); await loadErgebnis(); } render(); }
     else if (el.id === 'ssSel') { S.ss.set = el.value; S.ss.picked = true; S.ss.w = null; S.ss.res = null; render(); await loadErgebnis(); render(); }

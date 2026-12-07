@@ -140,6 +140,8 @@ def _project_state(reg: dict, cur: str) -> dict:
     methods = [{"id": list(mt), "family": overview.method_family(mt, multi), "name": overview.method_name(mt),
                 "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit")),
                 **({"regional": True} if mt in regionalized else {}),
+                # the table by spatial unit it was written from (unit_tables): Start lists the tables used last first
+                **({"table": tb} if isinstance(ln := bd.methods[mt].get("lca_wrench_units"), dict) and (tb := ln.get("table")) else {}),
                 # a mark from the method's source: not recommended, or use with care (glam.caution)
                 **({"caution": c} if isinstance(c := bd.methods[mt].get("lca_wrench_caution"), dict) else {})}
                for mt in ms]

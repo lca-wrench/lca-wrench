@@ -282,6 +282,21 @@ nearest region (DE → ENTSO-E/UCTE/RER → GLO). "Preview" lists every switch a
 stay as they are. The copy is called "Model [DE]", its activities get the new location; the original stays. Models with
 parameters cannot be moved yet. Suppliers are swapped by name only, not consumption mixes or imports.
 
+## Start: the databases and methods used last
+
+With many databases and methods, Start stays short. "Current project" lists the five databases used last, "Impact
+methods" the five loaded files whose methods were used last; "Show all n" opens the rest. A database counts as used
+when a data sheet of it is opened, a model in it is opened or chosen, the search is limited to it, a product of it is
+calculated or it is chosen as background; a method when something is calculated with it or it is chosen. Never used
+yet: the databases calculated with first, then your models, the biosphere last; files newest first. What was used is
+kept in this browser, per project; nothing is written into the project.
+
+Long method choices (more than eight methods, or more than twelve categories in one) begin with "Recently used", at the
+top of the window and in the result. Another method keeps the kind of impact (climate change → climate change), else
+its category used last. The methods have a card of their own on Start (open data, GLAM, tables by spatial unit, the
+files loaded); an added database is removed by choosing it in one list. With several background databases, every
+search hit names its database.
+
 ## Result: another impact category, scientific notation
 
 The head of the result has the method and the impact category next to the amount: choosing another one calculates the

@@ -1,6 +1,6 @@
 // Ergebnis: one product in depth. Contributions, Sankey, tree, inventory, profile.
 'use strict';
-import { S, esc, nf, sci, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, RES_SYMBOL, resolutionShort, resolutionText, resolutionOfSummary, mKey, api, topicNames, t } from '../core.js';
+import { S, esc, nf, sci, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, RES_SYMBOL, resolutionShort, resolutionText, resolutionOfSummary, mKey, api, noteUse, topicNames, t } from '../core.js';
 import { treeSvg, sankeySvg } from '../charts.js';
 import { loadCw, tCw } from './crosswalk.js';
 import { locale } from '../i18n.js';
@@ -16,7 +16,10 @@ export async function loadErgebnis() {
   // chosen, and the slow one's numbers must not appear under it (the call for the new choice loads those)
   const now = key(), base = { id: S.fu.id, amount: S.fu.amount, method: S.method };
   const ask = async (path, body) => { const r = await api(path, body); return now === key() ? r : null; };
-  if (!S.calc || S.calc._key !== now) { const r = await ask('/api/calc', base); if (!r) return; S.calc = r; S.calc._key = now; S.fuVerify = null; }
+  if (!S.calc || S.calc._key !== now) {
+    const r = await ask('/api/calc', base); if (!r) return;
+    S.calc = r; S.calc._key = now; S.fuVerify = null; noteUse('m', S.method); noteUse('db', r.database);
+  }
   if (S.tab === 'sankey' && (!S.sankey || S.sankey._key !== now + S.skCut + S.skMax)) {
     const r = await ask('/api/sankey', { ...base, cutoff: S.skCut, max_nodes: S.skMax }); if (!r) return; S.sankey = r; S.sankey._key = now + S.skCut + S.skMax;
   }

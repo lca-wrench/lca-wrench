@@ -346,15 +346,22 @@ def test_04d_another_impact_category_in_the_result(page):
     assert page.locator("#methSel").input_value() == current  # the same choice as at the top
     options = sel.locator("option").evaluate_all("os => os.map(o => o.value)")
     assert len(options) > 1
-    choose("#resMeth", next(v for v in options if v != current))
+    other = choose("#resMeth", next(v for v in options if v != current))
     # another method: one of its categories
     fam = page.locator("#resFam")
     before = fam.input_value()
     families = fam.locator("option").evaluate_all("os => os.map(o => o.value)")
-    choose("#resFam", next(f for f in families if f != before))
+    there = choose("#resFam", next(f for f in families if f != before))
     expect(page.locator("#famSel")).not_to_have_value(before)
-    page.select_option("#resFam", before)
-    assert choose("#resMeth", current) == current
+    # and back: the same kind of impact if the method has one, else the category used last in it
+    topic = {json.dumps(m["id"], separators=(",", ":"), ensure_ascii=False): m["topic"]
+             for m in page.request.get(f"{URL}/api/state").json()["methods"]}
+    same = [v for v in options if topic[there] != "other" and topic[v] == topic[there]]
+    back = choose("#resFam", before)
+    assert back == (same[0] if same else other), (back, there)
+    if back != current:
+        choose("#resMeth", current)
+    expect(sel).to_have_value(current)
     # the notation: three significant digits, a two-digit exponent, zero as 0
     written = page.evaluate("""async () => {
         const core = await import(document.querySelector('script[type=module]').src.replace(/main\\.js.*$/, 'core.js'));
@@ -554,6 +561,61 @@ def test_11_english_and_back(page):
     page.reload()
     expect(page.locator("#langBtn")).to_have_text("English")
     expect(page.locator("#rail")).to_contain_text("Rechnen")
+
+
+def test_11b_start_lists_the_ones_used_last(page):
+    """Many databases: Start shows the five used last, the others behind a button; one used comes first.
+    A long choice of methods begins with the ones used last, the current one marked once."""
+    names = [f"Kurzliste {i}" for i in range(1, 7)]
+    for n in names:
+        r = page.request.post(f"{URL}/api/models/db", data={"name": n}, headers={"X-LCA-Wrench": "1"})
+        assert r.ok, r.text()
+    try:
+        page.reload()
+        page.click("#rail [data-k=start]")
+        total = len(page.request.get(f"{URL}/api/state").json()["databases"])
+        card = page.locator(".hero .card").nth(1)
+        rows, more = card.locator("tr.dbrow"), card.locator("[data-act=more][data-k=db]")
+        expect(rows).to_have_count(5)
+        expect(more).to_have_text(f"Alle {total} anzeigen")
+        more.click()
+        expect(rows).to_have_count(total)
+        expect(more).to_have_text("Weniger anzeigen")
+        # the model listed last (used longest ago, or never): opened, it is the first of the short list
+        last = card.locator("tr.dbrow [data-act=open-db]").last
+        name = last.inner_text()
+        last.click()
+        expect(page.locator("#mdbSel")).to_have_value(name)
+        page.click("#rail [data-k=start]")
+        more.click()
+        expect(rows).to_have_count(5)
+        expect(rows.first).to_contain_text(name)
+    finally:
+        for n in names:
+            page.request.post(f"{URL}/api/models/db/delete", data={"name": n}, headers={"X-LCA-Wrench": "1"})
+        page.reload()
+    got = page.evaluate("""async () => {
+        const core = await import(document.querySelector('script[type=module]').src.replace(/main\\.js.*$/, 'core.js'));
+        const fams = Array.from({ length: 10 }, (_, i) => 'Familie ' + i), saved = core.S.st.methods;
+        core.S.st.methods = fams.flatMap(f => Array.from({ length: 13 }, (_, j) => ({ id: [f, 'Kategorie ' + j], family: f, name: 'Kategorie ' + j, unit: 'kg' })));
+        try {
+            core.noteUse('m', ['Familie 7', 'Kategorie 2']);
+            core.noteUse('m', ['Familie 3', 'Kategorie 5']);
+            const box = document.createElement('select'), cats = document.createElement('select');
+            box.innerHTML = core.familyOptions(fams, 'Familie 3');
+            cats.innerHTML = core.categoryOptions(core.S.st.methods.filter(m => m.family === 'Familie 3'), ['Familie 3', 'Kategorie 5']);
+            const groups = s => [...s.querySelectorAll('optgroup')].map(g => [g.label, [...g.children].map(o => o.textContent)]);
+            return { fams: groups(box), marked: [...box.options].filter(o => o.hasAttribute('selected')).map(o => o.parentElement.label),
+                     cats: groups(cats).map(([l, o]) => [l, o.length]), cat: cats.value,
+                     meta: [core.setupMeta({ fus: 1, methods: 2 }), core.setupMeta({ fus: 3, methods: 1 })] };
+        } finally { core.S.st.methods = saved; }
+    }""")
+    assert got["fams"][0] == ["Zuletzt verwendet", ["Familie 3", "Familie 7"]], got
+    assert got["fams"][1][0] == "Alle Methoden" and len(got["fams"][1][1]) == 10, got
+    assert got["marked"] == ["Zuletzt verwendet"], got  # selected once, in the group on top
+    assert got["cats"] == [["Zuletzt verwendet", 1], ["Familie 3", 13]], got
+    assert json.loads(got["cat"]) == ["Familie 3", "Kategorie 5"]
+    assert got["meta"] == ["1 Produkt · 2 Methoden", "3 Produkte · 1 Methode"]
 
 
 def test_12_local_fonts_and_no_external_requests(page):

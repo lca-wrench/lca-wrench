@@ -434,3 +434,13 @@ label.row > input[type=checkbox],label.row > input[type=radio]{flex:none;margin-
    takes a row of its own */
 .rpick select{max-width:280px}
 @media (max-width:760px){.rpick{flex:1 1 100%}.rpick select{width:100%;max-width:100%}}
+
+/* Start: a long list ends in «Alle n anzeigen»; the databases to combine side by side */
+.linkbtn.more{font-size:13px;margin-top:8px}
+.morerow td{border-bottom:0;padding-top:4px}
+.bggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:6px 18px}
+/* on a wide screen: lines that can still be read, a file's «entfernen» near its name */
+#bgCard > p,#methCard > p{max-width:110ch}
+.filelist{max-width:860px}
+/* the impact category has the longest names in the header: it gets the most of the room left */
+@media (min-width:1200px){.top label.f:has(#methSel){flex-grow:2;max-width:420px}}

@@ -1,8 +1,15 @@
 // Start: project overview and entry points.
 'use strict';
-import { S, esc, nf, t } from '../core.js';
+import { S, esc, nf, lastUse, recentFirst, t } from '../core.js';
 
 const role = r => ({ background: t('Hintergrunddaten'), model: t('Eigene Modelle'), biosphere: t('Stoffflüsse'), empty: t('Leer') })[r];
+// a long list on Start: the five used last, the others behind a button (S.more, per list)
+const SHORT = 5;
+const cut = (key, list) => list.length > SHORT && !S.more[key] ? list.slice(0, SHORT) : list;
+const moreBtn = (key, n) => n > SHORT ? `<button class="linkbtn more" data-act="more" data-k="${key}" aria-expanded="${!!S.more[key]}">${S.more[key] ? t('Weniger anzeigen') : t('Alle {n} anzeigen', { n })}</button>` : '';
+// names in a sentence: the first three and how many more (all of them in the tooltip)
+const fewNames = names => names.length <= 3 ? esc(names.join(', '))
+  : `<span title="${esc(names.join(', '))}">${esc(names.slice(0, 3).join(', '))} ${t('und {n} weitere', { n: names.length - 3 })}</span>`;
 
 // new projects: empty, BAFU 2026 (sentier-brightway, offered while it is not there yet) or ecoinvent (like the Activity Browser)
 const newProjects = () => `<section class="card" style="display:flex;flex-direction:column;gap:10px;max-width:820px">
@@ -41,6 +48,19 @@ function vChoose() {
   </section>${newProjects()}`;
 }
 
+// the databases of the project by role. With many: the five used last (noted in this browser, core.noteUse), the
+// others behind a button. Not used here yet: the ones calculated with first, then own models, the biosphere last.
+function dbRows(st) {
+  const calc = new Set(st.background?.used || []);
+  const rank = d => calc.has(d.name) ? 0 : d.role === 'model' ? 1 : d.role === 'biosphere' ? 3 : 2;
+  const ranked = recentFirst(st.databases.map((d, i) => [d, rank(d), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]), 'db', d => d.name);
+  const shown = new Set(cut('db', ranked));
+  const count = d => `${nf(d.count)} ${d.role === 'biosphere' ? (d.count === 1 ? t('Stofffluss') : t('Stoffflüsse')) : d.count === 1 ? t('Prozess') : t('Prozesse')}`;
+  return ['model', 'background', 'biosphere', 'empty'].map(r => [r, ranked.filter(d => d.role === r && shown.has(d))]).filter(([, l]) => l.length)
+    .map(([r, l]) => `<tr><td colspan="2" class="eyebrow" style="padding-top:12px">${role(r)}</td></tr>` + l.map(d => `<tr class="dbrow"><td>${d.role === 'model' ? `<button class="linkbtn" data-act="open-db" data-k="${esc(d.name)}">${esc(d.name)}</button>` : esc(d.name)}</td><td class="num nw" style="text-align:right">${count(d)}</td></tr>`).join('')).join('')
+    + (ranked.length > SHORT ? `<tr class="morerow"><td colspan="2">${moreBtn('db', ranked.length)}</td></tr>` : '');
+}
+
 // which background databases the calculation uses: one, several combined, or all process data (automatic)
 const kindName = k => ({ lci: t('Prozessdaten'), scenario: t('Szenario (premise)'), mrio: t('Input-Output (EXIOBASE)') })[k] || k;
 function backgroundCard() {
@@ -52,55 +72,70 @@ function backgroundCard() {
   const notes = [];
   if (bg.substituted) notes.push(t('{n} Inputs der Modelle kommen aus dem gewählten Hintergrund statt aus der Datenbank, mit der sie verknüpft sind (gleicher Datensatz dort).', { n: bg.substituted }));
   if (bg.pulled.length) notes.push(t('Für Inputs ohne Gegenstück wird zusätzlich gerechnet mit: {list}.', { list: esc(bg.pulled.join(', ')) }));
+  const removable = bg.options.filter(o => o.removable);
   return `<section class="card" id="bgCard" style="display:flex;flex-direction:column;gap:12px">
     <h2>${t('Hintergrunddaten für die Rechnung')}</h2>
     <p class="muted">${t('Ein Projekt kann mehrere Hintergrund-Datenbanken haben: BAFU, ecoinvent, Zukunftsszenarien von premise oder EXIOBASE. Mit <b>einer Datenbank</b> rechnen die Modelle auf genau dieser; Inputs aus einer anderen werden durch denselben Datensatz dort ersetzt (z.B. ecoinvent heute → Szenario 2040). <b>Kombiniert</b> rechnet mit mehreren zugleich, etwa ecoinvent für Material und EXIOBASE für Dienstleistungen in Euro (hybride Ökobilanz).')}</p>
     <div class="row" style="gap:16px;flex-wrap:wrap;font-size:14px">${radio('single', t('Eine Datenbank'))}${radio('combined', t('Mehrere kombinieren'))}${radio('auto', t('Automatisch: alle Prozessdaten'))}</div>
     ${f.mode === 'single' ? `<label class="f" style="max-width:520px">${t('Datenbank')}<select id="bgSingle">${bg.options.map(o => `<option value="${esc(o.name)}" ${o.name === f.single ? 'selected' : ''}>${esc(o.name)} · ${kindName(o.kind)}</option>`).join('')}</select></label>`
-      : f.mode === 'combined' ? `<div class="reslist">${bg.options.map(o => `<label class="row" style="gap:6px;font-size:14px"><input type="checkbox" data-bgdb="${esc(o.name)}" ${f.multi.has(o.name) ? 'checked' : ''}> ${esc(o.name)} <span class="muted">· ${kindName(o.kind)}</span></label>`).join('')}</div>`
+      : f.mode === 'combined' ? `<div class="bggrid">${bg.options.map(o => `<label class="row" style="gap:6px;font-size:14px;flex-wrap:nowrap;align-items:baseline"><input type="checkbox" data-bgdb="${esc(o.name)}" ${f.multi.has(o.name) ? 'checked' : ''}> <span>${esc(o.name)} <span class="muted">· ${kindName(o.kind)}</span></span></label>`).join('')}</div>`
       : `<p class="muted" style="font-size:13.5px">${t('Alle Prozessdaten zusammen, ohne Szenarien und Input-Output-Tabellen (so rechnete LCA Wrench bisher).')}</p>`}
     <div class="row" style="gap:10px;align-items:center"><button class="btn primary" data-act="bg-apply">${t('Übernehmen')}</button>
-      <span class="muted" style="font-size:13px">${t('Jetzt gerechnet mit: {list}', { list: esc(bg.used.join(', ')) })}</span></div>
+      <span class="muted" style="font-size:13px">${t('Jetzt gerechnet mit: {list}', { list: fewNames(bg.used) })}</span></div>
     ${notes.length ? `<p class="muted" style="font-size:13px">${notes.join(' ')}</p>` : ''}
-    <div><div class="eyebrow" style="margin:6px 0 8px">${t('Datenbank hinzufügen')}</div>
-      <div class="row" style="gap:8px;flex-wrap:wrap">
-        <button class="btn small" data-act="add-db" data-k="ecoinvent-account">${t('ecoinvent mit Konto')}</button>
-        <button class="btn small" data-act="add-db" data-k="ecoinvent-files">${t('ecoinvent aus Dateien')}</button>
-        ${S.st.databases.some(d => d.name.startsWith('bafu-2026')) ? '' : `<button class="btn small" data-act="add-db" data-k="bafu2026">${t('BAFU 2026')}</button>`}
-        <button class="btn small" data-act="add-db" data-k="premise">${t('Zukunftsszenario (premise)')}</button>
-        <button class="btn small" data-act="add-db" data-k="exiobase">${t('EXIOBASE')}</button>
-      </div></div>
-    ${glamCard()}
-    ${bg.options.some(o => o.removable) ? `<div><div class="eyebrow" style="margin:6px 0 8px">${t('Hinzugefügte Datenbank entfernen')}</div>
-      <div class="reslist">${bg.options.filter(o => o.removable).map(o => `<div class="row" style="justify-content:space-between;gap:8px;font-size:14px">
-        <span>${esc(o.name)} <span class="muted">· ${kindName(o.kind)}</span></span><button class="btn small" data-act="bg-remove" data-k="${esc(o.name)}">${t('Entfernen')}</button></div>`).join('')}</div></div>` : ''}
+    <div class="row" style="gap:12px 28px;align-items:flex-start">
+      <div><div class="eyebrow" style="margin:6px 0 8px">${t('Datenbank hinzufügen')}</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn small" data-act="add-db" data-k="ecoinvent-account">${t('ecoinvent mit Konto')}</button>
+          <button class="btn small" data-act="add-db" data-k="ecoinvent-files">${t('ecoinvent aus Dateien')}</button>
+          ${S.st.databases.some(d => d.name.startsWith('bafu-2026')) ? '' : `<button class="btn small" data-act="add-db" data-k="bafu2026">${t('BAFU 2026')}</button>`}
+          <button class="btn small" data-act="add-db" data-k="premise">${t('Zukunftsszenario (premise)')}</button>
+          <button class="btn small" data-act="add-db" data-k="exiobase">${t('EXIOBASE')}</button>
+        </div></div>
+      ${removable.length ? `<div style="min-width:0"><div class="eyebrow" style="margin:6px 0 8px">${t('Hinzugefügte Datenbank entfernen')}</div>
+        <div class="row" style="gap:8px;flex-wrap:nowrap"><select id="bgRemoveSel" aria-label="${t('Hinzugefügte Datenbank entfernen')}" style="flex:0 1 340px;min-width:0">${removable.map(o => `<option value="${esc(o.name)}">${esc(o.name)} · ${kindName(o.kind)}</option>`).join('')}</select>
+          <button class="btn small" data-act="bg-remove">${t('Entfernen')}</button></div></div>` : ''}
+    </div>
   </section>`;
 }
 
-// GLAM toxicity: load the workbooks (public and researcher), the methods are written into the open project
-function glamCard() {
-  const g = S.st.glam || { files: [] };
+// impact methods: more from GLAM workbooks, tables by spatial unit or open data; the files loaded, the ones whose
+// methods were used last first (else the newest), the others behind a button. The methods are written into the open project.
+function methodsCard() {
+  if (!S.st.databases.some(d => d.role === 'background')) return '';
+  const g = S.st.glam || { files: [] }, u = S.st.unit_tables || { files: [] };
   const tip = t('GLAM (UNEP Life Cycle Initiative, beta, Zenodo, CC BY 4.0): die öffentliche Datei jeder Wirkungskategorie («GLAM_HH_Human_Toxicity.xlsx», «GLAM_EQ_TR_Land_Use.xlsx» …) wird zu Methoden in diesem Projekt, nach Land, wo GLAM regionalisiert. Mit den Forscherdateien der Toxizität («GLAM_researcher_…», auf Anfrage) bekommen Metallionen Faktoren nach Gewässertyp. Bei der Toxizität dauern Lesen und Schreiben einige Minuten pro Datei.');
-  const files = g.files.map(f => `<div class="row" style="justify-content:space-between;gap:8px;font-size:13.5px"><span>${esc(f.file)} <span class="muted">· ${f.kind === 'public' ? t('{n} Methoden', { n: nf(f.methods) }) : t('Faktoren nach Gewässertyp für {n} Metalle', { n: nf(f.metals) })} · ${esc(f.loaded)}</span></span><button class="linkbtn" data-act="glam-unload" data-k="${esc(f.id)}">${t('entfernen')}</button></div>`).join('');
-  const write = g.files.some(f => f.kind === 'public') && !g.methods ? `<button class="btn small" data-act="glam-write">${t('GLAM-Methoden in dieses Projekt übernehmen')}</button>` : '';
-  const u = S.st.unit_tables || { files: [] };
   const utip = t('Faktoren je Einheit der Regionalisierungsschicht, je Einzugsgebiet oder je Ökoregion: die PM-Tabelle von Oberschelp et al. 2020 («6_CFs_LCI-LCIA_universal_matching_polygons.csv»), AWARE 1.2 je Einzugsgebiet («AWARE_watersheds_v12_….xlsx», als eigene Methode und für die Wassernutzung von EF 3.1), die Landnutzung von Scherer et al. 2023 je Ökoregion («CF_domain.csv» und «CF_domain_global.csv») oder eine eigene Tabelle mit den Spalten BAS34S_ID oder eco_code, flow und factor. Braucht die geladene Regionalisierungsschicht.');
   const what = f => f.kind === 'pm' ? t('{n} Einheiten', { n: nf(f.units) }) : f.kind === 'aware' ? t('{n} Einzugsgebiete · Methode AWARE 1.2, gilt auch für die Wassernutzung von EF 3.1', { n: nf(f.watersheds) })
     : f.kind === 'landuse' ? t('{n} Ökoregionen', { n: nf(f.ecoregions) }) + (f.global ? '' : ' · ' + t('ohne globale Faktoren')) : t('{n} Flüsse', { n: nf(f.flows) });
-  const ufiles = u.files.map(f => `<div class="row" style="justify-content:space-between;gap:8px;font-size:13.5px"><span>${esc((f.files || [f.file]).join(', '))} <span class="muted">· ${what(f)} · ${esc(f.loaded)}</span></span><button class="linkbtn" data-act="units-unload" data-k="${esc(f.id)}">${t('entfernen')}</button></div>`).join('');
+  const row = (names, about, act, id) => `<div class="row" style="justify-content:space-between;gap:8px;font-size:13.5px;flex-wrap:nowrap"><span>${esc(names)} <span class="muted">· ${about}</span></span><button class="linkbtn" data-act="${act}" data-k="${esc(id)}">${t('entfernen')}</button></div>`;
+  // a GLAM workbook's methods: its category of GLAM; a table's: the methods linked to it (the server's "table")
+  const files = [
+    ...g.files.map(f => ({ f, methods: m => m.id[0] === 'GLAM' && m.id[1] === f.category,
+      html: () => row(f.file, `${f.kind === 'public' ? t('{n} Methoden', { n: nf(f.methods) }) : t('Faktoren nach Gewässertyp für {n} Metalle', { n: nf(f.metals) })} · ${esc(f.loaded)}`, 'glam-unload', f.id) })),
+    ...u.files.map(f => ({ f, methods: m => m.table === f.id, html: () => row((f.files || [f.file]).join(', '), `${what(f)} · ${esc(f.loaded)}`, 'units-unload', f.id) })),
+  ];
+  const used = x => S.st.methods.reduce((v, m) => x.methods(m) ? Math.max(v, lastUse('m', m.id)) : v, 0);
+  const ordered = files.map(x => [x, used(x), x.f.loaded || '']).sort((a, b) => b[1] - a[1] || b[2].localeCompare(a[2])).map(a => a[0]);
+  const write = g.files.some(f => f.kind === 'public') && !g.methods ? `<button class="btn small" data-act="glam-write">${t('GLAM-Methoden in dieses Projekt übernehmen')}</button>` : '';
   // a loaded table without its methods in this project (loaded in another project, or AWARE before it wrote one)
   const uwrite = u.files.some(f => !f.methods) ? `<button class="btn small" data-act="units-write">${t('Methoden der Tabellen in dieses Projekt übernehmen')}</button>` : '';
-  return `<div><div class="eyebrow" style="margin:6px 0 8px">${t('Methoden hinzufügen')}</div>
-      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><label class="btn small" style="cursor:pointer" title="${tip}">${t('GLAM (Excel) …')}<input type="file" id="glamFile" accept=".xlsx" multiple hidden></label>${write}${g.methods ? `<span class="muted" style="font-size:13px">${t('{n} GLAM-Methoden in diesem Projekt', { n: nf(g.methods) })}</span>` : ''}
-        <label class="btn small" style="cursor:pointer" title="${utip}">${t('Faktoren nach räumlicher Einheit (CSV) …')}<input type="file" id="unitsFile" accept=".csv,.xlsx" multiple hidden></label>${uwrite}
-        <button class="btn small" data-act="odata-open" title="${t('Die Daten für regionalisierte Bewertungen (Regionalisierungsschicht, Feinstaub, Landnutzung, GLAM, LC-IMPACT, AWARE) herunterladen und laden, einzeln oder alle auf einmal; die übrigen mit Link.')}">${t('Offene Daten herunterladen …')}</button></div>
-      ${files || ufiles ? `<div class="reslist" style="margin-top:8px">${files}${ufiles}</div>` : ''}</div>`;
+  return `<section class="card" id="methCard" style="display:flex;flex-direction:column;gap:12px">
+    <h2>${t('Wirkungsmethoden')}</h2>
+    <p class="muted">${t('{n} Methoden in diesem Projekt; gewählt werden sie oben im Fenster. Hier kommen weitere dazu: offene Daten für regionalisierte Bewertungen, GLAM aus Excel oder Faktoren nach räumlicher Einheit.', { n: nf(S.st.methods.length) })}</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn small" data-act="odata-open" title="${t('Die Daten für regionalisierte Bewertungen (Regionalisierungsschicht, Feinstaub, Landnutzung, GLAM, LC-IMPACT, AWARE) herunterladen und laden, einzeln oder alle auf einmal; die übrigen mit Link.')}">${t('Offene Daten herunterladen …')}</button>
+      <label class="btn small" style="cursor:pointer" title="${tip}">${t('GLAM (Excel) …')}<input type="file" id="glamFile" accept=".xlsx" multiple hidden></label>${write}
+      <label class="btn small" style="cursor:pointer" title="${utip}">${t('Faktoren nach räumlicher Einheit (CSV) …')}<input type="file" id="unitsFile" accept=".csv,.xlsx" multiple hidden></label>${uwrite}
+      ${g.methods ? `<span class="muted" style="font-size:13px">${t('{n} GLAM-Methoden in diesem Projekt', { n: nf(g.methods) })}</span>` : ''}</div>
+    ${files.length ? `<div><div class="eyebrow" style="margin:6px 0 8px">${t('Geladene Dateien')}</div>
+      <div class="reslist filelist">${cut('files', ordered).map(x => x.html()).join('')}</div>${moreBtn('files', files.length)}</div>` : ''}
+  </section>`;
 }
 
 export function vStart() {
   const st = S.st;
   if (!st.project || st.load_error) return vChoose();
-  const groups = ['model', 'background', 'biosphere', 'empty'].map(r => [r, st.databases.filter(d => d.role === r)]).filter(([, l]) => l.length);
   const hasModels = st.databases.some(d => d.role === 'model');
   const steps = [['daten', t('Daten'), t('Prozesse suchen, Inputs und Emissionen ansehen')], ['modell', t('Modellieren'), t('Eigene Produkte aus Hintergrunddaten bauen')],
     ['rechnen', t('Rechnen'), t('Mehrere Produkte × mehrere Methoden')], ['ergebnis', t('Ergebnis'), t('Beiträge, Sankey, Lieferkette, Inventar')]];
@@ -111,6 +146,8 @@ export function vStart() {
       <p class="muted">${t('Diese Projekte haben das ältere Format von Brightway 2. LCA Wrench öffnet sie nur als Kopie; das Original und der Activity Browser 2 bleiben unberührt.')}</p>
       <div class="reslist">${older.map(p => `<div class="row" style="justify-content:space-between"><span>${esc(p.name)}</span><button class="btn small primary" data-act="copy-older" data-k="${esc(p.name)}">${t('Kopie für LCA Wrench anlegen')}</button></div>`).join('')}</div>
     </section>` : '';
+  // the background databases the models are calculated with (all of them while none is chosen)
+  const bgNames = st.background?.used?.length ? st.background.used : st.databases.filter(d => d.role === 'background').map(d => d.name);
   return `${offer}${st.databases.length ? '' : emptyProject()}<section class="hero">
     <div class="card" style="display:flex;flex-direction:column;gap:14px;padding:24px">
       <span class="eyebrow">${t('Ökobilanz · Life Cycle Assessment · Brightway')}</span>
@@ -128,13 +165,13 @@ export function vStart() {
       <h2>${esc(st.project)}</h2>
       ${st.is_copy || st.is_testcopy ? '' : `<div class="row" style="gap:8px;align-items:center"><button class="btn small" data-act="copy-project" data-k="${esc(st.project)}">${t('Testkopie anlegen')}</button><span class="muted" style="font-size:13px">${t('zum gefahrlosen Ausprobieren, das Original bleibt wie es ist')}</span></div>`}
       <table class="tbl"><tbody>
-        ${groups.map(([r, l]) => `<tr><td colspan="2" class="eyebrow" style="padding-top:12px">${role(r)}</td></tr>` + l.map(d => `<tr><td>${d.role === 'model' ? `<button class="linkbtn" data-act="open-db" data-k="${esc(d.name)}">${esc(d.name)}</button>` : esc(d.name)}</td><td class="num nw" style="text-align:right">${nf(d.count)} ${d.role === 'biosphere' ? t('Stoffflüsse') : t('Prozesse')}</td></tr>`).join('')).join('')}
+        ${dbRows(st)}
         <tr><td colspan="2" class="eyebrow" style="padding-top:12px">${t('Weiteres')}</td></tr>
-        <tr><td>${t('Wirkungsmethoden')}</td><td class="num" style="text-align:right">${st.methods.length}</td></tr>
+        <tr><td>${t('Wirkungsmethoden')}</td><td class="num" style="text-align:right">${nf(st.methods.length)}</td></tr>
         <tr><td>${t('Gespeicherte Rechnungen')}</td><td class="num" style="text-align:right">${st.setups.length}</td></tr>
       </tbody></table>
     </div>
-  </section>${backgroundCard()}
+  </section>${backgroundCard()}${methodsCard()}
   <section class="flow" aria-label="${t('Ablauf')}">
     ${steps.map((c, i) =>
       `<button class="card" data-act="view" data-k="${c[0]}"><span class="k">${i + 1}</span><h3>${c[1]}</h3><span class="muted" style="font-size:13.5px">${c[2]}</span></button>`).join('')}
@@ -146,7 +183,7 @@ export function vStart() {
       <li>${t('<b>Gegenprobe:</b> Ergebnisse werden auf Knopfdruck mit bw2calc nachgerechnet')}</li>
       <li>${t('<b>Kompatibel:</b> Modelle und Rechnungen sind normale Brightway-Daten, der Activity Browser öffnet sie auch')}</li></ul></div>
     <div><h3>${t('Was hier echt ist')}</h3><ul>
-      <li>${t('Daten: {list}', { list: st.databases.filter(d => d.role === 'background').map(d => esc(d.name)).join(', ') || t('keine Hintergrunddaten') })}</li>
+      <li>${t('Daten: {list}', { list: fewNames(bgNames) || t('keine Hintergrunddaten') })}</li>
       <li>${t('Rechnung: Brightway (bw2calc) als Unterbau, eigener Rechenkern für die Modelle, gegengeprüft')}</li>
       <li>${t('Hintergrunddaten bleiben unverändert. Geändert wird nur in eigenen Modellen oder in einer Arbeitskopie')}</li>
       <li>${t('Alles läuft lokal auf diesem Rechner (127.0.0.1)')}</li></ul></div>
