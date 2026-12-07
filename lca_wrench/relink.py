@@ -208,8 +208,8 @@ def _plan(databases: list[str], target: str, project: str | None = None) -> dict
                           "categories": tuple(data.get("categories") or ())}
     flows, fswaps = [], {}
     for key, d in fnodes.items():
-        row = {"name": d["name"], "categories": " / ".join(d["categories"]), "unit": short_unit(d["unit"]),
-               "exchanges": bio[key]}
+        row = {"key": f"{key[0]}|{key[1]}", "name": d["name"], "categories": " / ".join(d["categories"]),
+               "unit": short_unit(d["unit"]), "exchanges": bio[key]}
         if d["id"] in fmatch:
             tid, k = fmatch[d["id"]]
             t = tinfo[tid]
@@ -313,13 +313,13 @@ def move(database: str, target: str, project: str | None = None, together: bool 
         except Exception as e:  # the copy is made; a check that cannot run says why
             log.exception("Checking the moved model failed")
             check = {"error": str(e)}
-    scores = (check or {}).get("scores", {})
+    scores, fscores = (check or {}).get("scores", {}), (check or {}).get("flow_scores", {})
     ch = backgrounds.choice(models.roles())
     return {"database": names[database], "made": new_names, "target": target, "counts": p["counts"],
             "uses": p["uses"],
             "stays": [{**r, "score": scores.get(r["id"])} for r in p["inputs"] if r["status"] == "stay"],
-            "flows": [r for r in p["flows"] if r["status"] == "stay"],
-            "check": {k: v for k, v in check.items() if k != "scores"} if check else None,
+            "flows": [{**r, "score": fscores.get(r["key"])} for r in p["flows"] if r["status"] == "stay"],
+            "check": {k: v for k, v in check.items() if k not in ("scores", "flow_scores")} if check else None,
             # the calculation's background: with one chosen that leaves the target out, the copy's inputs from it
             # are calculated with their counterparts there (backgrounds.py), not as moved
             "background": ch["databases"] if ch["mode"] != "auto" and target not in ch["databases"] else None}
@@ -370,4 +370,6 @@ def _check(p: dict, names: dict[str, str], target: str, node_id: int, amount: fl
             "score": side["score"], "a": cmp["a"]["score"], "a_unit": cmp["a"]["unit"], "b": cmp["b"]["score"],
             "moved": moved, "b_moved": b_moved, "stayed": stayed, "b_stayed": b_stayed,
             "ok": None if partial else bool(abs(moved - b_moved) <= 1e-6 * scale), "partial": partial,
-            "scores": {str(i): float(v) for i, v, t in zip(side["ids"], parts, there) if not t}}
+            "scores": {str(i): float(v) for i, v, t in zip(side["ids"], parts, there) if not t},
+            "flow_scores": {f"{finfo[f]['database']}|{finfo[f]['code']}": float(v)
+                            for f, v, t in zip(side["flow_ids"], fparts, fthere) if not t}}

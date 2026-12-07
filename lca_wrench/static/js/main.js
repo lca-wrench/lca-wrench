@@ -8,11 +8,11 @@ import { uncEditType, pedigreeHint } from './sheet.js';
 import { vModell } from './views/modell.js';
 import { vRechnen } from './views/rechnen.js';
 import { vErgebnis, loadErgebnis, resetErgebnis, invRows, loadTargets, fuFromSetup, setupIndex, loadCats } from './views/ergebnis.js';
-import { loadCw, traceSpec } from './views/crosswalk.js';
+import { loadCw, traceSpec, movePreview, moveResult } from './views/crosswalk.js';
 import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData } from './dialogs.js';
+import { openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData } from './dialogs.js';
 import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
@@ -816,6 +816,24 @@ const A = {
     await api('/api/crosswalk/choose', { source_database: r.database, source_code: r.code, target_database: S.cw.database, target_code: r.match.code });
     await A['cw-run']();
   },
+  // the product's model (with the models it uses) to the other database for good: a copy, after a preview
+  async 'cw-move'() {
+    const c = S.cw, w = c.res; if (!w) return;
+    const body = { model: w.product.database, target: w.b.database, project: w.b.project, together: true };
+    const p = await api('/api/crosswalk/move/plan', body);
+    const pv = movePreview(p), title = t('«{name}» auf «{db}» verschieben', { name: p.databases[0], db: p.target });
+    if (pv.nothing) { openInfo({ title, text: t('Kein Input hat in «{db}» ein sicheres oder bestätigtes Gegenstück: es gibt nichts zu verschieben. Bestätige zuerst die Vorschläge in der Tabelle.', { db: esc(p.target) }), body: pv.body }); return; }
+    openConfirm({
+      title, text: pv.text, body: pv.body, ok: t('Kopie anlegen und verschieben'), busy: t('Verschiebe und rechne die Kopie …'),
+      run: async () => {
+        const r = await api('/api/crosswalk/move', { ...body, id: S.fu.id, amount: S.fu.amount, method: S.method, target_method: c.method ? JSON.parse(c.method) : null });
+        await loadState(r.state); S.mdb = r.database; S.msel = null; S.mact = null; noteUse('db', r.database);
+        await go('modell');  // the new model, with the result of the move over it
+        const res = moveResult(r);
+        return () => openInfo({ title: t('Modell verschoben'), text: res.text, body: res.body });
+      },
+    });
+  },
   async 'cw-ok-all'() {
     const c = S.cw, by = {};
     c.res.rows.filter(r => r.origin === 'auto' && r.quality === 'good' && r.match)
@@ -1192,7 +1210,7 @@ async function pollExternal() {
   try { p = await (await fetch('/api/poll', { headers: langHeader() })).json(); } catch (_) { return; }
   if (typeof p.external !== 'number' || p.external === S.st.external) return;
   await loadState();
-  resetErgebnis();
+  resetErgebnis(); S.cw.targets = null;  // a database added from outside is offered under «Other database» too
   try { await loadView(); } catch (_) { S.act = S.sel = S.fu = null; }
   render();
   toast(p.what?.length ? t('Ein anderes Programm hat das Projekt geändert. Die Ansicht ist neu geladen ({what}).', { what: p.what.join(', ') })

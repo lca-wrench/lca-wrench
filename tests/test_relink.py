@@ -209,6 +209,7 @@ def test_move_check_and_undo(world):
     stays = {x["code"]: x for x in r["stays"]}
     assert set(stays) == {"lorry", "rare"} and stays["rare"]["score"] == pytest.approx(2 * 0.5 * 5.0, rel=1e-6)
     assert [f["name"] for f in r["flows"]] == ["Dinitrogen monoxide"]
+    assert r["flows"][0]["score"] == pytest.approx(2 * 0.001 * 265, rel=1e-6)
     # a second move from the same original gets a name of its own
     assert relink.plan(MODEL, TGT)["names"][MODEL] == f"{COPY} (2)"
     # one undo step removes both copies

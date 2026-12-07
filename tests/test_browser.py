@@ -441,6 +441,72 @@ def test_04e_another_product_keeps_the_category(page):
     with page.expect_response(lambda r: r.url.endswith("/api/calc")):
         page.select_option("#resMeth", start)
 
+MOVE_TARGET = "Move-Test DB"
+
+
+def test_04f_move_model_to_another_background(page):
+    """«Other database» against a background database of this project (made from outside: the example's BAFU inputs
+    under new codes, the lorry left out), then the example model moved there: a preview in the app's own dialog with
+    what stays, a copy with the result checked against the comparison, the copy open, undo removes it."""
+    _outside(f"from bw2data.backends.schema import ActivityDataset as AD, ExchangeDataset as ED\n"
+             "model = AD.select(AD.database).where(AD.name == 'Fahrt mit dem E-Bike').scalar()\n"
+             "keys = set(ED.select(ED.input_database, ED.input_code).where((ED.output_database == model)"
+             " & (ED.input_database == 'BAFU-2025-v2')).tuples())\n"
+             "co2 = AD.select(AD.database, AD.code).where((AD.database == 'BAFU-2025-biosphere')"
+             " & (AD.name == 'Carbon dioxide, fossil')).tuples().first()\n"
+             "data = {}\n"
+             "for db, code in keys:\n"
+             "    a = bd.get_node(database=db, code=code)\n"
+             "    if a['name'].startswith('Transport, freight, lorry'):\n"
+             "        continue\n"
+             f"    k = ({MOVE_TARGET!r}, 'm-' + code)\n"
+             "    data[k] = {'name': a['name'], 'reference product': a.get('reference product'), 'location': a['location'],"
+             " 'unit': a['unit'], 'type': 'process', 'exchanges': [{'input': k, 'amount': 1, 'type': 'production'},"
+             " {'input': co2, 'amount': 1.0, 'type': 'biosphere'}]}\n"
+             f"bd.Database({MOVE_TARGET!r}).write(data)\n")
+    copy = None
+    try:
+        expect(page.locator("#toast:not([hidden])")).to_contain_text("Ein anderes Programm hat das Projekt geändert", timeout=30_000)
+        page.click("#rail [data-k=modell]")
+        example = page.locator("#mdbSel option", has_text="Beispiel – E-Bike").first.get_attribute("value")
+        page.select_option("#mdbSel", example)
+        page.locator(".reslist .res", has_text="Fahrt mit dem E-Bike").click()
+        expect(page.locator("[data-pf=name]")).to_have_value("Fahrt mit dem E-Bike")
+        page.click("[data-act=calc-act]")
+        expect(page.locator(".kpi .big").first).to_be_visible()
+        page.click("[data-act=tab][data-k=crosswalk]")
+        page.select_option("#cwProj", TEST_PROJECT)
+        page.select_option("#cwDb", MOVE_TARGET)
+        page.click("[data-act=cw-run]")
+        expect(page.locator("#main .tbl tbody tr").first).to_contain_text("gleicher Name, Ort und Einheit")
+        there = page.locator("#main .kpi .big").nth(2).inner_text()  # B: the product with the other database
+        # the preview, in the app's own dialog
+        page.click("[data-act=cw-move]")
+        dlg = page.locator("#dlg")
+        expect(dlg).to_contain_text(f"wechseln nach «{MOVE_TARGET}»")
+        expect(dlg.locator(".reslist")).to_contain_text("Transport, freight, lorry")  # what stays
+        dlg.locator("[data-act=confirm-ok]").click()
+        expect(dlg.locator("h2")).to_have_text("Modell verschoben", timeout=60_000)
+        copy = f"{example} [{MOVE_TARGET}]"
+        expect(dlg).to_contain_text(f"Kopie «{copy}» angelegt")
+        expect(dlg).to_contain_text("Kontrolle: Was gewechselt hat")
+        expect(dlg.locator(".plerr")).to_have_count(0)  # what moved gives what «Other database» gave for it
+        expect(dlg).to_contain_text(f"gab für das Original {there}")
+        expect(dlg.locator(".reslist")).to_contain_text("Transport, freight, lorry")
+        expect(page.locator("#mdbSel")).to_have_value(copy)  # the copy is open
+        dlg.locator("[data-act=dlg-close]").click()
+        expect(dlg).not_to_be_visible()
+        expect(page.locator(".reslist .res", has_text="Fahrt mit dem E-Bike")).to_be_visible()
+        page.click("#undoBtn")
+        expect(page.locator("#mdbSel option", has_text=copy)).to_have_count(0)
+    finally:
+        if copy and copy in [d["name"] for d in page.request.get(f"{URL}/api/state").json()["databases"]]:
+            page.request.post(f"{URL}/api/models/db/delete", data={"name": copy}, headers={"X-LCA-Wrench": "1"})
+        _outside(f"if {MOVE_TARGET!r} in bd.databases:\n    del bd.databases[{MOVE_TARGET!r}]\n")
+    # noticed by the page before the next test
+    expect(page.locator("#toast:not([hidden])")).to_contain_text("Ein anderes Programm hat das Projekt geändert", timeout=30_000)
+
+
 def test_05_uncertainty(page):
     page.click("#rail [data-k=rechnen]")
     page.locator(".reslist .res").first.click()
