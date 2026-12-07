@@ -1,4 +1,4 @@
-"""Single scores (singlescore.py): EF 3.1 normalized and weighted, ReCiPe 2016 endpoint points, total UBP.
+"""Single scores (singlescore.py): EF 3.1 normalized and weighted, ReCiPe 2016 endpoint points, total UBP, EPS 2020d.
 
 The EF and ReCiPe methods here are synthetic: named as in sentier's and ecoinvent's projects (the names only, no data),
 their factors are those of LCA Wrench's climate method times a number. So each category's result is that number times
@@ -21,6 +21,7 @@ EF_NOLT = ("ecoinvent-style", "EF v3.1 no LT")
 RECIPE_H = ("ReCiPe 2016 v1.03, endpoint (H)",)
 RECIPE_I = ("ecoinvent-style", "ReCiPe 2016 v1.03, endpoint (I) no LT")
 ES = ("ecoinvent-style", "Ecological Scarcity 2021 no LT")
+EPS = ("ecoinvent-style", "EPS 2020d")
 
 EF31 = json.loads((singlescore.DATA / "ef31.json").read_text(encoding="utf-8"))
 RECIPE = json.loads((singlescore.DATA / "recipe2016-endpoint.json").read_text(encoding="utf-8"))
@@ -42,6 +43,9 @@ METHODS = {
     ES + ("total no LT", "UBP no LT"): ("UBP", 1500.0),
     ES + ("climate change no LT", "UBP no LT"): ("UBP", 1000.0),
     ES + ("water use no LT", "UBP no LT"): ("UBP", 500.0),
+    EPS + ("total", "monetary impact value"): ("EUR2015", 0.3),
+    EPS + ("climate change", "monetary impact value"): ("EUR2015", 0.2),
+    EPS + ("abiotic resources", "monetary impact value"): ("EUR2015", 0.1),
 }
 
 
@@ -101,7 +105,7 @@ def test_names_in_the_usual_spellings():
 def test_sets_order_and_what_is_missing(methods):
     sets = singlescore.sets()
     kinds = [x["kind"] for x in sets]
-    assert kinds == sorted(kinds, key=["ef31", "recipe2016", "es2021"].index)
+    assert kinds == sorted(kinds, key=["ef31", "recipe2016", "es2021", "eps2020"].index)
     assert [x["family"] for x in sets if x["kind"] == "ef31"][:2] == [EF, EF_NOLT]  # long-term emissions first
     assert [x.get("perspective") for x in sets if x["kind"] == "recipe2016"] == ["H", "I"]
     rec_i = singlescore.summary(singlescore.find("recipe2016:" + "|".join(RECIPE_I)))
@@ -176,11 +180,33 @@ def test_ubp_total_and_categories(methods, climate):
     assert sum(x["score"] for x in r["rows"]) == pytest.approx(r["total"], rel=1e-6)
 
 
+def test_eps_total_and_categories(methods, climate):
+    """EPS 2020d: the total in its own unit, the categories without ecoinvent's indicator in their labels."""
+    S, demand, c = climate
+    st = singlescore.find("eps2020:" + "|".join(EPS))
+    assert st["unit"] == "EUR2015" and singlescore.label(st) == "EPS 2020d, monetarisiert gesamt (ecoinvent-style · EPS 2020d)"
+    r = singlescore.compute(S, demand, st)
+    assert r["total"] == pytest.approx(0.3 * c, rel=1e-6) and not r["notes"]  # the categories add up to the total
+    assert [x["label"] for x in r["rows"]] == ["climate change", "abiotic resources"]
+    assert {x["unit"] for x in r["rows"]} == {"EUR2015"}
+
+
+def test_method_choice_groups_the_single_scores(methods):
+    """The state marks every method a single score uses, so the method choice can list their families as a section."""
+    bd.projects.set_current(TEST_PROJECT)
+    client = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
+    single = {tuple(m["id"]) for m in client.get("/api/state").json()["methods"] if m.get("single")}
+    assert EF + (EF31["categories"][0]["label"],) in single
+    assert EPS + ("total", "monetary impact value") in single and ES + ("water use no LT", "UBP no LT") in single
+    assert RECIPE_H + ("human health", "particulate matter formation") in single
+    assert tuple(s.CLIMATE_METHOD) not in single  # LCA Wrench's climate method has no single score
+
+
 def test_api(methods, electricity):
     bd.projects.set_current(TEST_PROJECT)  # as the user would choose it
     client = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
     sets = client.get("/api/singlescore/sets").json()["sets"]
-    assert {"ef31", "recipe2016", "es2021"} <= {x["kind"] for x in sets}
+    assert {"ef31", "recipe2016", "es2021", "eps2020"} <= {x["kind"] for x in sets}
     sid = next(x["id"] for x in sets if x["kind"] == "recipe2016" and x["perspective"] == "H")
     one = client.post("/api/singlescore", json={"id": str(electricity.id), "set": sid}).json()
     two = client.post("/api/singlescore", json={"id": str(electricity.id), "amount": 2, "set": sid, "weighting": "E/E"}).json()

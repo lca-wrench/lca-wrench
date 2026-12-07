@@ -11,6 +11,9 @@
   removed, name and unit changed, and the method deleted; each change is a step that can be undone, and every result
   shows it at once. Calculation setups are renamed along or lose a deleted method. The factor list is exported and
   imported as CSV or Excel (bw2io's LCIA columns, or database and code); lines that do not match are listed.
+- Single scores: EPS 2020d, its monetized total (ecoinvent's methods), next to EF 3.1, ReCiPe 2016 endpoint and UBP.
+- The method choice and the method dialog of a calculation setup list the families with a single score in a section
+  of their own, "With a single score", besides the standard and the regionalized methods.
 
 ## 0.2.0
 

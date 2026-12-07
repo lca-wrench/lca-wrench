@@ -10,6 +10,8 @@
 - Ecological Scarcity 2021: its eco-factors already weight, so the single score is the total in UBP: the family's
   total method where there is one (ecoinvent's "total", LCA Wrench's derived "Umweltbelastungspunkte gesamt"), else
   the sum of its categories.
+- EPS 2020d: monetized damage (environmental load units in euro), so the single score is its total as well:
+  ecoinvent's "total", else the sum of the categories.
 
 Methods are found by their names in the usual spellings (sentier, ecoinvent, the BAFU template, with or without
 long-term emissions); a set names the categories it could not find. All numbers come from one inventory of the
@@ -38,6 +40,7 @@ DATA = Path(__file__).parent / "data" / "nw"
 _EF = re.compile(r"^\s*EF\s*v?\s*3\.1\b", re.I)
 _RECIPE = re.compile(r"recipe\s*2016.*endpoint\s*\(\s*([IHE])\s*\)", re.I)
 _ES = re.compile(r"ecological\s+scarcity\s+2021", re.I)
+_EPS = re.compile(r"\beps\s*2020", re.I)
 
 
 @lru_cache(maxsize=None)
@@ -103,12 +106,14 @@ def _sets_recipe(methods: list[tuple]) -> list[dict]:
     return out
 
 
-def _sets_es(methods: list[tuple]) -> list[dict]:
+def _sets_es(methods: list[tuple], pattern=_ES, kind: str = "es2021") -> list[dict]:
+    """Families whose single score is their total (Ecological Scarcity: UBP; EPS 2020d: euro): the family's "total"
+    method, else the sum of its categories."""
     from .service import UBP_TOTAL_METHOD
 
     fams: dict[tuple, dict] = {}
     for m in methods:
-        i = next((k for k, part in enumerate(m) if _ES.search(str(part))), None)
+        i = next((k for k, part in enumerate(m) if pattern.search(str(part))), None)
         if i is None or i + 1 >= len(m):
             continue
         f = fams.setdefault(tuple(m[:i + 1]), {"total": None, "categories": []})
@@ -119,9 +124,10 @@ def _sets_es(methods: list[tuple]) -> list[dict]:
     out = []
     for fam, f in fams.items():
         total = f["total"]
-        if total is None and fam == ("Ecological Scarcity 2021",) and UBP_TOTAL_METHOD in bd.methods:
+        if kind == "es2021" and total is None and fam == ("Ecological Scarcity 2021",) and UBP_TOTAL_METHOD in bd.methods:
             total = UBP_TOTAL_METHOD  # the BAFU 2025 template: LCA Wrench's sum of its 21 categories
-        out.append({"kind": "es2021", "family": fam, "unit": "UBP", "total": total, "categories": f["categories"],
+        unit = "UBP" if kind == "es2021" else str(bd.methods.get(total or f["categories"][0], {}).get("unit") or "")
+        out.append({"kind": kind, "family": fam, "unit": unit, "total": total, "categories": f["categories"],
                     "components": f["categories"], "missing": []})
     return out
 
@@ -129,17 +135,17 @@ def _sets_es(methods: list[tuple]) -> list[dict]:
 def sets() -> list[dict]:
     """The single scores the project's methods allow, each with its family of methods and what is missing."""
     methods = sorted(bd.methods)
-    out = _sets_ef(methods) + _sets_recipe(methods) + _sets_es(methods)
-    rank = {"ef31": 0, "recipe2016": 1, "es2021": 2}
+    out = _sets_ef(methods) + _sets_recipe(methods) + _sets_es(methods) + _sets_es(methods, _EPS, "eps2020")
+    rank = {"ef31": 0, "recipe2016": 1, "es2021": 2, "eps2020": 3}
     for s in out:
         s["id"] = f"{s['kind']}:{'|'.join(str(x) for x in s['family'])}"
         s["label"] = label(s)
-    # EF, ReCiPe, UBP; with long-term emissions before ecoinvent's "no LT"; the Hierarchist perspective first
+    # EF, ReCiPe, UBP, EPS; with long-term emissions before ecoinvent's "no LT"; the Hierarchist perspective first
     return sorted(out, key=lambda s: (rank[s["kind"]], bool(re.search(r"\bno lt\b", " ".join(map(str, s["family"])), re.I)),
                                        s.get("perspective", "") != "H", s["label"]))
 
 
-_PLAIN = {"ef v3 1", "ef 3 1", "ecological scarcity 2021"}  # families named just like the method: no need to repeat
+_PLAIN = {"ef v3 1", "ef 3 1", "ecological scarcity 2021", "eps 2020d"}  # families named just like the method: no need to repeat
 
 
 def label(s: dict) -> str:
@@ -147,6 +153,8 @@ def label(s: dict) -> str:
         base = _("EF 3.1, normalisiert und gewichtet")
     elif s["kind"] == "recipe2016":
         base = _("ReCiPe 2016 Endpoint ({p}), Punkte", p=s["perspective"])
+    elif s["kind"] == "eps2020":
+        base = _("EPS 2020d, monetarisiert gesamt")
     else:
         base = _("Ökologische Knappheit 2021, UBP gesamt")
     fam = _family_label(s["family"])
@@ -185,6 +193,19 @@ def methods_of(s: dict) -> list[tuple]:
     if s["kind"] == "recipe2016":
         return [tuple(m) for a in s["components"] for m in (s["categories"].get(a) or [s["totals"][a]])]
     return [tuple(m) for m in s["categories"]] + ([tuple(s["total"])] if s["total"] else [])
+
+
+_GROUPED: dict = {}
+
+
+def grouped_methods() -> set[tuple]:
+    """Every method a single score of the project uses: the method choice lists their families in a section of their
+    own ("With a single score"). Cached per project and set of methods."""
+    key = (bd.projects.current, hash(frozenset(bd.methods)))
+    if key not in _GROUPED:
+        _GROUPED.clear()
+        _GROUPED[key] = {tuple(m) for st in sets() for m in methods_of(st)}
+    return _GROUPED[key]
 
 
 def flow_lists(S, g) -> set[str]:
@@ -265,18 +286,20 @@ def compute(S, demand: dict[int, float], s: dict, weighting: str | None = None) 
                        "(bitte prüfen)."))
         s = {**s, "weighting": ws}
     else:
+        # ecoinvent ends its names in the indicator ("UBP", "monetary impact value"): left out of the labels
+        indicator = {"ubp", norm(s["total"][-1])} if s["total"] is not None else {"ubp"}
         for m in s["categories"]:
             r = h(m)
-            parts = [str(x) for x in m[len(s["family"]):] if norm(x) != "ubp"]  # ecoinvent ends its names in "UBP"
+            parts = [str(x) for x in m[len(s["family"]):] if norm(x) not in indicator]
             rows.append({"label": " · ".join(parts) or str(m[-1]), "group": None, "method": list(m),
-                         "unit": "UBP", "result": r, "normalisation": None, "normalised": None, "weight": None,
+                         "unit": s["unit"], "result": r, "normalisation": None, "normalised": None, "weight": None,
                          "score": r, "coverage": cov(m)})
         if s["total"] is not None:
             t = h(s["total"])
             part = sum(x["score"] for x in rows)
             if rows and abs(part - t) > 1e-4 * max(abs(t), 1e-300):
-                notes.append(_("Die Kategorien ergeben {part} UBP, die Methode «gesamt» {total} UBP.", part=f"{part:.4g}",
-                               total=f"{t:.4g}"))
+                notes.append(_("Die Kategorien ergeben {part} {unit}, die Methode «gesamt» {total} {unit}.",
+                               part=f"{part:.4g}", total=f"{t:.4g}", unit=s["unit"]))
             total = t
         else:
             total = sum(x["score"] for x in rows)
