@@ -70,6 +70,7 @@ lca_wrench/overview.py   Methods grouped (EF, ReCiPe … also under ecoinvent's 
 lca_wrench/reproject.py  Moving an own model to another region (electricity or all inputs)
 lca_wrench/versions.py   Comparing versions: difference split exactly onto changed datasets and factors
 lca_wrench/crosswalk.py  Other database: the same product with another background database, matching, mapping files
+lca_wrench/relink.py     Moving a model to another background database for good, with the reviewed matches
 lca_wrench/beispiel.py   Example model e-bike
 lca_wrench/bafu2026.py   Importing BAFU 2026 with EF 3.1 (sentier-brightway)
 lca_wrench/ecoinvent.py  Importing ecoinvent as in the Activity Browser (account or files from ecoinvent.org)

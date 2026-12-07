@@ -76,7 +76,7 @@ Options: `python -m lca_wrench --port 8790 --no-browser`. `./start.sh` still wor
 | Excel exchange | Export and import of own models in the bw2io format, with parameters, exact linking of partners ([docs](docs/features.md#excel-exchanging-your-own-models)) |
 | Why different? | Difference between a working copy and its original, split exactly onto the changed exchanges |
 | Versions | Same product in two versions of a background database (for example ecoinvent 3.10 and 3.11), difference split onto changed datasets and factors |
-| Other database | Same product with another background database (for example BAFU and ecoinvent), with reviewable dataset matching and mapping files |
+| Other database | Same product with another background database (for example BAFU and ecoinvent), with reviewable dataset matching and mapping files; the model moved there for good, as a checked copy |
 | Uncertainty | Coupled Monte Carlo over all products of a setup; pedigree matrix; sensitivity with rank correlation, contribution to variance and Sobol indices ([docs](docs/uncertainty.md)) |
 | Background databases | BAFU 2025, BAFU 2026 with EF 3.1, ecoinvent, premise scenarios, EXIOBASE (hybrid models); one database, combined, or automatic ([docs](docs/data.md)) |
 | Flow mapping | Methods on one list of elementary flows are applied to products on the other where this holds ([docs](docs/flow-mapping.md)) |
@@ -118,15 +118,15 @@ flows without sub-compartment, so emissions into sub-compartments count as zero 
   Browser) and no superstructure databases. Monte Carlo and the cross-check do not work while inputs are taken from
   counterparts in another background database.
 - Moving a model to another region swaps suppliers by name only, not consumption mixes or imports; models with
-  parameters cannot be moved.
+  parameters cannot be moved, to another region or to another background database.
 - EXIOBASE has no uncertainty; Monte Carlo on it would factorize the dense table per iteration. EXIOBASE was not run
   with the real tables here, only with a small table in its file format. The premise integration was checked with a
   stand-in for premise.
 - Parameters: no uncertainty of parameters in Monte Carlo, no dependencies between activity groups.
 - Changing background data (only in a working copy) rebuilds the matrix.
-- Processes with several products: Excel exchange and moving to another region do not work for such models yet;
-  substitution is modelled with LCA Wrench's credits, not with bw_functional's system expansion; no Circular
-  Footprint Formula.
+- Processes with several products: Excel exchange and moving to another region or background do not work for such
+  models yet; substitution is modelled with LCA Wrench's credits, not with bw_functional's system expansion; no
+  Circular Footprint Formula.
 - The climate method derived from ecological scarcity (BAFU 2025) is not a standalone IPCC method; see
   [docs/data.md](docs/data.md).
 - The Activity Browser and LCA Wrench working on the same project at the same time can overwrite each other's entries;
