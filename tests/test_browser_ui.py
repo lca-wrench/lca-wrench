@@ -58,14 +58,13 @@ def open_page(browser, example, request):
         name = f"{request.node.name}-{device or width}"
         options = dict(browser.devices[device]) if device else {"viewport": {"width": width, "height": height}}
         ctx = browser_support.new_context(browser, name, **options)
+        browser_support.preset_storage(ctx, URL, {"wb-lang": "de", "wb-tour": "done"})
         pg = ctx.new_page()
         pg.errors, pg.native = [], []
         pg.on("pageerror", lambda e: pg.errors.append(str(e)))
         pg.on("dialog", lambda d: (pg.native.append(d.message), d.dismiss()))
         pg.set_default_timeout(60_000)
         pg.goto(URL)
-        pg.evaluate("localStorage.setItem('wb-lang', 'de'); localStorage.setItem('wb-tour', 'done')")
-        pg.reload()
         expect(pg.locator("#rail .nav")).to_have_count(7)
         made.append((ctx, pg))
         return pg

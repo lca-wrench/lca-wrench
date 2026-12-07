@@ -85,6 +85,8 @@ def page(server, request):
     with sync_playwright() as p:
         browser = browser_support.launch(p)
         ctx = browser_support.new_context(browser, "test_browser", viewport={"width": 1440, "height": 900})
+        # the tests read the German texts; English is the default (test_11)
+        browser_support.preset_storage(ctx, server, {"wb-lang": "de"})
         pg = ctx.new_page()
         # the app is local: every request the page makes must go to its own server (checked in the last test)
         external = []
@@ -98,9 +100,6 @@ def page(server, request):
         native = []
         pg.on("dialog", lambda d: (native.append(d.message), d.dismiss()))
         pg.goto(server)
-        # the tests read the German texts; English is the default (test_11)
-        pg.evaluate("localStorage.setItem('wb-lang', 'de')")
-        pg.reload()
         yield pg
         browser_support.finish(ctx, request.session.testsfailed > failed_before)
         browser.close()
@@ -207,23 +206,30 @@ def test_02b_parameters_and_formula(page):
     assert num(page.locator(".kpi .big").first.inner_text()) == pytest.approx(before, rel=1e-6)
 
 
+def _outside(script: str) -> None:
+    """Brightway in a process of its own, as another program (the Activity Browser) would use it: the test process
+    never opens the project, so nothing of it changes the project's files later, behind the next test."""
+    head = f"import warnings; warnings.filterwarnings('ignore')\nimport bw2data as bd\nbd.projects.set_current({TEST_PROJECT!r})\n"
+    r = subprocess.run([sys.executable, "-c", head + script], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-1500:]
+
+
 def test_02c_read_only_model_offers_a_copy(page):
     """A model made elsewhere (here written with Brightway, as the Activity Browser would) is read-only in LCA Wrench:
     the Model view says so, and copies it as an own model that can be changed."""
-    import bw2data as bd
-
     from urllib.parse import quote
 
     name = "AB-Testmodell"
-    bd.projects.set_current(TEST_PROJECT)
-    bg = bd.get_node(id=int(page.request.get(f"{URL}/api/state").json()["examples"][0]["id"]))
-    bd.Database(name).write({(name, "p"): {"name": "Rahmen aus dem AB", "reference product": "Rahmen", "unit": "unit",
-                                           "location": "CH", "type": "process",
-                                           "exchanges": [{"input": (name, "p"), "amount": 1, "type": "production"},
-                                                         {"input": bg.key, "amount": 2, "type": "technosphere"}]}})
+    bg = int(page.request.get(f"{URL}/api/state").json()["examples"][0]["id"])
+    _outside(f"n, bg = {name!r}, bd.get_node(id={bg})\n"
+             "bd.Database(n).write({(n, 'p'): {'name': 'Rahmen aus dem AB', 'reference product': 'Rahmen', 'unit': 'unit',"
+             " 'location': 'CH', 'type': 'process', 'exchanges': [{'input': (n, 'p'), 'amount': 1, 'type': 'production'},"
+             " {'input': bg.key, 'amount': 2, 'type': 'technosphere'}]}})\n")
     copy = f"{name} (Kopie)"
     try:
-        page.reload()
+        # the page notices the database from outside on its own (no reload: in WebKit a reload while the page reads
+        # the new state cancels that request, which counts as a page error)
+        expect(page.locator("#toast:not([hidden])")).to_contain_text("Ein anderes Programm hat das Projekt geändert", timeout=30_000)
         page.click("#rail [data-k=modell]")
         page.select_option("#mdbSel", name)
         box = page.locator(".lockbox")
@@ -240,10 +246,9 @@ def test_02c_read_only_model_offers_a_copy(page):
         assert page.request.get(f"{URL}/api/models/processes?db={quote(copy)}").json()[0]["name"] == "Rahmen aus dem AB"
     finally:
         page.request.post(f"{URL}/api/models/db/delete", data={"name": copy}, headers={"X-LCA-Wrench": "1"})
-        bd.projects.set_current(TEST_PROJECT)
-        if name in bd.databases:
-            del bd.databases[name]
-        page.reload()
+        _outside(f"if {name!r} in bd.databases:\n    del bd.databases[{name!r}]\n")
+        # again noticed by the page itself: both gone from the list of models before the next test
+        expect(page.locator("#mdbSel option", has_text=name)).to_have_count(0, timeout=30_000)
 
 
 def test_03_setup_result_and_crosscheck(page):
@@ -489,7 +494,8 @@ def test_07_outside_change_reloads(page):
     )
     r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-1500:]
-    expect(page.locator("#toast")).to_contain_text("Ein anderes Programm hat das Projekt geändert", timeout=30_000)
+    # the note on screen now: a hidden one keeps its text (an earlier test's outside change)
+    expect(page.locator("#toast:not([hidden])")).to_contain_text("Ein anderes Programm hat das Projekt geändert", timeout=30_000)
     assert float(page.locator("input[data-ex]").first.input_value()) == pytest.approx(old * 3, rel=1e-6)
 
 

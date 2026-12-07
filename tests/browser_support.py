@@ -7,6 +7,7 @@ LCA_WRENCH_ARTIFACTS=<folder>: each browser window records a Playwright trace an
 they are kept there with a screenshot of each page (open a trace with `python -m playwright show-trace <file>`).
 """
 
+import json
 import os
 import re
 from pathlib import Path
@@ -28,6 +29,15 @@ def launch(p):
     if chrome:
         return p.chromium.launch(executable_path=chrome)
     return p.chromium.launch() if kind == "chromium" else p.chromium.launch(channel="chrome")
+
+
+def preset_storage(ctx, origin: str, items: dict[str, str]) -> None:
+    """Values in the app's localStorage before its first load, once per tab (what a user chose before: language, tour
+    seen). Set after the load and followed by a reload, they cancel the first load's requests, which WebKit reports as
+    page errors ("… /api/state due to access control checks"). A later reload keeps what the test changed since."""
+    sets = " ".join(f"localStorage.setItem({json.dumps(k)}, {json.dumps(v)});" for k, v in items.items())
+    ctx.add_init_script("(() => { try { if (location.origin === %s && !sessionStorage.getItem('lcaw-test-preset')) {"
+                        " sessionStorage.setItem('lcaw-test-preset', '1'); %s } } catch (e) {} })();" % (json.dumps(origin), sets))
 
 
 def new_context(browser, name: str, **options):
