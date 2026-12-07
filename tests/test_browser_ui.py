@@ -212,10 +212,12 @@ def test_result_tabs_one_row_on_phone(open_page, example):
     # redrawing keeps the page where it is (only the tab row scrolls)
     tabs.locator("[data-k=beitraege]").click()
     expect(pg.locator(".bars")).to_be_visible()
-    pg.evaluate("window.scrollTo(0, 600)")
     button = pg.locator("[data-act=contrib][data-k=act]")
-    # the result has grown above it (the map, a second category): the click must not have to scroll to the button
-    button.scroll_into_view_if_needed()
+    expect(button).to_be_visible()
+    # the result has grown above it (the map, a second category): the click must not have to scroll to the button.
+    # Brought into view in one step in the page: the tab draws the result twice (at once, then with the answer), and
+    # an element held across steps can be gone by then ("not attached to the DOM", GitHub's Windows runner)
+    pg.evaluate("document.querySelector('[data-act=contrib][data-k=act]').scrollIntoView({block: 'center'})")
     y = pg.evaluate("scrollY")
     assert y > 0
     button.click()
