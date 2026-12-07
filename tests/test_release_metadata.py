@@ -22,8 +22,8 @@ def test_one_version_everywhere():
     assert cff("version") == v
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"Version {v}." in readme and f"(version {v})" in readme
-    # the newest entry of the changelog is this version
-    assert re.search(r"^## (\S+)", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M).group(1) == v
+    # the newest entry of the changelog is this version; above it an "Unreleased" section may collect what comes next
+    assert re.search(r"^## (?!Unreleased$)(\S+)", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M).group(1) == v
 
 
 def test_citation_date_is_a_real_date():

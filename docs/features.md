@@ -117,7 +117,9 @@ background itself, d is just that product.
   database). "No counterpart" counts as zero on the other side; the share of the result here that such datasets carry is
   shown, as is the share of unsure suggestions.
 - **Units:** converted where both units measure the same thing (mass, energy, volume, freight, area, time …); otherwise
-  the match is marked "Unit does not fit".
+  the match is marked "Unit does not fit". A waste treatment stored with +1 (BAFU, ecoinvent 2: a disposal service)
+  whose counterpart is stored with −1 (ecoinvent 3: the waste as product, see "Waste treatments: the sign") changes
+  its sign there; before, it counted as a credit.
 - **Scenarios and EXIOBASE on the other side:** the datasets there are scored on their own database when the
   calculation does not include it (a premise scenario or EXIOBASE is only part of it once chosen under Start).
 - **EXIOBASE (proxy sectors):** an input-output table has no dataset of the same name. Each dataset gets the industry
@@ -145,9 +147,10 @@ background itself, d is just that product.
   deflated to the table's year) or a price typed in under "Change" ("Use with this price"); without one, the sector is
   shown with "Price missing" and counts as zero. BAFU datasets have no price, so each needs one typed in. The tables are
   in `lca_wrench/data/sectors`.
-- **Direct emissions** of the model's own activities: same code, otherwise the same name and compartment after
-  normalizing the spelling ("Carbon dioxide, fossil" in "emissions to air" = "Carbon Dioxide (fossil)" in
-  "Emissions / Emissions to air").
+- **Direct emissions** of the model's own activities, matched in the flow list the other database links to (its
+  biosphere databases): same code, otherwise the same name and compartment after normalizing the spelling ("Carbon
+  dioxide, fossil" in "emissions to air" = "Carbon Dioxide (fossil)" in "Emissions / Emissions to air"), the unit
+  converted (kg here, g there); a flow whose unit does not convert counts as without counterpart.
 - **Methods:** the same method, otherwise the same EF 3.x category (sentier's "Climate change-Biogenic" = ecoinvent's
   "climate change: biogenic"); otherwise chosen by hand ("Method there"). Methods with different units are not compared.
 - **Saved and shared:** confirmed matches are kept in `lca-wrench.json` per pair of databases. "Export matches (JSON)"
@@ -166,9 +169,11 @@ background itself, d is just that product.
   counterpart's inputs (same scoring as the suggestions, unit must convert). From the technosphere column,
   s_c = Σ (−A_rc / A_cc) s_r + direct_c / A_cc, so the parts (pairs, inputs only here or only there, own emissions) add up
   to the pair's part. Every pair opens further, level by level.
+- **Move the model there:** "Move model to this background …" relinks the model to the reviewed matches for good, as
+  a copy (see "Moving a model to another background").
 - **API:** `GET /api/crosswalk/targets`, `POST /api/crosswalk` (compare), `POST /api/crosswalk/trace` (one level down),
   `POST /api/crosswalk/search`, `POST /api/crosswalk/choose`, `POST /api/crosswalk/confirm`,
-  `GET /api/crosswalk/export`, `POST /api/crosswalk/import`.
+  `GET /api/crosswalk/export`, `POST /api/crosswalk/import`, `POST /api/crosswalk/move/plan`, `POST /api/crosswalk/move`.
 
 Tested in `tests/test_crosswalk.py` (a model on the BAFU data of the test project, calculated against a small
 ecoinvent-shaped database in another project): side A equals the normal result; side B equals a hand calculation from
@@ -281,6 +286,55 @@ have in a nearer location. Each input is looked up under the same name, product 
 nearest region (DE → ENTSO-E/UCTE/RER → GLO). "Preview" lists every switch and the inputs without a counterpart, which
 stay as they are. The copy is called "Model [DE]", its activities get the new location; the original stays. Models with
 parameters cannot be moved yet. Suppliers are swapped by name only, not consumption mixes or imports.
+
+## Moving a model to another background
+
+A model built on ecoinvent 3.10 moved to 3.11 or 3.12, from BAFU to ecoinvent (or back), or onto a premise scenario:
+in the result of one of its products, tab "Other database", compare with the other background database of this
+project and review the matches, then "Move model to this background …". Code: `lca_wrench/relink.py`; it relinks with
+exactly the counterparts the comparison shows (`crosswalk.counterpart`).
+
+- **What moves:** every input from background data whose counterpart is sure or reviewed: the same dataset or code,
+  the same name, product, location and unit, the user's choice (a suggestion counts once confirmed, ✓ or "Confirm
+  good suggestions"), or a mapping file. The amount is multiplied by the unit factor (36 MJ → 10 kWh); into an
+  input-output table in money (EXIOBASE) by the price, as in the comparison; a waste treatment stored the other way
+  round changes its sign. The uncertainty distribution moves with the amount.
+- **What stays**, with its old supplier, and is listed with the reason: suggestions nobody confirmed, inputs without
+  a counterpart (or with "No counterpart" chosen), units that do not convert, a sector in money without price, a saved
+  match whose dataset is gone.
+- **Direct emissions:** when the target links to another flow list, each emission moves to its counterpart there
+  (same code, else the same name and compartment, the unit converted); those without one stay and are listed.
+- **Other models:** the models the model uses move with it (named in the preview), and their copies are linked to
+  each other, as with "Move to another region"; through the API (`together: false`) only the model moves and inputs
+  from other models stay linked to the originals.
+- **A copy, not in place:** the move writes "Model [ecoinvent-3.12]" (with a number if that name is taken) and leaves
+  the original as it is, as "Move to another region" does. The original is what the comparison and the check are
+  computed from, a second move with more reviewed matches starts again from it, and models made elsewhere (Activity
+  Browser), which LCA Wrench only reads, can be moved too. One undo step removes the copy, or all copies made together.
+- **Preview and confirmation** in the app's own dialog: how many of the background datasets move, how many convert
+  their unit or sign, how many come from the target already, how many stay, the emissions, the models moved with it,
+  and the list of what stays. After the move the copy opens.
+- **Check:** the copy is calculated on the target as the models are linked (nothing replaced by the chosen
+  background) and its score split into what moved (inputs from the target, emissions in its flow list) and what
+  stayed. What moved must equal what "Other database" gives for the same inputs (B, computed on the original); the
+  copy's score then differs from B only by what stayed: here with its old supplier, there with an unconfirmed
+  suggestion or zero. The result shows the copy's score, B, both parts and the list of what stayed with its share.
+  If the calculation's background (Start) is one database that leaves the target out, the result says to choose the
+  target there; until then the copy's inputs from it are calculated with their counterparts in the chosen one.
+- **Not yet:** models with parameters or with several products per process (Activity Browser 3) are refused, as with
+  "Move to another region"; so is a target that is not a background database of this project. A database compared in
+  another project has to be added to this one first (Start → "Add a database").
+- **API:** `POST /api/crosswalk/move/plan` (the preview) and `POST /api/crosswalk/move` (`model`, `target`, `project`,
+  `together`, and the product `id`, `amount`, `method`, `target_method` for the check).
+
+Tested in `tests/test_relink.py` with two small background databases with their own flow lists in the test project:
+moves by code, by the same name, product, location and unit, by the user's choice (MJ → kWh), from a mapping file and
+after confirming a suggestion; an unconfirmed suggestion and an input without counterpart stay; a waste treatment
+changes its sign; emissions move to the other flow list (methane from kg to g), one without counterpart stays; the
+models used move with it and are linked to each other's copies; the original is unchanged; the copy's score equals
+bw2calc, what moved equals B's part for it and the rest of the difference is what stayed; with only the model moved,
+the models it uses are named and the check is not applied to them; undo; the refusals; the API in German and English.
+The browser test `test_04f` moves the example model.
 
 ## Models made elsewhere: read-only, and a copy
 

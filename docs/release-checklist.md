@@ -6,7 +6,8 @@ decided separately; nothing here runs by itself.
 ## Version and dates
 
 - [ ] The version is the same in `lca_wrench/__init__.py`, `pyproject.toml`, `CITATION.cff`, `README.md` (two places)
-  and the newest heading of `CHANGELOG.md`. `tests/test_release_metadata.py` checks this.
+  and the newest version heading of `CHANGELOG.md`. `tests/test_release_metadata.py` checks this.
+- [ ] An "Unreleased" section at the top of `CHANGELOG.md` gets the version (or goes into its section).
 - [ ] `date-released` in `CITATION.cff` is the day of the release. GitHub and Zenodo read it for the citation.
 - [ ] `CHANGELOG.md` lists everything since the last release.
 
