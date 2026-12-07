@@ -30,16 +30,25 @@ export function openChooser({ title, text, options, newLabel, newPlaceholder, ch
 // alt/altRun: an optional second choice (e.g. «open the original anyway» next to «make a test copy»)
 let onAlt = null;
 // danger: something is deleted for good; the red button, and the focus starts on "Cancel" (Enter does not delete)
-// busy: what the dialog says while it runs (default: a copy that takes minutes)
-export function openConfirm({ title, text, ok, run, alt, altRun, danger = false, busy = null }) {
-  S.confirm = { title, text, ok, alt, danger, busy, running: false };
+// busy: what the dialog says while it runs (default: a copy that takes minutes); body: more below the question (lists)
+export function openConfirm({ title, text, ok, run, alt, altRun, danger = false, busy = null, body = '' }) {
+  S.confirm = { title, text, ok, alt, danger, busy, body, running: false };
   S.picker = S.mpicker = S.chooser = null; onConfirm = run; onAlt = altRun || null;
   renderDialog(); showDlg();
 }
+// run may return a function: it runs once the dialog is closed (e.g. another dialog with the result)
 export async function confirmed() {
   if (!onConfirm || !S.confirm || S.confirm.running) return;
   S.confirm.running = true; renderDialog();
-  try { await onConfirm(); } finally { closeDialog(); }
+  let next;
+  try { next = await onConfirm(); } finally { closeDialog(); }
+  if (typeof next === 'function') await next();
+}
+// a message with one button that closes it
+export function openInfo({ title, text, body = '' }) {
+  S.confirm = { title, text, body, ok: t('Schliessen'), info: true, running: false };
+  S.picker = S.mpicker = S.chooser = null; onConfirm = onAlt = null;
+  renderDialog(); showDlg();
 }
 export async function confirmedAlt() {
   if (!onAlt || !S.confirm || S.confirm.running) return;
@@ -194,8 +203,9 @@ function chooserHtml() {
 function confirmHtml() {
   const c = S.confirm;
   return `<div class="dlghead"><h2>${esc(c.title)}</h2>${c.running ? '' : closeBtn()}</div>
-    <p class="dlgtext" style="font-size:14px">${c.text}</p>
+    <p class="dlgtext" style="font-size:14px">${c.text}</p>${c.body || ''}
     ${c.running ? `<p class="busy" role="status">${c.busy || t('Läuft … das kann einige Minuten dauern. Bitte dieses Fenster offen lassen.')}</p>`
+      : c.info ? `<div class="row" style="justify-content:flex-end"><button class="btn primary" data-act="dlg-close" autofocus>${esc(c.ok)}</button></div>`
       : `<div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" data-act="dlg-close" ${c.danger ? 'autofocus' : ''}>${t('Abbrechen')}</button>${c.alt ? `<button class="btn" data-act="confirm-alt">${esc(c.alt)}</button>` : ''}<button class="btn ${c.danger ? 'danger' : 'primary'}" data-act="confirm-ok">${esc(c.ok)}</button></div>`}`;
 }
 

@@ -677,6 +677,71 @@ def test_other_database_exiobase_proxy_sectors(world, tmp_path):
         engine.bump_background(TEST_PROJECT)
 
 
+def test_move_model_onto_exiobase_with_prices(world, tmp_path):
+    """A model moved onto EXIOBASE (relink.py): a proxy sector moves once confirmed, with the dataset's price or the
+    user's; one confirmed without any price stays; the copy in million euro gives what "Other database" gives."""
+    from lca_wrench import crosswalk as cw
+    from lca_wrench import relink
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, _, _ = _exio_files(tmp_path)
+    exio, src, model = "EXIOBASE move", "Test ISIC move", "Test EXIOBASE Modell"
+    copy = f"{model} [{exio}]"
+    gwp = bd.Method(GWP).load()
+    isic = [("ISIC rev.4 ecoinvent", "3510:Electric power generation, transmission and distribution")]
+
+    def coal(code, loc, price=None):
+        prod = {"input": (src, code), "amount": 1, "type": "production"}
+        if price:
+            prod["properties"] = {"price": {"amount": price, "unit": "EUR2005"}}
+        return {(src, code): {"name": "electricity production, hard coal", "reference product": "electricity, high voltage",
+                              "location": loc, "unit": "kilowatt hour", "type": "process", "classifications": isic,
+                              "exchanges": [prod, {"input": CO2, "amount": 1.0, "type": "biosphere"}]}}
+
+    try:
+        exiobase.write(folder, exio, BIO)
+        _drop(src)
+        db = bd.Database(src)
+        db.register()
+        db.write({**coal("coal-de", "DE", 0.08), **coal("coal-at", "AT")})
+        engine.bump_background(TEST_PROJECT)
+        backgrounds.set_choice("auto", [], models.roles())
+        models.create_database(model)
+        dev = int(models.create_process(model, "Server", "unit", "DE"))
+        models.add_exchange(dev, bd.get_node(database=src, code="coal-de").id, 1000.0)
+        models.add_exchange(dev, bd.get_node(database=src, code="coal-at").id, 500.0)
+        rows = {r["code"]: r for r in relink.plan(model, exio)["inputs"]}
+        assert {r["status"] for r in rows.values()} == {"stay"}  # proxy sectors are suggestions: confirmed first
+        assert rows["coal-de"]["reason"] == rows["coal-at"]["reason"] == "suggestion"
+        for code in ("coal-de", "coal-at"):
+            cw.choose(src, code, exio, rows[code]["match"]["code"])
+        rows = {r["code"]: r for r in relink.plan(model, exio)["inputs"]}
+        assert rows["coal-de"]["status"] == "move" and rows["coal-de"]["factor"] == pytest.approx(0.08e-6)
+        assert rows["coal-at"]["status"] == "stay" and rows["coal-at"]["reason"] == "price"
+        cw.choose(src, "coal-at", exio, rows["coal-at"]["match"]["code"], price=0.1)
+        res = cw.compare(dev, 1.0, GWP, TEST_PROJECT, exio)
+        r = relink.move(model, exio, node_id=dev, method=GWP)
+        assert r["database"] == copy and r["counts"]["move"] == 2 and r["stays"] == []
+        moved = next(iter(bd.Database(copy)))
+        assert sorted(e["amount"] for e in moved.technosphere()) == pytest.approx(sorted([1000 * 0.08e-6, 500 * 0.1e-6]))
+        assert {e.input["database"] for e in moved.technosphere()} == {exio}
+        c = r["check"]
+        assert c["ok"] and c["score"] == pytest.approx(res["b"]["score"], rel=1e-6) and c["stayed"] == 0
+        models.undo()
+        assert copy not in bd.databases
+    finally:
+        reg = models.registry.load()
+        reg.get("matches", {}).pop(cw._pair(src, exio), None)
+        models.registry.save(reg)
+        bd.projects.set_current(TEST_PROJECT)
+        for name in (copy, model):
+            if name in bd.databases:
+                models.delete_database(name)
+        _drop(src, exio, exio + " biosphere")
+        bd.Method(GWP).write(gwp)
+        engine.bump_background(TEST_PROJECT)
+
+
 def _exio_named(root: Path, system: str, names: list[str], volumes: dict | None = None) -> Path:
     """An EXIOBASE table in its file format with real sector names (industries or products), regions CH and DE."""
     d = root / f"IOT_2022_{system}"

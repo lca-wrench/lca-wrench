@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, method_editor, opendata, overview,
-               params, reproject, spatial, unit_tables, versions)
+               params, relink, reproject, spatial, unit_tables, versions)
 from . import models as mdl
 from . import service as s
 from . import setups as cs
@@ -816,6 +816,18 @@ class CrosswalkConfirmIn(BaseModel):
     pairs: list[dict]
 
 
+class MoveIn(BaseModel):
+    """A model moved to another background database (relink.py): the product's model, with the models it uses."""
+    model: str
+    target: str
+    project: str | None = None  # the project of the comparison: the target must be in the current one
+    together: bool = True
+    id: BigId | None = None  # the product of the comparison, to check the copy against it
+    amount: float = Field(1.0, gt=0)
+    method: list[str] | None = None
+    target_method: list[str] | None = None
+
+
 @app.get("/api/crosswalk/targets")
 def get_crosswalk_targets(project: str):
     return run(crosswalk.targets, project)
@@ -848,6 +860,19 @@ def post_crosswalk_choose(body: CrosswalkChoiceIn):
 @app.post("/api/crosswalk/confirm")
 def post_crosswalk_confirm(body: CrosswalkConfirmIn):
     return {"saved": run(crosswalk.confirm_all, body.source_database, body.target_database, body.pairs)}
+
+
+@app.post("/api/crosswalk/move/plan")
+def post_crosswalk_move_plan(body: MoveIn):
+    return run(relink.plan, body.model, body.target, body.project, body.together)
+
+
+@app.post("/api/crosswalk/move")
+def post_crosswalk_move(body: MoveIn):
+    method = _method(body.method) if body.method else None
+    r = run(relink.move, body.model, body.target, body.project, body.together,
+            int(body.id) if body.id is not None else None, body.amount, method, body.target_method)
+    return {**r, "state": run(s.state)}
 
 
 @app.get("/api/crosswalk/export")

@@ -2,7 +2,7 @@
 // background database (another project or this one). Each background dataset the product uses directly gets a
 // counterpart: saved, by code, or suggested by name; the user confirms or changes it.
 'use strict';
-import { S, esc, nf, sci, pct, explain, methodLabel, api, spellingNote, t } from '../core.js';
+import { S, esc, nf, sci, pct, explain, methodLabel, api, spellingNote, isModelDb, t } from '../core.js';
 import { locList } from './daten.js';
 
 export async function loadCw() {
@@ -34,6 +34,58 @@ function originChip(r) {
   if (!r.origin || (r.origin === 'user' && !r.match)) return `<span class="chip hot">${r.origin ? t('ohne Gegenstück') : t('kein Vorschlag')}</span>`;
   const [k, l] = ORIGIN[r.origin]();
   return `<span class="chip ${k === 'bad' ? 'hot' : 'acc'}">${l}</span>`;
+}
+
+// ---------- the model moved to this background for good (relink.py) ----------
+// why an input stays with its old supplier
+const STAYS = {
+  suggestion: () => t('Vorschlag, nicht bestätigt'), price: () => t('Preis fehlt'), unit: () => t('Einheit passt nicht'),
+  missing: () => t('gespeichert, fehlt aber'), none: () => t('ohne Gegenstück'), nothing: () => t('kein Vorschlag'),
+};
+const LIST = 12;
+const stayList = (rows, score) => rows.length ? `<div class="reslist" style="max-height:240px;overflow:auto;font-size:13.5px">${rows.slice(0, LIST).map(r => `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:nowrap">
+    <span><b>${esc(r.name)}</b> <span class="muted">${esc(r.location || r.categories || '')}</span></span>
+    <span class="nw">${score && r.score !== null && r.score !== undefined ? `<span class="num">${sci(r.score)}</span> ` : ''}<span class="chip hot">${(STAYS[r.reason] || STAYS.nothing)()}</span></span></div>`).join('')}
+    ${rows.length > LIST ? `<p class="muted" style="margin:4px 0 0">${t('… und {n} weitere', { n: nf(rows.length - LIST) })}</p>` : ''}</div>` : '';
+
+// the preview: what moves, what stays (and why), which models move with it
+export function movePreview(p) {
+  const c = p.counts, db = esc(p.target);
+  const copies = p.databases.map(d => t('«{name}»', { name: esc(p.names[d]) })).join(', ');
+  const text = p.databases.length > 1
+    ? t('LCA Wrench legt Kopien an, {copies}, deren Inputs aus «{db}» kommen, wo es ein sicheres oder bestätigtes Gegenstück gibt. Die Originale bleiben, wie sie sind; «Rückgängig» entfernt die Kopien wieder.', { copies, db })
+    : t('LCA Wrench legt eine Kopie an, {copies}, deren Inputs aus «{db}» kommen, wo es ein sicheres oder bestätigtes Gegenstück gibt. Das Original bleibt, wie es ist; «Rückgängig» entfernt die Kopie wieder.', { copies, db });
+  const lines = [
+    t('<b>{m} von {n} Hintergrund-Datensätzen</b> wechseln nach «{db}» ({c} mit umgerechneter Einheit oder Vorzeichen), {x} kommen schon von dort, {k} bleiben beim bisherigen Lieferanten.', { m: nf(c.move), n: nf(c.inputs), db, c: nf(c.converted), x: nf(c.there), k: nf(c.stay) }),
+    c.flows ? t('Direkte Emissionen: {m} von {n} Stoffen wechseln in die Stoffliste von «{db}», {k} bleiben.', { m: nf(c.flows_move), n: nf(c.flows), db, k: nf(c.flows_stay) }) : '',
+    p.databases.length > 1 ? t('Mit verschoben, weil das Modell sie verwendet: {names}.', { names: p.databases.slice(1).map(esc).join(', ') }) : '',
+    p.uses.length ? t('Inputs aus anderen Modellen bleiben mit dem Original verknüpft: {names}.', { names: p.uses.map(esc).join(', ') }) : '',
+    p.inputs.some(r => r.reason === 'suggestion') ? t('Unbestätigte Vorschläge bleiben. Bestätige sie zuerst in der Tabelle (✓), damit sie mitwechseln.') : '',
+  ].filter(Boolean);
+  const stays = p.inputs.filter(r => r.status === 'stay').concat(p.flows.filter(f => f.status === 'stay').map(f => ({ ...f, reason: 'none' })));
+  const body = `<ul style="margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:column;gap:4px">${lines.map(l => `<li>${l}</li>`).join('')}</ul>
+    ${stays.length ? `<div class="eyebrow">${t('Bleibt beim bisherigen Lieferanten')}</div>${stayList(stays, false)}` : ''}`;
+  return { text, body, nothing: !c.move && !c.flows_move };
+}
+
+// the result: the copy, its score on the new background and the check against "Other database"
+export function moveResult(r) {
+  const c = r.check, db = esc(r.target);
+  const text = t('Kopie «{name}» angelegt: {m} von {n} Hintergrund-Datensätzen kommen jetzt aus «{db}». Das Original ist unverändert; «Rückgängig» entfernt die Kopie wieder.', { name: esc(r.database), m: nf(r.counts.move), n: nf(r.counts.inputs), db });
+  const u = c && !c.error ? esc(c.unit || '') : '';
+  const lines = [];
+  if (c && !c.error) {
+    lines.push(t('Ergebnis der Kopie auf «{db}»: <b class="num">{score}</b> {unit}.', { db, score: sci(c.score), unit: u }));
+    if (c.ok === true) lines.push(t('Kontrolle: Was gewechselt hat, ergibt {x} {unit}, wie bei «Andere Datenbank» ({y}).', { x: sci(c.moved), y: sci(c.b_moved), unit: u }));
+    else if (c.ok === false) lines.push(`<span class="plerr">${t('Kontrolle: Was gewechselt hat, ergibt {x} {unit}, «Andere Datenbank» ergibt dafür {y}.', { x: sci(c.moved), y: sci(c.b_moved), unit: u })}</span>`);
+    lines.push(t('«Andere Datenbank» gab für das Original {b} {unit}. Der Unterschied, {d}, kommt von dem, was geblieben ist: hier {s} mit dem bisherigen Lieferanten, dort {w} (unbestätigte Vorschläge; ohne Gegenstück null).', { b: sci(c.b), unit: u, d: sci(c.score - c.b), s: sci(c.stayed), w: sci(c.b_stayed) }));
+    if (c.partial.length) lines.push(t('Das Produkt verwendet auch Modelle, die nicht verschoben wurden ({names}); ihre Inputs bleiben, wo sie sind.', { names: c.partial.map(esc).join(', ') }));
+  } else if (c?.error) lines.push(t('Die Kontrolle liess sich nicht rechnen: {error}', { error: esc(c.error) }));
+  const warn = r.background ? `<div class="warnbox"><b>${t('Hinweis')}</b><span>${t('Gerechnet wird mit {list} (Start → Hintergrunddaten für die Rechnung). Wähle dort «{db}», sonst rechnet LCA Wrench die Inputs der Kopie aus «{db}» mit denselben Datensätzen in {list}.', { list: r.background.map(esc).join(', '), db })}</span></div>` : '';
+  const stays = r.stays.concat(r.flows.map(f => ({ ...f, reason: 'none' }))).sort((a, b) => Math.abs(b.score || 0) - Math.abs(a.score || 0));
+  const body = `${lines.length ? `<ul style="margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:column;gap:4px">${lines.map(l => `<li>${l}</li>`).join('')}</ul>` : ''}${warn}
+    ${stays.length ? `<div class="eyebrow">${t('Geblieben, mit dem Anteil am Ergebnis der Kopie')}</div>${stayList(stays, true)}` : ''}`;
+  return { text, body };
 }
 
 // a sector of an input-output table: found by ISIC class or only by words, and the price that converts the amount
@@ -181,6 +233,8 @@ export function tCw() {
   ].filter(Boolean);
   const pctDiff = w.a.score ? w.difference / Math.abs(w.a.score) : 0;
   const exp = `/api/crosswalk/export?source_database=${encodeURIComponent(srcDb || '')}&target_database=${encodeURIComponent(w.b.database)}`;
+  // a product of an own model can be moved to the other database, if that is in this project
+  const movable = isModelDb(w.product.database), here = w.b.project === S.st.project;
   return intro + form + `<section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="justify-content:space-between;align-items:flex-end">
       <div><span class="eyebrow">${t('Hier')} · ${esc(srcDb || w.a.project)}</span><div class="kpi"><span class="big">${sci(w.a.score)}</span><span class="u">${esc(w.a.unit || '')}</span></div><span class="muted" style="font-size:12.5px">${esc(ml(w.a.method))}</span></div>
@@ -193,7 +247,9 @@ export function tCw() {
       ${good ? `<button class="btn small" data-act="cw-ok-all">${t('Gute Vorschläge bestätigen ({n})', { n: good })}</button>` : ''}
       <a class="btn small" href="${exp}" download>${t('Zuordnung exportieren (JSON)')}</a>
       <label class="btn small" style="cursor:pointer">${t('Zuordnung laden (JSON)')}<input type="file" id="cwFile" accept=".json,application/json" hidden></label>
+      ${movable ? `<button class="btn small" data-act="cw-move" ${here ? '' : 'disabled'} title="${t('Eine Kopie des Modells, deren Inputs aus dieser Datenbank kommen: sichere und bestätigte Zuordnungen. Das Original bleibt.')}">${t('Modell auf diesen Hintergrund verschieben …')}</button>` : ''}
     </div>
+    ${movable && !here ? `<p class="muted" style="font-size:12.5px;margin:0">${t('Verschieben geht nur auf eine Hintergrund-Datenbank dieses Projekts: füge «{db}» unter Start bei «Datenbank hinzufügen» hinzu und vergleiche hier mit ihr.', { db: esc(w.b.database) })}</p>` : ''}
     <nav class="tabs" role="tablist" aria-label="${t('Ansicht des Vergleichs')}">${[['datasets', t('Zuordnung')], ['drivers', t('Grösste Unterschiede')]].map(([k, l]) => `<button role="tab" aria-selected="${(c.view || 'datasets') === k}" data-act="cw-view" data-k="${k}">${l}</button>`).join('')}</nav>
     ${c.view === 'drivers' ? drivers(w, ml) : `<div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Datensatz hier')}</th><th style="text-align:right">${t('Hier ({unit})', { unit: esc(w.a.unit || '') })}</th><th>${t('Gegenstück dort')}</th><th style="text-align:right">${t('Dort ({unit})', { unit: esc(w.b.unit || '') })}</th><th style="text-align:right">${t('Differenz')}</th><th></th></tr></thead>
     <tbody>${rows}${directRow}</tbody></table></div>`}

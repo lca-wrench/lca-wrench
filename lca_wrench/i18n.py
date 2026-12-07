@@ -293,6 +293,23 @@ EN = {
     "In der Datei fehlen die Einträge «replace» (Format randonneur, wie in sentier-mappings).": "The file lacks the “replace” entries (randonneur format, as in sentier-mappings).",
     "Die Datei enthält keine Zuordnung nach «{name}».": "The file holds no matches into “{name}”.",
     "Im Projekt «{name}» gibt es keine passende Methode. Wähle sie bei «Methode dort».": "The project “{name}” has no matching method. Choose it under “Method there”.",
+    # a model moved to another background database (relink.py)
+    "«{name}» liegt im Projekt «{project}». Ein Modell lässt sich nur auf eine Hintergrund-Datenbank dieses Projekts "
+    "verschieben: füge sie unter Start bei «Datenbank hinzufügen» hinzu und vergleiche hier mit ihr.":
+        "“{name}” is in the project “{project}”. A model can only be moved to a background database of this project: "
+        "add it under Start with “Add a database” and compare with it here.",
+    "«{name}» hat Prozesse mit mehreren Produkten (Format des Activity Browser 3). Solche Modelle lassen sich noch nicht "
+    "auf eine andere Hintergrund-Datenbank verschieben.":
+        "“{name}” has activities with several products (format of the Activity Browser 3). Such models cannot be moved "
+        "to another background database yet.",
+    "«{name}» hat Parameter. Modelle mit Parametern lassen sich noch nicht auf eine andere Hintergrund-Datenbank "
+    "verschieben.":
+        "“{name}” has parameters. Models with parameters cannot be moved to another background database yet.",
+    "Es gibt nichts zu verschieben: kein Input hat in «{name}» ein sicheres oder bestätigtes Gegenstück. Bestätige "
+    "zuerst die Vorschläge.":
+        "There is nothing to move: no input has a sure or confirmed counterpart in “{name}”. Confirm the suggestions "
+        "first.",
+    "Modell «{name}» auf «{target}» verschoben: «{new}»": "Model “{name}” moved to “{target}”: “{new}”",
     # example model (names in the UI language when it is made)
     "Vereinfachtes Lehrbeispiel von LCA Wrench mit geschätzten Mengen. Kein validierter Datensatz.": "Simplified teaching example of LCA Wrench with estimated amounts. Not a validated dataset.",
     "Beispiel – E-Bike": "Example – e-bike",

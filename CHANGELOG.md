@@ -14,6 +14,20 @@
 - Single scores: EPS 2020d, its monetized total (ecoinvent's methods), next to EF 3.1, ReCiPe 2016 endpoint and UBP.
 - The method choice and the method dialog of a calculation setup list the families with a single score in a section
   of their own, "With a single score", besides the standard and the regionalized methods.
+- **Move a model to another background**: in "Other database", "Move model to this background …" relinks a model's
+  inputs for good to the matches reviewed there (ecoinvent 3.10 → 3.12, BAFU ↔ ecoinvent, onto a premise scenario),
+  as a copy "Model [target]" with the models it uses; the original stays, one undo step removes the copy. Sure and
+  confirmed matches move with their unit factor (and price, for EXIOBASE); unconfirmed suggestions and inputs without
+  a counterpart stay and are listed; direct emissions move to the target's flow list. A preview comes first; the
+  result checks the copy's score against the comparison. Models with parameters or several products per process are
+  not moved yet.
+
+### Fixed
+
+- **Other database**: a waste treatment stored with +1 (BAFU) and its counterpart stored with −1 (ecoinvent 3)
+  counted as a credit on the other side; the amount now changes its sign. Direct emissions are matched in the flow
+  list of the other database (in a project with BAFU and ecoinvent each flow found itself before, and an ecoinvent
+  method valued it with 0), with the unit converted.
 
 ## 0.2.0
 
