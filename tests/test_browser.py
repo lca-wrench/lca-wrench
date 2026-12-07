@@ -668,6 +668,26 @@ def test_11b_start_lists_the_ones_used_last(page):
     assert got["meta"] == ["1 Produkt · 2 Methoden", "3 Produkte · 1 Methode"]
 
 
+def test_11c_method_choice_in_sections(page):
+    """Standard methods, those with a single score, the regionalized ones: each family in one section."""
+    got = page.evaluate("""async () => {
+        const core = await import(document.querySelector('script[type=module]').src.replace(/main\\.js.*$/, 'core.js'));
+        const saved = core.S.st.methods, m = (f, x) => ({ id: [f, 'K'], family: f, name: 'K', unit: 'kg', ...x });
+        core.S.st.methods = [m('IPCC 2021'), m('EF v3.1', { single: true }), m('EPS 2020d', { single: true }),
+                             m('AWARE 1.2', { regional: true }), m('GLAM', { regional: true, single: true })];
+        try {
+            const box = document.createElement('select');
+            box.innerHTML = core.familyOptions(core.S.st.methods.map(x => x.family), 'EF v3.1');
+            const only = core.familySections(['IPCC 2021']);
+            return { groups: [...box.querySelectorAll('optgroup')].map(g => [g.label, [...g.children].map(o => o.value)]),
+                     value: box.value, only };
+        } finally { core.S.st.methods = saved; }
+    }""")
+    assert got["groups"] == [["Standardmethoden", ["IPCC 2021"]], ["Mit Einzelwert", ["EF v3.1", "EPS 2020d"]],
+                             ["Regionalisierte Methoden", ["AWARE 1.2", "GLAM"]]], got
+    assert got["value"] == "EF v3.1" and got["only"] == [], got  # standard methods only: no sections
+
+
 def test_12_local_fonts_and_no_external_requests(page):
     """The bundled IBM Plex is used, and in all the tests above the page asked nothing from the internet."""
     page.evaluate("document.fonts.ready")

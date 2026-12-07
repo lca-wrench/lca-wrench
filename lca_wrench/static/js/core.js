@@ -111,19 +111,28 @@ export async function ensureResolution(ms, after) {
 }
 // regionalized methods (tables by spatial unit, GLAM; marked by the server) form a section of their own
 export const regionalFamilies = () => new Set(S.st.methods.filter(m => m.regional).map(m => m.family));
+export const singleFamilies = () => new Set(S.st.methods.filter(m => m.single).map(m => m.family));
+// the sections of a choice of methods: standard, with a single score (Result, Single score), regionalized; each family in
+// one of them (a regionalized one with a single score stays with the regionalized); [] when all are standard methods
+export function familySections(fams) {
+  const reg = regionalFamilies(), one = singleFamilies();
+  const out = [[t('Standardmethoden'), fams.filter(f => !reg.has(f) && !one.has(f))],
+               [t('Mit Einzelwert'), fams.filter(f => one.has(f) && !reg.has(f))],
+               [t('Regionalisierte Methoden'), fams.filter(f => reg.has(f))]].filter(([, fs]) => fs.length);
+  return out.length > 1 || (out.length && out[0][0] !== t('Standardmethoden')) ? out : [];
+}
 // a long choice of methods or categories begins with the ones used last (lastUse), once more; the choice is marked once
 const RECENT = { n: 5, families: 8, categories: 12 };
 const recentGroup = (items, opt) => items.length ? `<optgroup label="${t('Zuletzt verwendet')}">${items.map(opt).join('')}</optgroup>` : '';
 export function familyOptions(fams, sel) {
   let marked = false;
-  const reg = regionalFamilies(), opt = f => { const s = f === sel && !marked; marked ||= s; return `<option value="${esc(f)}" ${s ? 'selected' : ''}>${esc(familyLabel(f))}</option>`; };
+  const opt = f => { const s = f === sel && !marked; marked ||= s; return `<option value="${esc(f)}" ${s ? 'selected' : ''}>${esc(familyLabel(f))}</option>`; };
   const used = new Map();
   if (fams.length > RECENT.families) for (const m of S.st.methods) { const u = lastUse('m', m.id); if (u > (used.get(m.family) || 0)) used.set(m.family, u); }
   const top = recentGroup(fams.filter(f => used.get(f)).sort((a, b) => used.get(b) - used.get(a)).slice(0, RECENT.n), opt);
-  const std = fams.filter(f => !reg.has(f)), rg = fams.filter(f => reg.has(f));
-  if (!rg.length) return top ? top + `<optgroup label="${t('Alle Methoden')}">${fams.map(opt).join('')}</optgroup>` : fams.map(opt).join('');
-  return top + (std.length ? `<optgroup label="${t('Standardmethoden')}">${std.map(opt).join('')}</optgroup>` : '')
-    + `<optgroup label="${t('Regionalisierte Methoden')}">${rg.map(opt).join('')}</optgroup>`;
+  const sections = familySections(fams);
+  if (!sections.length) return top ? top + `<optgroup label="${t('Alle Methoden')}">${fams.map(opt).join('')}</optgroup>` : fams.map(opt).join('');
+  return top + sections.map(([label, fs]) => `<optgroup label="${esc(label)}">${fs.map(opt).join('')}</optgroup>`).join('');
 }
 // the categories of one method as options: name (unit), the symbol of their resolution once known (ensureResolution)
 export const cautionMark = m => m.caution ? ' · ' + (m.caution.level === 'not_recommended' ? t('nicht empfohlen') : t('mit Vorsicht')) : '';

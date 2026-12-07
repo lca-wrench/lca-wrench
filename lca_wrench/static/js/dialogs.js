@@ -1,6 +1,6 @@
 // Modal dialogs: search picker, method picker, target chooser, new project / import.
 'use strict';
-import { S, $, api, esc, mKey, methodLabel, familyLabel, regionalFamilies, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
+import { S, $, api, esc, mKey, methodLabel, familyLabel, familySections, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
 import { locList } from './views/daten.js';
 import { placeHtml, mountPlace } from './place.js';
 
@@ -172,10 +172,9 @@ function methodHtml() {
       <button class="linkbtn" data-act="mp-all" data-k="${esc(f)}">${nSel === ms.length ? t('keine') : t('alle')}</button></summary>
       ${ms.map(m => `<label class="mrow"><input type="checkbox" data-mp='${esc(mKey(m.id))}' ${mp.sel.has(mKey(m.id)) ? 'checked' : ''}> <span>${esc(methodLabel(m))}</span> <span class="muted">${esc(m.unit)}</span>${S.res?.[mKey(m.id)] ? ` <span title="${esc(resolutionText(S.res[mKey(m.id)]))}">${RES_SYMBOL[S.res[mKey(m.id)].level]}</span>` : ''}</label>`).join('')}</details>`;
   };
-  // standard methods, then the regionalized ones as a section of their own
-  const reg = regionalFamilies(), head = label => `<div class="eyebrow" style="margin:10px 0 4px">${label}</div>`;
-  const std = fams.filter(f => !reg.has(f)).map(group).join(''), rg = fams.filter(f => reg.has(f)).map(group).join('');
-  const groups = rg ? (std ? head(t('Standardmethoden')) + std : '') + head(t('Regionalisierte Methoden')) + rg : std;
+  // standard methods, then those with a single score and the regionalized ones as sections of their own
+  const head = label => `<div class="eyebrow" style="margin:10px 0 4px">${esc(label)}</div>`, sections = familySections(fams);
+  const groups = sections.length ? sections.map(([label, fs]) => head(label) + fs.map(group).join('')).join('') : fams.map(group).join('');
   ensureResolution(shown, refreshPicker);  // the symbols of the families shown open
   return `<div class="dlghead"><h2>${t('Wirkungsmethoden wählen')}</h2>${closeBtn()}</div>
     <input type="search" id="mpQ" value="${esc(mp.q)}" placeholder="${t('Filtern, z.B. climate, water')}" aria-label="${t('Methoden filtern')}">

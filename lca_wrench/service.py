@@ -137,9 +137,13 @@ def _project_state(reg: dict, cur: str) -> dict:
     multi = overview._multi_namespace(ms)
     # regionalized: written by LCA Wrench from data by place (tables by spatial unit, GLAM); a section of their own
     regionalized = {mt for mt in ms if "lca_wrench_units" in bd.methods[mt] or mt[0] == glam.FAMILY}
+    from . import singlescore  # (it imports service)
+
+    single = singlescore.grouped_methods()  # methods of a single score (EF, ReCiPe endpoint, UBP, EPS): a section too
     methods = [{"id": list(mt), "family": overview.method_family(mt, multi), "name": overview.method_name(mt),
                 "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit")),
                 **({"regional": True} if mt in regionalized else {}),
+                **({"single": True} if mt in single else {}),
                 # the table by spatial unit it was written from (unit_tables): Start lists the tables used last first
                 **({"table": tb} if isinstance(ln := bd.methods[mt].get("lca_wrench_units"), dict) and (tb := ln.get("table")) else {}),
                 # a mark from the method's source: not recommended, or use with care (glam.caution)

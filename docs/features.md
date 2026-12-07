@@ -392,6 +392,13 @@ contributions). The sets the project's methods allow are listed; a set names the
   family's total method (ecoinvent's "total", LCA Wrench's derived total for the BAFU 2025 template), else the sum of
   the categories.
 
+- **EPS 2020d, monetized total** (ecoinvent's unit, euro of environmental damage): its factors already value the
+  damage in money, so the single score is the family's "total" method, else the sum of its categories.
+
+In the method choice at the top and in the dialog of a calculation setup, the families with a single score form a
+section of their own, "With a single score", between the standard and the regionalized methods (a regionalized family
+stays with the regionalized ones).
+
 All numbers come from one inventory of the product, characterized with each method (including flow mapping and
 completed factors), so they are the same as calculating each method on its own. The factors, their sources and the
 points to check (mineral resources dominate RIVM's resource normalization) are in
