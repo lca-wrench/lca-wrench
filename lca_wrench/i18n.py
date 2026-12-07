@@ -449,4 +449,35 @@ EN = {
     "{name} (Kopie)": "{name} (copy)",
     "{name} (Kopie {n})": "{name} (copy {n})",
     "Modell «{name}» kopiert als «{new}»": "Model “{name}” copied as “{new}”",
+    # own impact methods (method_editor.py)
+    "«{name}» ist keine eigene Methode und bleibt unverändert. Zum Ändern eine Kopie anlegen: «Zum Bearbeiten kopieren».":
+        "“{name}” is not an own method and stays as it is. To change it, make a copy: “Copy to edit”.",
+    "Der Faktor muss eine Zahl sein.": "The factor must be a number.",
+    "Diesen Stofffluss gibt es in diesem Projekt nicht.": "This biosphere flow does not exist in this project.",
+    "«{name}» ist kein Stofffluss (Emission oder Ressource).": "“{name}” is not a biosphere flow (emission or resource).",
+    "Unbekannter Ort.": "Unknown location.",
+    "Faktor von «{flow}» in «{method}»: {old} → {new}": "Factor of “{flow}” in “{method}”: {old} → {new}",
+    "Faktor von «{flow}» für {loc} in «{method}»: {old} → {new}": "Factor of “{flow}” for {loc} in “{method}”: {old} → {new}",
+    "«{flow}» zu «{method}» hinzugefügt: {new}": "“{flow}” added to “{method}”: {new}",
+    "Faktor für {loc} zu «{flow}» in «{method}» hinzugefügt: {new}": "Factor for {loc} added to “{flow}” in “{method}”: {new}",
+    "Diesen Faktor hat die Methode nicht.": "The method has no such factor.",
+    "Eine Methode braucht mindestens einen Faktor. Lösche sonst die ganze Methode.":
+        "A method needs at least one factor. Delete the whole method instead.",
+    "«{flow}» aus «{method}» entfernt": "“{flow}” removed from “{method}”",
+    "Faktor für {loc} von «{flow}» aus «{method}» entfernt": "Factor for {loc} of “{flow}” removed from “{method}”",
+    "Eigene Methoden": "Own methods",
+    "Methode «{name}» kopiert als «{new}»": "Method “{name}” copied as “{new}”",
+    "Der Name braucht mindestens zwei Teile: Methode und Kategorie.": "The name needs at least two parts: method and category.",
+    "Eine Methode «{name}» gibt es schon.": "A method “{name}” already exists.",
+    "Methode «{name}» umbenannt in «{new}»": "Method “{name}” renamed to “{new}”",
+    "Einheit von «{name}»: {old} → {new}": "Unit of “{name}”: {old} → {new}",
+    "Methode «{name}» gelöscht": "Method “{name}” deleted",
+    "Die Datei lässt sich nicht lesen: {error}": "The file cannot be read: {error}",
+    "Die Datei hat keine Kopfzeile mit einer Spalte für den Faktor (amount oder factor) und einer für den Fluss (code oder "
+    "name).": "The file has no header row with a column for the factor (amount or factor) and one for the flow (code or name).",
+    "Unbekannte Art des Imports.": "Unknown kind of import.",
+    "Keine Zeile der Datei passt zu einem Stofffluss dieses Projekts; nichts geändert ({lines}).":
+        "No line of the file matches a biosphere flow of this project; nothing changed ({lines}).",
+    "{n} Faktoren aus «{file}» in «{method}» übernommen": "{n} factors from “{file}” taken into “{method}”",
+    "Unbekannte Wirkungsmethode.": "Unknown impact assessment method.",
 }

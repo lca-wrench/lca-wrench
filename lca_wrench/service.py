@@ -36,8 +36,8 @@ from bw2data.project import ProjectDataset
 from bw_processing import safe_filename
 
 from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, functional, geocode,
-               glam, i18n, models, montecarlo, overview, regional, regions, registry, repair, setups, spatial,
-               unit_tables)
+               glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry, repair, setups,
+               spatial, unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -135,11 +135,14 @@ def _project_state(reg: dict, cur: str) -> dict:
     # methods without any characterization factor (in BAFU: Noise, Biotic Resources) would always show 0
     ms = overview._method_list()
     multi = overview._multi_namespace(ms)
+    # own methods: copies the user edits (method_editor.py); a section of their own
+    own = {mt for mt in ms if isinstance(bd.methods[mt].get(method_editor.OWN), dict)}
     # regionalized: written by LCA Wrench from data by place (tables by spatial unit, GLAM); a section of their own
-    regionalized = {mt for mt in ms if "lca_wrench_units" in bd.methods[mt] or mt[0] == glam.FAMILY}
+    regionalized = {mt for mt in ms if mt not in own and ("lca_wrench_units" in bd.methods[mt] or mt[0] == glam.FAMILY)}
     methods = [{"id": list(mt), "family": overview.method_family(mt, multi), "name": overview.method_name(mt),
                 "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit")),
                 **({"regional": True} if mt in regionalized else {}),
+                **({"own": True} if mt in own else {}),
                 # the table by spatial unit it was written from (unit_tables): Start lists the tables used last first
                 **({"table": tb} if isinstance(ln := bd.methods[mt].get("lca_wrench_units"), dict) and (tb := ln.get("table")) else {}),
                 # a mark from the method's source: not recommended, or use with care (glam.caution)

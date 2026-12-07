@@ -1205,6 +1205,10 @@ def _check_undo(u: dict) -> None:
             if act is None or item["key"][0] not in writable_databases() or any(
                     _jsonable({k: act.get(k)}).get(k) != v for k, v in item["now"].items()):
                 raise UndoConflict()
+    elif op == "method_state":  # an own impact method (method_editor.py)
+        from . import method_editor
+
+        method_editor.check_undo(u)
 
 
 def _apply_undo(u: dict) -> dict[int, int]:
@@ -1290,6 +1294,10 @@ def _apply_undo(u: dict) -> dict[int, int]:
             for k, v in item["fields"].items():
                 act[k] = v
             act.save()
+    elif op == "method_state":
+        from . import method_editor
+
+        method_editor.apply_undo(u)
     return moved
 
 

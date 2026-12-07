@@ -23,7 +23,11 @@ compartment without sub-compartment:
   factor of its own. The BAFU template's methods give few of them one (median share 0.01); a family that gives most
   of them a factor (median share 0.5 or more, as ecoinvent's LCIA methods) has chosen which sub-compartments count, and
   a sub-compartment it leaves out (emissions to groundwater, for instance) stays out. Families as in
-  overview.method_family, with ecoinvent's version kept apart.
+  overview.method_family, with ecoinvent's version kept apart;
+- an own method (method_editor.py) is completed as the method it was copied from (its family decides, a copy of the
+  UBP total adds what the categories get), so a copy gives the original's result; with the original gone, its own
+  share decides. Own methods never count in a family's median or as a part of the UBP total, so editing one changes
+  no other method's result.
 
 Applied in the calculation (engine.cvec, the cross-check, Monte Carlo), not written into the project: the stored
 methods stay as they are. On by default, can be switched off (registry "completion"); the result names what was added.
@@ -47,6 +51,36 @@ def enabled() -> bool:
     from . import registry
 
     return registry.load().get("completion", True) is not False
+
+
+def forget_method(method: tuple) -> None:
+    """Drop what is kept of one method (its factors changed: method_editor.py)."""
+    method = tuple(method)
+    with _lock:
+        for k in [k for k in _added if k[2] == method]:
+            del _added[k]
+        _needs.clear()
+
+
+def _own(method: tuple) -> bool:
+    import bw2data as bd
+
+    return isinstance((bd.methods.get(tuple(method)) or {}).get("lca_wrench_own"), dict)
+
+
+def _basis(method: tuple) -> tuple:
+    """The method whose family decides the completion: an own method follows the one it was copied from (also over
+    several copies), as long as that one exists."""
+    import bw2data as bd
+
+    m, seen = tuple(method), set()
+    while _own(m):
+        src = tuple((bd.methods[m]["lca_wrench_own"].get("from") or ()))
+        if not src or src in seen or src not in bd.methods:
+            break
+        seen.add(m)
+        m = src
+    return m
 
 
 def set_enabled(on: bool) -> None:
@@ -100,7 +134,8 @@ def candidates(method: tuple) -> dict[int, tuple[float, int]]:
         if k in _added:
             return _added[k]
     out: dict[int, tuple[float, int]] = {}
-    parts = _summed(tuple(method))
+    basis = _basis(tuple(method))
+    parts = _summed(basis)
     if parts:
         # a method that is the sum of others (UBP total): the sum of what each part gets, so the total stays the sum
         # of its categories. Added on top of the stored total, where a flow has a factor in another category.
@@ -110,7 +145,12 @@ def candidates(method: tuple) -> dict[int, tuple[float, int]]:
         with _lock:
             _added[k] = out
         return out
-    if not needs_completion(tuple(method)):  # a family that specifies its sub-compartments: left as it is
+    if _own(basis):  # an own method without its original: its own share decides
+        share = sub_share(tuple(method))
+        needs = share is not None and share < SPARSE
+    else:
+        needs = needs_completion(basis)
+    if not needs:  # a family that specifies its sub-compartments: left as it is
         with _lock:
             _added[k] = out
         return out
@@ -163,7 +203,7 @@ def needs_completion(method: tuple) -> bool:
 
     fam = overview.method_family(tuple(method), multi=True)
     members = tuple(sorted((m, (bd.methods.get(m) or {}).get("num_cfs")) for m in bd.methods
-                           if overview.method_family(m, multi=True) == fam and not _summed(m)))
+                           if overview.method_family(m, multi=True) == fam and not _summed(m) and not _own(m)))
     k = (bd.projects.current, flowmap._stamp(), fam, members)
     with _lock:
         if k in _needs:
@@ -183,7 +223,7 @@ def _summed(method: tuple) -> list[tuple]:
 
     if method != service.UBP_TOTAL_METHOD:
         return []
-    return sorted(m for m in bd.methods if m[0] == service.PROFILE_FAMILY)
+    return sorted(m for m in bd.methods if m[0] == service.PROFILE_FAMILY and not _own(m))
 
 
 def added(method: tuple) -> dict[int, float]:

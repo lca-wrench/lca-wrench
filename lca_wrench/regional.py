@@ -201,6 +201,14 @@ def forget() -> None:
         _tables.clear()
 
 
+def forget_method(method: tuple) -> None:
+    """Read one method again (its factors changed: method_editor.py)."""
+    method = tuple(method)
+    with _lock:
+        for k in [k for k in _tables if k[2] == method]:
+            del _tables[k]
+
+
 def active(method: tuple) -> Table | None:
     """The table when switched on, else None: the calculation then uses the normal factors only."""
     return table(method) if enabled() else None

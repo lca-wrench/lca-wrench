@@ -27,8 +27,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, opendata, overview, params,
-               reproject, spatial, unit_tables, versions)
+from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, method_editor, opendata, overview,
+               params, reproject, spatial, unit_tables, versions)
 from . import models as mdl
 from . import service as s
 from . import setups as cs
@@ -355,6 +355,41 @@ class SetupIn(BaseModel):
     methods: list[list[str]] = Field(default_factory=list, max_length=200)
 
 
+class MethodIn(BaseModel):
+    method: list[str] = Field(..., min_length=1, max_length=12)
+
+
+class MethodFactorsIn(MethodIn):
+    q: str = Field("", max_length=200)
+    offset: int = Field(0, ge=0)
+    limit: int = Field(method_editor.LIMIT, ge=1, le=5000)
+    fu: FuIn | None = None  # a product: its score with this method comes along
+
+
+Location = str | list[str | int] | None  # a code, or a spatial unit [geocollection, id]; None: the normal factor
+
+
+class MethodFactorIn(MethodIn):
+    flow: str
+    location: Location = None
+    factor: float
+
+
+class MethodFactorDeleteIn(MethodIn):
+    flow: str
+    location: Location = None
+    whole: bool = False  # the flow with its factors by location
+
+
+class MethodUpdateIn(MethodIn):
+    name: list[str] | None = Field(None, max_length=12)
+    unit: str | None = Field(None, max_length=120)
+
+
+class MethodExportIn(MethodIn):
+    format: str = Field("csv", pattern="^(csv|xlsx)$")
+
+
 def _method(m: list[str]) -> tuple:
     t = tuple(m)
     if t not in bd.methods:
@@ -554,6 +589,66 @@ def post_sankey(body: SankeyIn):
 def post_methods_resolution(body: ResolutionIn):
     """The spatial resolution of methods' factors: global, by country, or by spatial unit (regional.resolution)."""
     return run(s.method_resolutions, [tuple(m) for m in body.methods])
+
+
+# ---------- own impact methods (method_editor.py) ----------
+
+@app.post("/api/methods/factors")
+def post_method_factors(body: MethodFactorsIn):
+    """The factors of a method, filtered and a page of them, with a product's score if asked."""
+    return run(method_editor.factors, _method(body.method), body.q, body.offset, body.limit,
+               body.fu.model_dump() if body.fu else None)
+
+
+@app.post("/api/methods/copy")
+def post_method_copy(body: MethodIn):
+    new = run(method_editor.copy, _method(body.method))
+    return {"method": new, "state": run(s.state)}
+
+
+@app.post("/api/methods/factor")
+def post_method_factor(body: MethodFactorIn):
+    r = run(method_editor.set_factor, _method(body.method), body.flow, body.location, body.factor)
+    return {**r, "state": run(s.state)}
+
+
+@app.post("/api/methods/factor/delete")
+def post_method_factor_delete(body: MethodFactorDeleteIn):
+    r = run(method_editor.remove_factor, _method(body.method), body.flow, body.location, body.whole)
+    return {**r, "state": run(s.state)}
+
+
+@app.post("/api/methods/update")
+def post_method_update(body: MethodUpdateIn):
+    r = run(method_editor.update, _method(body.method), body.name, body.unit)
+    return {**r, "state": run(s.state)}
+
+
+@app.post("/api/methods/delete")
+def post_method_delete(body: MethodIn):
+    r = run(method_editor.delete, _method(body.method))
+    return {**r, "state": run(s.state)}
+
+
+@app.post("/api/methods/export")
+def post_method_export(body: MethodExportIn):
+    return _download(*run(method_editor.export, _method(body.method), body.format))
+
+
+@app.post("/api/methods/import")
+async def post_method_import(request: Request, method: str, mode: str = "replace", name: str = ""):
+    """A factor list (CSV or Excel, the file as the body) into an own method; `method` as JSON."""
+    if int(request.headers.get("content-length") or 0) > method_editor.MAX_BYTES:
+        raise HTTPException(413, _("Die Datei ist zu gross (höchstens 25 MB)."))
+    try:
+        m = json.loads(method)
+    except ValueError:
+        raise HTTPException(400, _("Unbekannte Wirkungsmethode.")) from None
+    if not isinstance(m, list) or not all(isinstance(x, str) for x in m):
+        raise HTTPException(400, _("Unbekannte Wirkungsmethode."))
+    data = await request.body()
+    r = await run_in_threadpool(run, method_editor.import_table, _method(m), data, name, mode)
+    return {**r, "state": await run_in_threadpool(run, s.state)}
 
 
 @app.post("/api/map")
@@ -1119,8 +1214,10 @@ def post_exchange_delete(body: ExchangeIn):
 
 @app.post("/api/models/undo")
 def post_model_undo(body: JournalUndoIn):
+    method_editor.take_undone()  # what an earlier, failed undo left
     label = run(mdl.undo, body.n)
-    return {"undone": label, "state": run(s.state)}
+    method = method_editor.take_undone()  # an own method's step: the method it left, for the interface to show
+    return {"undone": label, "state": run(s.state), **({"method": method} if method else {})}
 
 
 @app.post("/api/beispiel")

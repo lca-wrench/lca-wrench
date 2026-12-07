@@ -186,6 +186,15 @@ def _key(method: tuple) -> tuple:
     return (bd.projects.current, _stamp(), tuple(method), (bd.methods.get(tuple(method)) or {}).get("num_cfs"))
 
 
+def forget_method(method: tuple) -> None:
+    """Drop what is kept of one method (its factors changed: method_editor.py), and the flow lists all methods cover."""
+    method = tuple(method)
+    with _lock:
+        for d in (_added, _dbs):
+            for k in [k for k in d if k[2] == method or k[2] == "*"]:
+                del d[k]
+
+
 def method_dbs(method: tuple) -> frozenset[str]:
     """The databases (flow lists) the method has factors on."""
     from . import engine

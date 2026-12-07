@@ -807,6 +807,16 @@ def bump_foreground(project: str) -> None:
         _fg_version[project] = _fg_version.get(project, 0) + 1
 
 
+def forget_method(method: tuple) -> None:
+    """Drop what every cached calculation keeps of one method (its factors changed: method_editor.py). The factorized
+    backgrounds stay; the method's unit scores are solved again when next asked for."""
+    method = tuple(method)
+    with _lock:
+        for obj in [*_backgrounds.values(), *_systems.values()]:
+            for cache in ("_cvec", "_direct", "_unit", "_reg", "_reg_f"):
+                getattr(obj, cache, {}).pop(method, None)
+
+
 def forget(project: str) -> None:
     """Drop every cached calculation of `project` and close the processed datapackages they keep open.
 
