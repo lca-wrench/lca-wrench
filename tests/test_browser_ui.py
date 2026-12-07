@@ -213,8 +213,12 @@ def test_result_tabs_one_row_on_phone(open_page, example):
     tabs.locator("[data-k=beitraege]").click()
     expect(pg.locator(".bars")).to_be_visible()
     pg.evaluate("window.scrollTo(0, 600)")
+    button = pg.locator("[data-act=contrib][data-k=act]")
+    # the result has grown above it (the map, a second category): the click must not have to scroll to the button
+    button.scroll_into_view_if_needed()
     y = pg.evaluate("scrollY")
-    pg.click("[data-act=contrib][data-k=act]")
+    assert y > 0
+    button.click()
     pg.wait_for_timeout(300)
     assert pg.evaluate("scrollY") == y
 

@@ -642,6 +642,8 @@ def test_11b_start_lists_the_ones_used_last(page):
         for n in names:
             page.request.post(f"{URL}/api/models/db/delete", data={"name": n}, headers={"X-LCA-Wrench": "1"})
         page.reload()
+    # after the reload the page asks the server for its state; until it has it, S.st is null (CI was quicker here)
+    expect(page.locator("#famSel option").first).to_be_attached()
     got = page.evaluate("""async () => {
         const core = await import(document.querySelector('script[type=module]').src.replace(/main\\.js.*$/, 'core.js'));
         const fams = Array.from({ length: 10 }, (_, i) => 'Familie ' + i), saved = core.S.st.methods;
