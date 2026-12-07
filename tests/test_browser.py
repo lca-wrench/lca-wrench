@@ -494,7 +494,7 @@ def test_04f_move_model_to_another_background(page):
         expect(dlg).to_contain_text(f"gab für das Original {there}")
         expect(dlg.locator(".reslist")).to_contain_text("Transport, freight, lorry")
         expect(page.locator("#mdbSel")).to_have_value(copy)  # the copy is open
-        dlg.locator("[data-act=dlg-close]").click()
+        dlg.locator("button.primary[data-act=dlg-close]").click()  # the dialog also has × in its head
         expect(dlg).not_to_be_visible()
         expect(page.locator(".reslist .res", has_text="Fahrt mit dem E-Bike")).to_be_visible()
         page.click("#undoBtn")
