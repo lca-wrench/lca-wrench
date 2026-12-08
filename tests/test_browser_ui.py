@@ -276,3 +276,78 @@ def test_delete_asks_in_own_dialog(open_page, example):
     expect(dlg).to_be_hidden()
     st = json.load(urllib.request.urlopen(f"{URL}/api/state"))
     assert example["setup"] in [c["name"] for c in st["setups"]]
+
+
+def post_bytes(path: str, data: bytes) -> dict:
+    req = urllib.request.Request(f"{URL}{path}", data=data, method="POST",
+                                 headers={"Content-Type": "application/octet-stream", "X-LCA-Wrench": "1"})
+    return json.load(urllib.request.urlopen(req, timeout=120))
+
+
+@pytest.fixture
+def stand_in_layer(server):  # noqa: F811
+    """The stand-in regionalization layer of test_spatial (CH, DE and GR as small boxes), loaded in the test server for
+    the result map; removed again at the end."""
+    from test_spatial import description_xlsx, shapefile_zip
+
+    post_bytes("/api/regional/layer?name=shapes.zip", shapefile_zip())
+    post_bytes("/api/regional/layer?name=description.xlsx", description_xlsx())
+    yield
+    post("/api/regional/layer/unload", {})
+
+
+def test_map_colour_scale_and_hot_spots(open_page, example, stand_in_layer):
+    """Result → Map: countries without borders; the colour scale (logarithmic with its range, linear, by rank) and the
+    highlight of the hot spots recolour the map and are kept in the browser; a hot spot too small to see gets a ring."""
+    pg = open_page(1280, 900)
+    # the scale itself (mapscale.js), with numbers whose result is known
+    r = pg.evaluate("""async () => { const m = await import('/static/js/mapscale.js');
+        const v = [100, 10, 1, 0.1, 0.001, 0, -5];
+        const log = m.makeScale(v, { scale: 'log', decades: 2 }), lin = m.makeScale(v, { scale: 'lin' }), rank = m.makeScale(v, { scale: 'rank' });
+        return { log: v.map(log.t), loglo: log.lo, lin: v.map(lin.t), rank: v.map(rank.t), bounds: rank.bounds,
+                 hot: [m.isHot(10, 100, 0.05), m.isHot(4, 100, 0.05), m.isHot(-6, 100, 0.05), m.isHot(0, 100, 0), m.isHot(1e-9, 100, 0)],
+                 clean: [m.clean({ scale: 'x', decades: 99, hot: 0.3 }), m.clean(null), m.clean({ scale: 'rank', decades: '2', hot: 0.01 })],
+                 box: m.bbox('M10 20L14 20L14 23ZM12 21L12 22Z'), ring: [m.needsRing([0, 0, 15, 3]), m.needsRing([0, 0, 16, 3])] }; }""")
+    assert r["log"] == [1, 0.5, 0, 0, 0, 0, pytest.approx(0.3495, abs=1e-4)] and r["loglo"] == 1
+    assert r["lin"] == [1, 0.1, 0.01, pytest.approx(0.001), pytest.approx(1e-5), 0, 0.05]
+    assert r["bounds"] == [0.1, 1, 5, 10] and r["rank"] == [1, 1, 0.6, 0.4, 0.2, 0.2, 0.8]  # 6 values in 5 steps
+    assert r["hot"] == [True, False, True, False, True]
+    assert r["clean"] == [{"scale": "log", "decades": 8, "hot": 0}, {"scale": "log", "decades": 4, "hot": 0},
+                          {"scale": "rank", "decades": 2, "hot": 0.01}]
+    assert r["box"] == [10, 20, 14, 23] and r["ring"] == [True, False]
+
+    open_result(pg, example["setup"])
+    pg.locator(".tabs [data-k=karte]").click()
+    expect(pg.locator(".rmap path[data-c]")).to_have_count(3)  # CH, DE, GR
+    colour = """() => Object.fromEntries([...document.querySelectorAll('.rmap path[data-c]')].map(p => [p.dataset.c, p.style.fill]))"""
+    # no borders: each country is outlined in its own colour
+    assert pg.evaluate("[...document.querySelectorAll('.rmap path[data-c]')].every(p => p.style.stroke === p.style.fill)")
+    filled = pg.evaluate(colour)
+    assert "--hot" in filled["CH"]  # the example model and its background are in Switzerland
+    expect(pg.locator("[data-act=mapscale][data-k=log]")).to_have_attribute("aria-pressed", "true")
+    expect(pg.locator("#mapDecOut")).to_have_text("4 Zehnerpotenzen")
+    expect(pg.locator(".hotring")).to_have_count(0)
+
+    # highlight from 0.1 %: Switzerland is a hot spot, too small to see on the world map, so it gets a ring
+    pg.locator("#mapHot").fill("1")
+    expect(pg.locator("#mapHotOut")).to_have_text("ab 0.1 % der Wirkung")
+    expect(pg.locator("#mapHotNote")).to_contain_text("ab 0.1 % der Wirkung")
+    expect(pg.locator(".hotring")).not_to_have_count(0)
+    assert pg.locator(".hotring title").first.text_content().startswith("Schweiz:")  # the country names in German
+    # the range of the logarithmic scale recolours in place
+    pg.locator("#mapDec").fill("1")
+    expect(pg.locator("#mapDecOut")).to_have_text("1 Zehnerpotenz")
+    assert pg.evaluate(colour)["CH"] == filled["CH"]  # the largest country keeps the full colour
+    # linear: no range; by rank: five steps in the legend
+    pg.click("[data-act=mapscale][data-k=lin]")
+    expect(pg.locator("#mapDec")).to_have_count(0)
+    pg.click("[data-act=mapscale][data-k=rank]")
+    expect(pg.locator("#mapLegend .classes span")).not_to_have_count(0)
+    assert pg.evaluate("[...document.querySelectorAll('.rmap path[data-c]')].every(p => p.style.stroke === p.style.fill)")
+    # kept in the browser: drawn again the same way
+    assert json.loads(pg.evaluate("localStorage.getItem('wb-map')")) == {"scale": "rank", "decades": 1, "hot": 0.001}
+    pg.reload()
+    open_result(pg, example["setup"])
+    pg.locator(".tabs [data-k=karte]").click()
+    expect(pg.locator("[data-act=mapscale][data-k=rank]")).to_have_attribute("aria-pressed", "true")
+    expect(pg.locator("#mapHotOut")).to_have_text("ab 0.1 % der Wirkung")

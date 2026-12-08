@@ -288,11 +288,22 @@ dialog#dlg:has(.plmap){width:min(980px,calc(100vw - 32px));max-height:min(92vh,9
 .plzoom .iconbtn{background:var(--surface);border:1px solid var(--line);width:30px;height:30px}
 .rmap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface-2)}
 .rmap svg{display:block;width:100%;aspect-ratio:2/1}
-.rmap path{stroke:var(--line);stroke-width:.6;vector-effect:non-scaling-stroke}
-.rmap path:hover{stroke:var(--fg);stroke-width:1.2}
+/* no borders: each country is outlined in its own colour, which closes the hairline seams between neighbours */
+.rmap path{stroke-width:.5;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.rmap path:hover{stroke:var(--fg)!important;stroke-width:1.2}
+.rmap circle.faint{opacity:.25}
+.rmap circle.hotring{fill:none;stroke:var(--hot);stroke-width:2}
+.rmap circle.hotring.neg{stroke:var(--neg)}
+.mapctl{gap:8px 14px;font-size:13.5px}
+.mapctl label.row{gap:6px;flex-wrap:nowrap}
+.mapctl input[type=range]{width:120px}
+.mapctl output{min-width:9.5em;color:var(--muted)}
 .rmap circle{stroke:var(--surface);stroke-width:1.2;vector-effect:non-scaling-stroke}
 .maplegend{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}
 .maplegend .ramp{width:140px;height:10px;border-radius:3px;background:linear-gradient(90deg,var(--hot-soft),var(--hot))}
+.maplegend .classes{display:inline-flex;gap:2px}
+.maplegend .classes span,.maplegend .swatch{width:26px;height:10px;border-radius:2px}
+.maplegend .swatch{width:14px}
 .plbusy{position:absolute;left:10px;bottom:8px;font-size:12px;background:var(--surface);padding:2px 6px;border-radius:6px}
 .odrow{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .odrow progress{width:160px;vertical-align:middle}

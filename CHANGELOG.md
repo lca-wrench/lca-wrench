@@ -20,6 +20,10 @@
   90–97 % for toxicity; water methods get only part of BAFU 2026's water consumption and are marked "use with care".
   A family the project has from elsewhere is not offered; written families can be removed again.
 - Single scores: EPS 2020d, its monetized total (ecoinvent's methods), next to EF 3.1, ReCiPe 2016 endpoint and UBP.
+- **Map of the result: hot spots.** The colour scale is tuned above the map: logarithmic with its range (1 to 8 powers
+  of ten), linear, or by rank (five steps with as many countries each); "Highlight" keeps only the countries from a
+  share of the impact (0.1 to 20 %) in colour, counts them with their share together and rings those too small to see.
+  The legend gives the values at both ends. The choice is kept in the browser.
 - The method choice and the method dialog of a calculation setup list the families with a single score in a section
   of their own, "With a single score", besides the standard and the regionalized methods.
 - **Move a model to another background**: in "Other database", "Move model to this background …" relinks a model's
@@ -49,6 +53,8 @@
 
 - Start page: "New project" sits under the introduction, beside the current project; the box comparing the app with
   the Activity Browser is gone.
+- Map of the result: the countries are drawn without borders (each outlined in its own colour), so the colours are
+  easier to read; a country shows its outline only under the mouse.
 
 ### Fixed
 

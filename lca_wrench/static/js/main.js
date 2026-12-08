@@ -7,7 +7,8 @@ import { vDaten } from './views/daten.js';
 import { uncEditType, pedigreeHint } from './sheet.js';
 import { vModell } from './views/modell.js';
 import { vRechnen } from './views/rechnen.js';
-import { vErgebnis, loadErgebnis, resetErgebnis, invRows, loadTargets, fuFromSetup, setupIndex, loadCats } from './views/ergebnis.js';
+import { vErgebnis, loadErgebnis, resetErgebnis, invRows, loadTargets, fuFromSetup, setupIndex, loadCats, repaintMap, setMapOpt } from './views/ergebnis.js';
+import { HOT_STEPS } from './mapscale.js';
 import { loadCw, traceSpec, movePreview, moveResult } from './views/crosswalk.js';
 import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
@@ -396,6 +397,8 @@ const A = {
   async 'calc-node'(k) { await setFu(k, S.view === 'ergebnis' ? S.tab : 'beitraege'); },
   async tab(k) { S.tab = k; render(); await loadErgebnis(); render(); },
   contrib(k) { S.contrib = k; render(); },
+  // the result map's colour scale (mapscale.js): logarithmic, linear or by rank
+  mapscale(k) { setMapOpt('scale', k); render(); },
   gsel(k) { S.gsel = +k; render(); },
   sksel(k) { S.sksel = +k; render(); },
   async 'verify-fu'() {
@@ -1341,6 +1344,9 @@ document.addEventListener('input', ev => {
   else if (el.dataset.npf && S.newProc) S.newProc[el.dataset.npf] = el.value;
   else if (el.id === 'mpQ') { S.mpicker.q = el.value; const pos = el.selectionStart; renderDialog(); const box = $('mpQ'); box.focus(); box.setSelectionRange(pos, pos); }
   else if (el.dataset.ped || el.id === 'uncBasic') { const h = $('pedHint'); if (h) h.textContent = pedigreeHint(); }
+  // the result map's sliders recolour the countries in place, while dragging
+  else if (el.id === 'mapDec') { setMapOpt('decades', Number(el.value)); repaintMap(); }
+  else if (el.id === 'mapHot') { setMapOpt('hot', HOT_STEPS[Number(el.value)] ?? 0); repaintMap(); }
 });
 document.addEventListener('toggle', ev => {
   const d = ev.target; if (d.classList?.contains('mfam') && S.mpicker) { d.open ? S.mpicker.open.add(d.dataset.fam) : S.mpicker.open.delete(d.dataset.fam); }

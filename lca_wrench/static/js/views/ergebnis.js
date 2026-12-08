@@ -4,6 +4,7 @@ import { S, esc, nf, sci, pct, U, explain, bars, methodInfo, methodLabel, family
 import { treeSvg, sankeySvg } from '../charts.js';
 import { loadCw, tCw } from './crosswalk.js';
 import { locale } from '../i18n.js';
+import { makeScale, isHot, fill as mapFill, mix, clean, bbox, needsRing, HOT_STEPS, DECADES } from '../mapscale.js';
 
 // the map of a result: the world in the 2:1 frame of the layer's map (place.js draws it the same way)
 const MAP_W = 960, MAP_H = 480;
@@ -205,20 +206,70 @@ function tBeitraege() {
 // where the impact arises, on a map of the countries (the regionalization layer's): per country its activities and the
 // points in it; a region spread over its countries with the weights of its factors, or listed apart (switch); global
 // and rest of the world have no country and stand in the list (analysis.on_map)
+// the options of the colour scale, kept in this browser (mapscale.js)
+const mapOpts = () => S.mapOpts ||= clean((() => { try { return JSON.parse(localStorage.getItem('wb-map') || 'null'); } catch (_) { return null; } })());
+const mapValues = m => {
+  const val = { ...m.own };
+  if (S.mapSpread !== false) for (const [c, v] of Object.entries(m.spread)) val[c] = (val[c] || 0) + v;
+  return val;
+};
+const hotLabel = h => h ? t('ab {share} der Wirkung', { share: pct(h) }) : t('alle Länder');
+const decLabel = d => d === 1 ? t('1 Zehnerpotenz') : t('{n} Zehnerpotenzen', { n: d });
+// colour of each country, the legend and the hot spots, for the map as drawn and for repaintMap
+function mapPaint(m, val) {
+  const o = mapOpts(), sc = makeScale(Object.values(val), o), u = esc(S.calc.method_unit);
+  const hot = v => isHot(v, m.score, o.hot), fillOf = v => mapFill(v, sc, hot(v));
+  const ramp = sc.kind === 'rank'
+    ? `<span class="classes">${Array.from({ length: sc.bounds.length + 1 }, (_, k) => `<span style="background:${mix(false, (k + 1) / (sc.bounds.length + 1))}" title="${t('{a} bis {b}', { a: sci(k ? sc.bounds[k - 1] : sc.lo), b: sci(k < sc.bounds.length ? sc.bounds[k] : sc.hi) })} ${u}"></span>`).join('')}</span>`
+    : `<span class="ramp" style="background:linear-gradient(90deg,${mix(false, 0)},${mix(false, 1)})"></span>`;
+  const lo = sc.kind === 'log' ? '≤ ' + sci(sc.lo) : sci(sc.lo);
+  const vals = Object.values(val);
+  const legend = sc.hi ? `<span class="num">${lo}</span>${ramp}<span class="num">${sci(sc.hi)} ${u}</span>`
+    + (o.hot ? `<span class="swatch" style="background:${mapFill(1, sc, false)}"></span><span>${t('unter {share}', { share: pct(o.hot) })}</span>` : '')
+    + (m.points.length ? `<span class="muted">· ${t('Punkte: Prozesse mit Koordinaten')}</span>` : '')
+    + (vals.some(v => v < 0) ? `<span class="muted">· ${t('blau: Gutschrift')}</span>` : '') : '';
+  const hits = vals.filter(hot), sum = hits.reduce((a, v) => a + v, 0);
+  const note = o.hot && m.score ? (hits.length === 1 ? t('1 Land ab {share} der Wirkung, zusammen {total}.', { share: pct(o.hot), total: pct(sum / m.score) })
+    : t('{n} Länder ab {share} der Wirkung, zusammen {total}.', { n: nf(hits.length), share: pct(o.hot), total: pct(sum / m.score) })) : '';
+  // with a threshold, small hot spots get a ring: they would not be seen at this size
+  const shapes = S.worldMap?.countries || [];
+  const rings = o.hot ? shapes.filter(c => hot(val[c.code]) && needsRing(c._bb ??= bbox(c.d))).map(c => {
+    const [x0, y0, x1, y1] = c._bb, v = val[c.code];
+    return `<circle class="hotring${v < 0 ? ' neg' : ''}" cx="${(x0 + x1) / 2}" cy="${(y0 + y1) / 2}" r="${(Math.max(x1 - x0, y1 - y0) / 2 + 7).toFixed(1)}"><title>${esc(m.names[c.code] || c.code)}: ${sci(v)} ${u} (${pct(v / m.score)})</title></circle>`;
+  }).join('') : '';
+  return { fillOf, hot, legend, note, rings };
+}
+// the options changed by a slider: the countries recoloured in place, without drawing the map again
+export function repaintMap() {
+  const m = S.rmap; if (!m || !document.querySelector('.rmap')) return;
+  const val = mapValues(m), p = mapPaint(m, val), o = mapOpts();
+  document.querySelectorAll('.rmap path[data-c]').forEach(el => { const f = p.fillOf(val[el.dataset.c]); el.style.fill = f; el.style.stroke = f; });
+  document.querySelectorAll('.rmap circle[data-v]').forEach(el => el.classList.toggle('faint', !p.hot(Number(el.dataset.v))));
+  const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; };
+  set('mapLegend', p.legend); set('mapHotNote', p.note); set('mapRings', p.rings); set('mapDecOut', esc(decLabel(o.decades))); set('mapHotOut', esc(hotLabel(o.hot)));
+}
+export function setMapOpt(k, v) {
+  S.mapOpts = clean({ ...mapOpts(), [k]: v });
+  try { localStorage.setItem('wb-map', JSON.stringify(S.mapOpts)); } catch (_) { /* storage unavailable */ }
+}
+
 function tKarte() {
   const m = S.rmap, u = esc(S.calc.method_unit);
   if (!m) return `<p class="muted">${t('Lädt …')}</p>`;
-  const spread = S.mapSpread !== false, val = { ...m.own };
-  if (spread) for (const [c, v] of Object.entries(m.spread)) val[c] = (val[c] || 0) + v;
+  const spread = S.mapSpread !== false, val = mapValues(m), o = mapOpts(), paint = mapPaint(m, val);
   const share = v => m.score ? pct(v / m.score) : '';
-  const max = Math.max(1e-300, ...Object.values(val).map(Math.abs));
-  const fill = v => !v ? 'var(--surface)' : `color-mix(in srgb, var(${v > 0 ? '--hot' : '--neg'}) ${Math.round(20 + 80 * Math.max(0, 1 + Math.log10(Math.abs(v) / max) / 4))}%, var(${v > 0 ? '--hot-soft' : '--neg-soft'}))`;
   const tip = (label, v) => `<title>${esc(label)}${v ? `: ${sci(v)} ${u} (${share(v)})` : ''}</title>`;
   const pmax = Math.max(1e-300, ...m.points.map(p => Math.abs(p.value)));
-  const dot = p => `<circle cx="${((p.lon + 180) * MAP_W / 360).toFixed(1)}" cy="${((90 - p.lat) * MAP_H / 180).toFixed(1)}" r="${(3 + 7 * Math.sqrt(Math.abs(p.value) / pmax)).toFixed(1)}" style="fill:var(${p.value < 0 ? '--neg' : '--fg'})">${tip(p.name, p.value)}</circle>`;
+  const dot = p => `<circle data-v="${p.value}" class="${paint.hot(p.value) ? '' : 'faint'}" cx="${((p.lon + 180) * MAP_W / 360).toFixed(1)}" cy="${((90 - p.lat) * MAP_H / 180).toFixed(1)}" r="${(3 + 7 * Math.sqrt(Math.abs(p.value) / pmax)).toFixed(1)}" style="fill:var(${p.value < 0 ? '--neg' : '--fg'})">${tip(p.name, p.value)}</circle>`;
   const ready = S.st.regional?.layer?.ready, shapes = ready && S.worldMap?.countries;
-  const map = shapes ? `<div class="rmap"><svg viewBox="0 0 ${MAP_W} ${MAP_H}" role="img" aria-label="${t('Karte der Wirkung nach Land')}">${shapes.map(c => `<path d="${c.d}" fill-rule="evenodd" style="fill:${fill(val[c.code])}">${tip(m.names[c.code] || c.code, val[c.code])}</path>`).join('')}${m.points.map(dot).join('')}</svg></div>
-      <div class="maplegend"><span>${t('kleiner')}</span><span class="ramp"></span><span>${t('grösser')}</span>${m.points.length ? `<span class="muted">· ${t('Punkte: Prozesse mit Koordinaten')}</span>` : ''}${Object.values(val).some(v => v < 0) ? `<span class="muted">· ${t('blau: Gutschrift')}</span>` : ''}</div>`
+  const ctl = `<div class="row mapctl">
+      <span>${t('Farbskala')}</span>
+      <div class="seg" role="group" aria-label="${t('Farbskala')}" title="${t('Wie stark ein Land gefärbt ist. Logarithmisch: jede Zehnerpotenz eine Stufe, so sind auch kleine Beiträge zu sehen. Linear: im Verhältnis zum grössten Land, nur die grossen fallen auf. Nach Rang: fünf Stufen mit je gleich vielen Ländern.')}">${[['log', t('logarithmisch')], ['lin', t('linear')], ['rank', t('nach Rang')]].map(([k, l]) => `<button data-act="mapscale" data-k="${k}" aria-pressed="${o.scale === k}">${l}</button>`).join('')}</div>
+      ${o.scale === 'log' ? `<label class="row" title="${t('Wie weit die Farbe unter das grösste Land reicht; was kleiner ist, bekommt die hellste Stufe. Weniger Zehnerpotenzen heben die grössten Länder hervor, mehr zeigen auch die kleinen.')}">${t('Spannweite')} <input type="range" id="mapDec" min="${DECADES.min}" max="${DECADES.max}" step="1" value="${o.decades}" aria-label="${t('Spannweite')}"> <output id="mapDecOut" class="nw">${esc(decLabel(o.decades))}</output></label>` : ''}
+      <label class="row" title="${t('Länder unter diesem Anteil an der Wirkung bleiben grau, so stechen die Hot Spots hervor; Punkte darunter werden blass.')}">${t('Hervorheben')} <input type="range" id="mapHot" min="0" max="${HOT_STEPS.length - 1}" step="1" value="${HOT_STEPS.indexOf(o.hot)}" aria-label="${t('Hervorheben')}"> <output id="mapHotOut" class="nw">${esc(hotLabel(o.hot))}</output></label>
+    </div>`;
+  const map = shapes ? `${ctl}<div class="rmap"><svg viewBox="0 0 ${MAP_W} ${MAP_H}" role="img" aria-label="${t('Karte der Wirkung nach Land')}">${shapes.map(c => { const f = paint.fillOf(val[c.code]); return `<path data-c="${esc(c.code)}" d="${c.d}" fill-rule="evenodd" style="fill:${f};stroke:${f}">${tip(m.names[c.code] || c.code, val[c.code])}</path>`; }).join('')}${m.points.map(dot).join('')}<g id="mapRings">${paint.rings}</g></svg></div>
+      <div class="maplegend" id="mapLegend">${paint.legend}</div><p class="muted" id="mapHotNote" style="margin:0;font-size:13px">${paint.note}</p>`
     : ready ? `<p class="muted">${t('Lädt …')}</p>`
       : `<div class="warnbox" style="align-items:center"><span>${t('Die Karte zeichnet die Länder der Regionalisierungsschicht; sie ist noch nicht geladen.')}</span><button class="btn small" data-act="odata-open">${t('Offene Daten herunterladen …')}</button></div>`;
   const list = (rows, label) => rows.length ? `<h3>${label}</h3><div class="tblwrap"><table class="tbl"><tbody>${rows.map(x => `<tr><td class="nw">${esc(x.location || '–')}</td><td class="muted">${esc(x.name || '')}</td><td class="num nw">${sci(x.value)} ${u}</td><td class="num nw muted">${share(x.value)}</td></tr>`).join('')}</tbody></table></div>` : '';

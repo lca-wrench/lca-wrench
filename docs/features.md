@@ -587,6 +587,22 @@ rest of the world have no country and stand in the list. Model processes with co
 shapes come from the regionalization layer; without it the tab shows the list and offers the layer. Code:
 `analysis.on_map`, `POST /api/map`.
 
+The countries are drawn without borders, so the colours carry the map. To find the hot spots, the colour scale is
+tuned above the map, and the choice is kept in the browser (`static/js/mapscale.js`):
+
+- **Colour scale**: *logarithmic* (default): each power of ten below the largest country is one step, so small
+  contributions show too; its **range** (1 to 8 powers of ten, default 4) sets how far down the colours reach, and
+  anything smaller gets the lightest step: fewer powers of ten bring out the largest countries. *Linear*: in
+  proportion to the largest country, only the large ones stand out. *By rank*: five steps with as many countries
+  each, whatever their values, in the legend with the values where each step starts.
+- **Highlight**: from 0.1, 0.5, 1, 2, 5, 10 or 20 % of the product's impact; countries below stay grey and points below
+  fade. The line under the map counts the countries highlighted and their share together ("12 countries from 1 % of
+  the impact, together 71 % of it"), and a highlighted country too small to see at this scale (Switzerland,
+  Singapore …) gets a ring.
+
+Credits are coloured in blue on the same scale. The legend gives the values at both ends of the scale, in the unit of
+the method.
+
 **Result by location**: Result, Contributions, "by location" lists the impact by the location of the activities that
 cause it, with what the factors by location change there and how each factor was found; also in the export. Details:
 [regional-factors.md](regional-factors.md).
