@@ -231,6 +231,9 @@ def test_02c_read_only_model_offers_a_copy(page):
         # the new state cancels that request, which counts as a page error)
         expect(page.locator("#toast:not([hidden])")).to_contain_text("Ein anderes Programm hat das Projekt geändert", timeout=30_000)
         page.click("#rail [data-k=modell]")
+        # the toast can come from an earlier part of the write (Brightway writes in steps): the model is there
+        # once the page has read the state after the last part
+        expect(page.locator("#mdbSel option", has_text=name)).to_have_count(1, timeout=30_000)
         page.select_option("#mdbSel", name)
         box = page.locator(".lockbox")
         expect(box).to_contain_text("Schreibgeschützt")
@@ -307,7 +310,8 @@ def test_04_result_sankey_inventory(page):
         assert "carbon dioxide" in t.lower()
     # the map: without the regionalization layer (not in the test project) the list by country, and the layer offered
     page.click("[data-act=tab][data-k=karte]")
-    expect(page.locator("#main")).to_contain_text("Regionalisierungsschicht")
+    # the first map reads the country shapes: on a slow runner (macOS) longer than the 5 s of expect
+    expect(page.locator("#main")).to_contain_text("Regionalisierungsschicht", timeout=60_000)
     expect(page.locator("#main [data-act=odata-open]")).to_be_visible()
     expect(page.locator("#main .tbl tr").first).to_be_visible()
 
