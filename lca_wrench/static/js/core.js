@@ -154,7 +154,8 @@ export const methodShort = id => methodLabel(methodInfo(id));
 export const U = () => methodInfo().unit;
 export const isModelDb = name => S.st.databases.some(d => d.name === name && d.role === 'model');
 // a calculation setup in a list: «2 Produkte · 1 Methode»
-export const setupMeta = c => `${c.fus === 1 ? t('1 Produkt') : t('{n} Produkte', { n: c.fus })} · ${c.methods === 1 ? t('1 Methode') : t('{n} Methoden', { n: c.methods })}`;
+export const nMethods = n => n === 1 ? t('1 Methode') : t('{n} Methoden', { n: nf(n) });
+export const setupMeta = c => `${c.fus === 1 ? t('1 Produkt') : t('{n} Produkte', { n: c.fus })} · ${nMethods(c.methods)}`;
 
 // the server answers in the language of the UI
 // X-LCA-Wrench: the server accepts changes only with it (protection against other websites, see api.local_only)

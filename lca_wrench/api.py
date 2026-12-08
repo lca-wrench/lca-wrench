@@ -28,8 +28,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, method_editor, opendata, overview,
-               params, relink, reproject, spatial, unit_tables, versions)
+from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, lcia_methods, method_editor,
+               opendata, overview, params, relink, reproject, spatial, unit_tables, versions)
 from . import models as mdl
 from . import service as s
 from . import setups as cs
@@ -1077,6 +1077,27 @@ def get_opendata_status():
 @app.post("/api/glam/write")
 def post_glam_write():
     return {**run(s.write_glam), "state": run(s.state)}
+
+
+# ---------- the common methods of ecoinvent's LCIA implementation, as bw2io ships it (lcia_methods.py) ----------
+
+class FamiliesIn(BaseModel):
+    families: list[str] = Field(..., min_length=1, max_length=100)
+
+
+@app.get("/api/lcia-methods")
+def get_lcia_methods():
+    return run(lcia_methods.catalog)
+
+
+@app.post("/api/lcia-methods/write")
+def post_lcia_methods_write(body: FamiliesIn):
+    return {"written": run(lcia_methods.write, body.families), "state": run(s.state)}
+
+
+@app.post("/api/lcia-methods/remove")
+def post_lcia_methods_remove(body: FamiliesIn):
+    return {"removed": run(lcia_methods.remove, body.families), "state": run(s.state)}
 
 
 @app.post("/api/glam/unload")

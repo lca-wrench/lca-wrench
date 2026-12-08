@@ -464,6 +464,10 @@ toxicity, water use and resources (see [flow-mapping.md](flow-mapping.md)). Its 
 list marks such a set "incomplete for this product" and picks a complete one by default; chosen anyway, the result
 warns and marks the categories "not characterized".
 
+A family the project lacks (BAFU 2026 brings only EF 3.1) is written into it from Start → Impact methods → "Common
+methods (ReCiPe, UBP, EPS …) …": ecoinvent's implementation as bw2io ships it, carried onto the project's flow lists
+([flow-mapping.md](flow-mapping.md#common-methods-written-into-a-project)).
+
 API: `GET /api/singlescore/sets` (with `?id=<product>`: a `coverage` per set: native, mapped or missing),
 `POST /api/singlescore` with `{"id", "amount", "set", "weighting"}`.
 

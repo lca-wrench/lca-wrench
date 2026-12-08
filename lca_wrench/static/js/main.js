@@ -1,6 +1,6 @@
 // LCA Wrench UI: plain JS modules, talks to the local FastAPI service.
 'use strict';
-import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, cautionMark, ensureResolution, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, noteUse, recentFirst, setupMeta, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
+import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, cautionMark, ensureResolution, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, noteUse, recentFirst, setupMeta, nMethods, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
 import { setLang } from './i18n.js';
 import { vStart } from './views/start.js';
 import { vDaten } from './views/daten.js';
@@ -13,7 +13,7 @@ import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { vMethode, loadMethode, ME_LIMIT } from './views/methode.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { rexYear, openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData, exioPick } from './dialogs.js';
+import { rexYear, openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData, openLcia, exioPick } from './dialogs.js';
 import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
@@ -718,6 +718,30 @@ const A = {
     await loadState(d.state); render();
     toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
   },
+  // the common methods of ecoinvent's LCIA implementation, written into the open project (lcia_methods.py)
+  async 'lcia-open'() { openLcia(await api('/api/lcia-methods')); },
+  async 'lcia-write'() {
+    const c = S.lcia;
+    if (!c?.sel.size) return;
+    c.busy = true; renderDialog();
+    try {
+      const d = await api('/api/lcia-methods/write', { families: [...c.sel] });
+      await loadState(d.state); resetErgebnis(); S.setupRes = null;
+      const cat = await api('/api/lcia-methods');
+      if (S.lcia) Object.assign(S.lcia, cat, { sel: new Set(), result: d.written });
+      render();
+      const n = Object.values(d.written.families).reduce((a, f) => a + f.methods, 0);
+      toast(t('{methods} in dieses Projekt geschrieben.', { methods: nMethods(n) }));
+    } finally { if (S.lcia) { S.lcia.busy = false; renderDialog(); } }
+  },
+  async 'lcia-remove'(k) {
+    const d = await api('/api/lcia-methods/remove', { families: [k] });
+    await loadState(d.state); resetErgebnis(); S.setupRes = null;
+    if (S.lcia) { Object.assign(S.lcia, await api('/api/lcia-methods'), { result: null }); S.lcia.sel.delete(k); renderDialog(); }
+    render();
+    toast(t('{methods} entfernt.', { methods: nMethods(d.removed.removed) })
+      + (d.removed.setups.length ? ' ' + t('Nicht mehr in den Rechnungen: {list}.', { list: d.removed.setups.join(', ') }) : ''));
+  },
   // open data for regionalized assessment: the catalogue, a download with its progress (opendata.py)
   async 'odata-open'() {
     openOpenData(await api('/api/opendata'));
@@ -1083,7 +1107,9 @@ document.addEventListener('change', ev => {
   const el = ev.target;
   guard(async () => {
     // the method and impact category: in the head, and in the result (resFam, resMeth) to run it again with another
-    if (el.id === 'methSel' && el.value === '*') { await showAllCategories(methodInfo().family); }
+    if (el.dataset.lcia !== undefined && S.lcia) { el.checked ? S.lcia.sel.add(el.dataset.lcia) : S.lcia.sel.delete(el.dataset.lcia); renderDialog(); }
+    else if (el.id === 'lciaNoLt' && S.lcia) { S.lcia.noLt = el.checked; renderDialog(); }
+    else if (el.id === 'methSel' && el.value === '*') { await showAllCategories(methodInfo().family); }
     else if (el.id === 'methSel' || el.id === 'resMeth') { S.method = JSON.parse(el.value); noteUse('m', S.method); render(); await loadView(); render(); }
     else if (el.id === 'famSel' || el.id === 'resFam') {
       // the same kind of impact in the new method if it has one (climate change → climate change), else the category

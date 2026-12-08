@@ -116,8 +116,9 @@ function methodsCard() {
   const uwrite = u.files.some(f => !f.methods) ? `<button class="btn small" data-act="units-write">${t('Methoden der Tabellen in dieses Projekt übernehmen')}</button>` : '';
   return `<section class="card" id="methCard" style="display:flex;flex-direction:column;gap:12px">
     <h2>${t('Wirkungsmethoden')}</h2>
-    <p class="muted">${t('{n} Methoden in diesem Projekt; gewählt werden sie oben im Fenster. Hier kommen weitere dazu: offene Daten für regionalisierte Bewertungen, GLAM aus Excel oder Faktoren nach räumlicher Einheit.', { n: nf(S.st.methods.length) })}</p>
+    <p class="muted">${t('{n} Methoden in diesem Projekt; gewählt werden sie oben im Fenster. Hier kommen weitere dazu: die gängigen Methoden mit und ohne Einzelwert (ReCiPe, UBP, EPS …), offene Daten für regionalisierte Bewertungen, GLAM aus Excel oder Faktoren nach räumlicher Einheit.', { n: nf(S.st.methods.length) })}</p>
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn small" data-act="lcia-open" title="${t('ReCiPe 2016, ökologische Knappheit 2021 (UBP), EPS 2020d, IMPACT 2002+, CML, USEtox und weitere, wie ecoinvent sie umsetzt (mit Brightway installiert), auf die Stoffflüsse dieses Projekts geschrieben.')}">${t('Gängige Methoden (ReCiPe, UBP, EPS …) …')}</button>
       <button class="btn small" data-act="odata-open" title="${t('Die Daten für regionalisierte Bewertungen (Regionalisierungsschicht, Feinstaub, Landnutzung, GLAM, LC-IMPACT, AWARE) herunterladen und laden, einzeln oder alle auf einmal; die übrigen mit Link.')}">${t('Offene Daten herunterladen …')}</button>
       <label class="btn small" style="cursor:pointer" title="${tip}">${t('GLAM (Excel) …')}<input type="file" id="glamFile" accept=".xlsx" multiple hidden></label>${write}
       <label class="btn small" style="cursor:pointer" title="${utip}">${t('Faktoren nach räumlicher Einheit (CSV) …')}<input type="file" id="unitsFile" accept=".csv,.xlsx" multiple hidden></label>${uwrite}

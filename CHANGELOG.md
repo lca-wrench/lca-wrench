@@ -11,6 +11,14 @@
   removed, name and unit changed, and the method deleted; each change is a step that can be undone, and every result
   shows it at once. Calculation setups are renamed along or lose a deleted method. The factor list is exported and
   imported as CSV or Excel (bw2io's LCIA columns, or database and code); lines that do not match are listed.
+- **Common methods in any project**: Start → Impact methods → "Common methods (ReCiPe, UBP, EPS …) …" writes
+  ecoinvent's LCIA implementation 3.9, as bw2io ships it (44 families: ReCiPe 2016, Ecological Scarcity 2021, EPS
+  2020d, IMPACT 2002+, CML 2016, EDIP, TRACI, USEtox, IPCC, cumulative energy demand …), into the open project, onto
+  its flow lists: ecoinvent's by UUID, EF 3.1 (BAFU 2026) through the flow mapping with fuels per MJ, ores by metal and
+  the stratosphere, BAFU 2025's by name. So a BAFU 2026 project gets the single scores in ReCiPe points, UBP and EPS
+  euro. Checked against sentier's EF 3.1: ecoinvent's EF v3.1 written this way gives the same in 12 of 16 categories,
+  90–97 % for toxicity; water methods get only part of BAFU 2026's water consumption and are marked "use with care".
+  A family the project has from elsewhere is not offered; written families can be removed again.
 - Single scores: EPS 2020d, its monetized total (ecoinvent's methods), next to EF 3.1, ReCiPe 2016 endpoint and UBP.
 - The method choice and the method dialog of a calculation setup list the families with a single score in a section
   of their own, "With a single score", besides the standard and the regionalized methods.

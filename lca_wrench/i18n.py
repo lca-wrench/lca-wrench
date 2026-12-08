@@ -280,6 +280,9 @@ EN = {
         "REX needs about 3 GB of memory during the import; this computer has {n} GB.",
     "Bitte ein Jahr von REX wählen, oder eine Datei angeben.": "Please choose a year of REX, or give a file.",
     "Unbekannte Datenbank der Stoffflüsse: {name}": "Unknown database of elementary flows: {name}",
+    "Diese Installation von bw2io enthält die Methoden von ecoinvent nicht ({file}).":
+        "This installation of bw2io does not contain ecoinvent's methods ({file}).",
+    "Unbekannte Methodenfamilie: {name}": "Unknown method family: {name}",
     "REX braucht beim Import etwa {need} GB freien Speicherplatz; frei sind {free} GB.":
         "REX needs about {need} GB of free disk space during the import; {free} GB are free.",
     "REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …": "Downloading REX (Zenodo, 4.9 GB, 5 to 20 minutes) …",

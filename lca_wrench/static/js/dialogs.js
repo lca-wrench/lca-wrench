@@ -1,6 +1,6 @@
 // Modal dialogs: search picker, method picker, target chooser, new project / import.
 'use strict';
-import { S, $, api, esc, mKey, methodLabel, familyLabel, familySections, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, nf, t } from './core.js';
+import { S, $, api, esc, mKey, methodLabel, familyLabel, familySections, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, nf, nMethods, t } from './core.js';
 import { locList } from './views/daten.js';
 import { placeHtml, mountPlace } from './place.js';
 
@@ -81,8 +81,18 @@ export function openOpenData(cat) {
   renderDialog(); showDlg();
 }
 
+// ecoinvent's methods as bw2io ships them, written into the open project (lcia_methods.py); the single-score families
+// not yet in the project are ticked
+const LCIA_DEFAULT = ['ReCiPe 2016 v1.03, endpoint (H)', 'Ecological Scarcity 2021', 'EPS 2020d'];
+export function openLcia(cat) {
+  const free = new Set(cat.families.filter(f => !f.state).map(f => f.family));
+  S.lcia = { ...cat, sel: new Set(LCIA_DEFAULT.filter(f => free.has(f))), noLt: false, result: null, busy: false };
+  S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = S.odata = null;
+  renderDialog(); showDlg();
+}
+
 function showDlg() { const d = $('dlg'); if (!d.open) d.showModal(); }
-export function closeDialog() { const d = $('dlg'); if (d.open) d.close(); d.removeAttribute('role'); S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = S.odata = null; onPick = onChoose = onConfirm = onAlt = null; }
+export function closeDialog() { const d = $('dlg'); if (d.open) d.close(); d.removeAttribute('role'); S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = S.odata = S.lcia = null; onPick = onChoose = onConfirm = onAlt = null; }
 
 export function renderDialog() {
   const body = $('dlgBody');
@@ -93,6 +103,7 @@ export function renderDialog() {
   else if (S.newp) body.innerHTML = newProjectHtml();
   else if (S.place) { body.innerHTML = placeHtml(); mountPlace(); }
   else if (S.odata) body.innerHTML = opendataHtml();
+  else if (S.lcia) body.innerHTML = lciaHtml();
   // screen readers announce the dialog by its heading and, for a question, its text
   const d = $('dlg'), h = body.querySelector('h2'), p = body.querySelector('.dlgtext');
   if (h) { h.id = 'dlgTitle'; d.setAttribute('aria-labelledby', 'dlgTitle'); } else d.removeAttribute('aria-labelledby');
@@ -141,6 +152,32 @@ function opendataHtml() {
 }
 
 const closeBtn = () => `<button class="iconbtn" data-act="dlg-close" aria-label="${t('Schliessen')}">×</button>`;
+
+function lciaHtml() {
+  const c = S.lcia;
+  const pct = (a, b) => b ? Math.round(100 * a / b) + ' %' : '–';
+  const row = f => {
+    const other = f.state === 'other';
+    const state = f.state === 'written' ? t('in diesem Projekt') : other ? t('schon im Projekt, aus einer anderen Quelle') : '';
+    return `<div class="odrow" style="align-items:center"><label class="row" style="gap:8px;flex-wrap:nowrap;cursor:${other ? 'default' : 'pointer'}">
+      <input type="checkbox" data-lcia="${esc(f.family)}" ${c.sel.has(f.family) ? 'checked' : ''} ${other || c.busy ? 'disabled' : ''}>
+      <span><b>${esc(f.family)}</b> <span class="muted">· ${nMethods(f.methods)}${state ? ' · ' + state : ''}</span></span></label>
+      ${f.state === 'written' ? `<button class="linkbtn" data-act="lcia-remove" data-k="${esc(f.family)}" ${c.busy ? 'disabled' : ''}>${t('entfernen')}</button>` : ''}</div>`;
+  };
+  const shown = c.families.filter(f => c.noLt || !f.no_lt || c.sel.has(f.family) || f.state === 'written');
+  const single = shown.filter(f => f.single), rest = shown.filter(f => !f.single);
+  const done = c.result ? Object.entries(c.result.families) : [];
+  const result = done.length ? `<div class="reslist" style="margin:8px 0 0;font-size:13.5px">${done.map(([fam, r]) =>
+    `<div>${t('{family}: {methods} geschrieben, {share} ihrer Faktoren mit einem Stofffluss dieses Projekts', { family: esc(fam), methods: nMethods(r.methods), share: pct(r.found, r.factors) })}${r.empty ? ' · ' + t('{n} ohne Stofffluss im Projekt', { n: nf(r.empty) }) : ''}</div>`).join('')}</div>` : '';
+  return `<div class="dlghead"><h2>${t('Gängige Methoden ins Projekt holen')}</h2>${closeBtn()}</div>
+    <p class="muted dlgtext" style="margin:0;font-size:13.5px">${t('Die Methoden, wie ecoinvent sie umsetzt (Version 3.9, mit Brightway installiert): ReCiPe 2016, ökologische Knappheit 2021 (UBP), EPS 2020d, IMPACT 2002+, CML, USEtox und weitere. LCA Wrench schreibt sie auf die Stoffflüsse dieses Projekts, auf die Liste von EF 3.1 (BAFU 2026) über die Zuordnung der Flüsse. Mit BAFU 2026 geprüft: ecoinvents EF 3.1 so übertragen ergibt in 12 von 16 Kategorien dasselbe wie EF 3.1 von sentier, bei der Toxizität 90 bis 97 % davon. Bei der Wassernutzung zählt ecoinvent das verdunstete Wasser; BAFU 2026 erfasst davon nur einen Teil.')}</p>
+    ${result}
+    <div class="eyebrow" style="margin:12px 0 4px">${t('Mit Einzelwert')}</div><div class="reslist">${single.map(row).join('')}</div>
+    <div class="eyebrow" style="margin:12px 0 4px">${t('Weitere Methoden')}</div><div class="reslist">${rest.map(row).join('')}</div>
+    <div class="row" style="justify-content:space-between;gap:8px;margin:12px 0 0;flex-wrap:wrap">
+      <label class="row" style="gap:6px;font-size:13.5px"><input type="checkbox" id="lciaNoLt" ${c.noLt ? 'checked' : ''}> ${t('Auch die Varianten ohne Langzeitemissionen («no LT»)')}</label>
+      <button class="btn primary" data-act="lcia-write" ${c.sel.size && !c.busy ? '' : 'disabled'}>${c.busy ? t('Schreibt …') : t('In dieses Projekt schreiben ({n})', { n: c.sel.size })}</button></div>`;
+}
 
 function pickerHtml() {
   const p = S.picker;
