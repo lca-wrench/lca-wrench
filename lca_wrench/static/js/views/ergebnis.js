@@ -144,7 +144,7 @@ function locTable(r) {
       : x.kind === 'rest' || x.kind === 'global' ? t('normaler Faktor (Weltmittel)') : t('normaler Faktor');
   if (!rows.length) return `<p class="empty">${t('Kein Prozess trägt direkt zum Ergebnis bei.')}</p>`;
   return `<div class="tblwrap"><table class="tbl" id="locTbl"><thead><tr><th>${t('Ort')}</th><th style="text-align:right">${t('Wirkung')} (${u})</th><th>${t('Anteil')}</th>
-    ${withReg ? `<th style="text-align:right" title="${t('Was die Faktoren nach Ort an diesem Ort gegenüber den normalen Faktoren ändern.')}">${t('davon Faktoren nach Ort')}</th><th>${t('Faktor')}</th>` : ''}<th style="text-align:right">${t('Anzahl Prozesse')}</th></tr></thead><tbody>
+    ${withReg ? `<th style="text-align:right" title="${t('Wirkung mit Faktoren nach Ort minus dieselben Flüsse mit den globalen Faktoren der Methode. Positiv: der Ort wiegt mehr als der Weltdurchschnitt; negativ: weniger.')}">${t('Effekt der Regionalisierung')}</th><th>${t('Faktor')}</th>` : ''}<th style="text-align:right">${t('Anzahl Prozesse')}</th></tr></thead><tbody>
     ${rows.map(x => `<tr><td><b>${esc(x.location || '–')}</b>${x.name ? ` <span class="muted">${esc(x.name)}</span>` : ''}</td>
       <td class="num nw" style="text-align:right">${sci(x.value)}</td>
       <td style="width:22%"><div class="share"><div class="t"><i class="${x.value < 0 ? 'neg' : r.score && x.value / r.score >= 0.25 ? 'hot' : ''}" style="width:${Math.abs(x.value) / max * 100}%"></i></div><span>${pct(r.score ? x.value / r.score : 0)}</span></div></td>

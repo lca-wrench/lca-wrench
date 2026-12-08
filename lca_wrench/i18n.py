@@ -404,7 +404,7 @@ EN = {
     # factors by location (regional.py)
     "Beiträge nach Ort": "Contributions by location",
     "Land": "Country",
-    "davon Faktoren nach Ort": "of which factors by location",
+    "Effekt der Regionalisierung": "Regionalization effect",
     "Prozesse": "Activities",
     "Faktor des Orts": "Factor of the location",
     "Faktor des Landes": "Factor of the country",
