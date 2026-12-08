@@ -21,8 +21,11 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -66,6 +69,44 @@ JOBS: dict[str, Job] = {}
 
 def running() -> Job | None:
     return next((j for j in JOBS.values() if j.state == "läuft"), None)
+
+
+# An EXIOBASE file chosen in the browser: a web page does not get the path of a file, so the file (0.6 to 1 GB) is
+# copied into a temporary folder of its own and imported from there (api.post_exiobase_upload). The folder goes once
+# its import has worked, when another file is chosen, or after a day; until then a failed import can be retried.
+UPLOAD_PREFIX = "lca-wrench-exiobase-upload-"
+MAX_UPLOAD = 4 * 1024**3
+_uploads: list[Path] = []
+
+
+def upload_folder() -> Path:
+    """A new temporary folder for a chosen EXIOBASE file; earlier ones of this app go first, as do stale ones."""
+    if running():  # an import may be reading one of them
+        raise ValueError(_("Es läuft schon ein Import. Bitte warten, bis er fertig ist."))
+    for d in _uploads:
+        shutil.rmtree(d, ignore_errors=True)
+    _uploads.clear()
+    for d in Path(tempfile.gettempdir()).glob(UPLOAD_PREFIX + "*"):  # e.g. of an app that was stopped meanwhile
+        try:
+            if time.time() - d.stat().st_mtime > 86400:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+    folder = Path(tempfile.mkdtemp(prefix=UPLOAD_PREFIX))
+    _uploads.append(folder)
+    return folder
+
+
+def drop_upload(path: str) -> None:
+    """The temporary folder that holds `path`, if it is a chosen file's (never a file of the user's own)."""
+    try:
+        target = Path(path).expanduser().resolve()
+    except OSError:
+        return
+    for d in list(_uploads):
+        if target.is_relative_to(d.resolve()):
+            shutil.rmtree(d, ignore_errors=True)
+            _uploads.remove(d)
 
 
 def status(job_id: str | None = None) -> dict | None:
@@ -270,12 +311,16 @@ def _exiobase_task(name: str, opts: dict, roles: dict) -> dict:
     bio = opts.get("biosphere") or ""
     if roles.get(bio) != "biosphere":
         raise ValueError(_("Bitte die Datenbank der Stoffflüsse wählen, mit der EXIOBASE verknüpft wird."))
-    path = (opts.get("path") or "").strip()
+    # a path copied with its quotes (Windows "Copy as path", or by hand) is still the path
+    path = (opts.get("path") or "").strip().strip("\"'").strip()
     system = "pxp" if opts.get("system", "pxp") == "pxp" else "ixi"
     if path:
         if not Path(path).expanduser().exists():
             raise ValueError(_("Datei oder Ordner nicht gefunden: {path}", path=path))
         version, year = None, None
+        # Zenodo's names give the year and the table (IOT_2022_pxp.zip): for the database's name
+        if m := re.match(r"IOT_(\d{4})_(pxp|ixi)\b", Path(path).expanduser().name, re.I):
+            year, system = int(m[1]), m[2].lower()
     else:
         version, year = opts.get("version") or "", int(opts.get("year") or 0)
         if version not in exiobase.VERSIONS or year not in exiobase.YEARS:
@@ -342,6 +387,8 @@ def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict 
                 s.acknowledge()
         except Exception:
             log.exception("Cleaning up after %s failed", job.source)
+        if job.source == "exiobase" and not error and task and task.get("path"):
+            drop_upload(task["path"])  # imported: the copy of a chosen file is not needed any more
         job.result = result if not error else None
         job.error = error
         job.seconds = time.time() - job.started

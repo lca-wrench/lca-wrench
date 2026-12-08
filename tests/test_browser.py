@@ -807,6 +807,36 @@ def test_11d_method_choice_in_sections(page):
     assert got["value"] == "EF v3.1" and got["only"] == [], got  # standard methods only: no sections
 
 
+def test_11e_exiobase_file_chosen_in_the_dialog(page, tmp_path):
+    """EXIOBASE from a file: "Datei wählen …" copies the zip to the server (a page does not get the path of a file),
+    then it is ready to import; without a file or a path the dialog says what is missing."""
+    import shutil
+    import zipfile
+
+    page.click("#rail [data-k=start]")
+    page.click("[data-act=add-db][data-k=exiobase]")
+    page.check("input[name=exioMode][value=file]")
+    expect(page.locator("#exioPick")).to_contain_text("Keine Datei gewählt")
+    page.click("#nprjForm button[type=submit]")
+    expect(page.locator("#toast")).to_contain_text("Bitte die Datei IOT_")
+    path = tmp_path / "IOT_2022_pxp.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("IOT_2022_pxp/A.txt", "0\t" * 200_000)
+    page.set_input_files("#exioFile", str(path))
+    expect(page.locator("#exioPick")).to_contain_text("IOT_2022_pxp.zip", timeout=30_000)
+    expect(page.locator("#exioPick")).to_contain_text("bereit", timeout=30_000)
+    copy = Path(page.evaluate("""async () => {
+        const core = await import(document.querySelector('script[type=module]').src.replace(/main\\.js.*$/, 'core.js'));
+        return core.S.newp.upload.path;
+    }"""))
+    try:
+        assert copy.read_bytes() == path.read_bytes() and copy.parent != path.parent
+        assert page.locator("input[data-np=path]").input_value() == ""
+    finally:
+        page.click("#dlg [data-act=dlg-close]")
+        shutil.rmtree(copy.parent, ignore_errors=True)
+
+
 def test_12_local_fonts_and_no_external_requests(page):
     """The bundled IBM Plex is used, and in all the tests above the page asked nothing from the internet."""
     page.evaluate("document.fonts.ready")

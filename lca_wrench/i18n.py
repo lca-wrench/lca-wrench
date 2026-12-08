@@ -270,6 +270,10 @@ EN = {
     "Das Projekt «{name}» hat schon Daten. Importiert wird nur in ein neues oder leeres Projekt; wähle einen anderen Namen.": "The project “{name}” already has data. Imports go only into a new or empty project; choose another name.",
     "Datei nicht gefunden: {path}": "File not found: {path}",
     "Datei oder Ordner nicht gefunden: {path}": "File or folder not found: {path}",
+    "Bitte die Datei IOT_….zip von EXIOBASE wählen, oder den Pfad des ausgepackten Ordners eingeben.":
+        "Please choose the EXIOBASE file IOT_….zip, or type the path of the unpacked folder.",
+    "«{name}» ist keine zip-Datei. Bitte die Datei IOT_….zip von EXIOBASE wählen.":
+        "“{name}” is not a zip file. Please choose the EXIOBASE file IOT_….zip.",
     "Datenbank schreiben (mehrere Minuten) …": "Writing the database (several minutes) …",
     "Datensätze lesen und verknüpfen (mehrere Minuten) …": "Reading and linking the datasets (several minutes) …",
     "Diesen Auftrag gibt es nicht (mehr).": "This job does not exist (any more).",

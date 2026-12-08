@@ -29,6 +29,10 @@
 
 ### Fixed
 
+- **EXIOBASE from a file**: the dialog had only a path field, and its example looked like a value; with it empty,
+  "Import" asked for a version and a year. Now "Choose file …" picks the IOT_….zip: a web page does not get a file's
+  path, so it is copied into a temporary folder (with progress) and that copy is deleted after the import. A path
+  can still be typed, also of the unpacked folder, and may keep its quotes; year and table come from the file name.
 - **Other database**: a waste treatment stored with +1 (BAFU) and its counterpart stored with −1 (ecoinvent 3)
   counted as a credit on the other side; the amount now changes its sign. Direct emissions are matched in the flow
   list of the other database (in a project with BAFU and ecoinvent each flow found itself before, and an ecoinvent

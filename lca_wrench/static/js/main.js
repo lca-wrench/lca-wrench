@@ -13,7 +13,7 @@ import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { vMethode, loadMethode, ME_LIMIT } from './views/methode.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData } from './dialogs.js';
+import { openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData, exioPick } from './dialogs.js';
 import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
@@ -37,7 +37,7 @@ async function newProject({ source = 'empty', target = null, name = '', add = fa
   openNewProject({ opts, target, source, name, add, username: '', password: '', remember: false, versions: null, version: '',
     system_model: 'cutoff', lci_path: '', lcia_path: '', job: null,
     source_db: ps?.name || '', model: opts.premise?.models?.[0] || 'remind', pathway: (opts.premise?.pathways || []).includes('SSP2-NPi') ? 'SSP2-NPi' : opts.premise?.pathways?.[0] || '',
-    years: '2030, 2050', key: '', exio_mode: 'download', path: '', exio_version: opts.exiobase_versions?.[0] || '', exio_year: '2022', system: 'pxp',
+    years: '2030, 2050', key: '', exio_mode: 'download', path: '', upload: null, exio_version: opts.exiobase_versions?.[0] || '', exio_year: '2022', system: 'pxp',
     biosphere: opts.biospheres?.[0] || '', db_name: '' });
 }
 // a download of open data: its progress in the dialog while open; the new state and a note when done
@@ -100,13 +100,37 @@ async function submitNewProject() {
     return;
   }
   const years = String(n.years || '').split(/[^0-9]+/).filter(Boolean).map(Number);
+  // EXIOBASE from a file: the path typed in, else the copy of the file chosen with "Choose file …"
+  let path = null;
+  if (n.source === 'exiobase' && n.exio_mode === 'file') {
+    if (n.upload?.busy && !n.path.trim()) throw new Error(t('Die Datei wird noch kopiert. Bitte warten, bis sie bereit ist.'));
+    path = n.path.trim() || n.upload?.path || null;
+    if (!path) throw new Error(t('Bitte die Datei IOT_….zip wählen, oder ihren Pfad oder den des ausgepackten Ordners eingeben.'));
+  }
   const job = await api('/api/import/start', { name: n.target || n.name.trim(), source: n.source, version: n.source === 'exiobase' ? n.exio_version : n.version.trim(), system_model: n.system_model,
     username: n.username || null, password: n.password || null, remember: n.remember, lci_path: n.lci_path.trim() || null, lcia_path: n.lcia_path.trim() || null,
     add: !!n.add, source_db: n.source_db || null, model: n.model || null, pathway: n.pathway || null, years, key: n.key || null,
-    path: n.source === 'exiobase' && n.exio_mode === 'file' ? n.path.trim() || null : null, biosphere: n.biosphere || null, db_name: n.db_name.trim() || null,
+    path, biosphere: n.biosphere || null, db_name: n.db_name.trim() || null,
     system: n.system, year: n.source === 'exiobase' && n.exio_mode !== 'file' ? +n.exio_year : null });
   n.password = ''; n.key = '';  // not kept in the page longer than needed
   await followImport(job);
+}
+// a large file as the body of a POST, with the share sent so far (fetch cannot tell it)
+function upload(url, file, progress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    for (const [k, v] of Object.entries(langHeader())) x.setRequestHeader(k, v);
+    x.upload.onprogress = e => { if (e.lengthComputable) progress(Math.floor(100 * e.loaded / e.total)); };
+    x.onload = () => {
+      let d = {}; try { d = JSON.parse(x.responseText); } catch (_) { /* not JSON: the status says it */ }
+      if (x.status >= 200 && x.status < 300) resolve(d);
+      else reject(new Error(typeof d.detail === 'string' ? d.detail : t('Die Anfrage ist fehlgeschlagen (Fehler {status}).', { status: x.status })));
+    };
+    x.onerror = () => reject(new Error(t('LCA Wrench antwortet nicht. Läuft das Programm noch? Sonst neu starten und die Seite neu laden.')));
+    x.send(file);
+  });
 }
 async function afterProjectChange() {
   S.sopts = null; S.move = null; S.bgForm = null; S.cats = { a: null, b: '', topic: '', res: null };
@@ -1098,6 +1122,17 @@ document.addEventListener('change', ev => {
       toast(d.entry.kind !== 'aware' ? t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(count) })
         : count ? t('AWARE geladen: Methode «AWARE 1.2 · Water scarcity» geschrieben, gilt auch für die Wassernutzung von EF 3.1.')
           : t('AWARE geladen.') + ' ' + t('AWARE findet in diesem Projekt keine Wasserflüsse (Entnahmen oder Rückgaben von Süsswasser).'));
+    }
+    else if (el.id === 'exioFile' && S.newp) {
+      // EXIOBASE from a file chosen here: copied to the server (a page does not get its path), with progress
+      const f = el.files[0], n = S.newp; el.value = ''; if (!f) return;
+      n.path = ''; n.upload = { name: f.name, size: f.size, p: 0, busy: true };
+      renderDialog();
+      const show = () => { const box = $('exioPick'); if (box && S.newp === n) box.innerHTML = exioPick(n); };
+      try {
+        const d = await upload(`/api/exiobase/upload?name=${encodeURIComponent(f.name)}`, f, p => { n.upload.p = p; show(); });
+        n.upload = { name: d.name, size: d.size, path: d.path, busy: false };
+      } catch (e) { n.upload = null; throw e; } finally { show(); }
     }
     else if (el.id === 'glamFile') {
       const files = [...el.files]; el.value = ''; if (!files.length) return;

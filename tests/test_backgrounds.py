@@ -587,6 +587,50 @@ def test_exiobase_import_dense_solver_and_hybrid(world, tmp_path):
         os.environ.pop("LCA_WRENCH_PREMISE_PYTHON", None)
 
 
+def test_exiobase_from_a_file_chosen_in_the_browser(world, tmp_path):
+    """A page does not get the path of a chosen file: the zip is copied to the server and imported from that copy,
+    which goes once the import has worked. Year and table come from Zenodo's file name; a path with quotes (as
+    Windows copies it) is still the path."""
+    import shutil
+
+    from lca_wrench import imports
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, _, _ = _exio_files(tmp_path / "files")
+    archive = Path(shutil.make_archive(str(tmp_path / "IOT_2022_pxp"), "zip", folder.parent, folder.name))
+    name = "EXIOBASE 3 2022 products"
+    before = bd.Method(GWP).load()
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as cl:
+            up = lambda fname, data: cl.post("/api/exiobase/upload", params={"name": fname}, content=data)
+            assert up("notes.txt", b"x").status_code == 400
+            assert up("IOT_2022_pxp.zip", b"not a zip").status_code == 400 and not imports._uploads
+            first = Path(up("IOT_2021_pxp.zip", archive.read_bytes()).json()["path"])
+            r = up("IOT_2022_pxp.zip", archive.read_bytes())
+            assert r.status_code == 200, r.text
+            copy = Path(r.json()["path"])
+            assert not first.parent.exists()  # another file chosen: the earlier copy goes
+            assert copy.is_file() and copy.name == "IOT_2022_pxp.zip" and r.json()["size"] == archive.stat().st_size
+            body = {"name": TEST_PROJECT, "source": "exiobase", "path": f'"{copy}"', "biosphere": BIO}
+            st = _wait(cl, cl.post("/api/import/start", json=body).json())
+            assert st["state"] == "fertig", st
+            assert st["result"]["sectors"] == 4 and name in bd.databases
+            assert not copy.parent.exists() and not imports._uploads  # imported: the copy is gone
+            # a file of the user's own stays where it is
+            _drop(name, name + " biosphere")
+            bd.Method(GWP).write(before)
+            st = _wait(cl, cl.post("/api/import/start", json={**body, "path": str(archive)}).json())
+            assert st["state"] == "fertig", st
+            assert archive.is_file() and name in bd.databases
+    finally:
+        bd.Method(GWP).write(before)
+        backgrounds.set_choice("auto", [], models.roles())
+        _drop(name, name + " biosphere")
+        for d in imports._uploads:
+            shutil.rmtree(d, ignore_errors=True)
+        imports._uploads.clear()
+
+
 def test_other_database_scores_a_scenario_not_in_the_calculation(world):
     """"Other database" with a premise scenario: the scenario is not part of the calculation (automatic background),
     its datasets are scored on its own database, not as 0."""

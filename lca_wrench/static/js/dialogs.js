@@ -1,6 +1,6 @@
 // Modal dialogs: search picker, method picker, target chooser, new project / import.
 'use strict';
-import { S, $, api, esc, mKey, methodLabel, familyLabel, familySections, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, t } from './core.js';
+import { S, $, api, esc, mKey, methodLabel, familyLabel, familySections, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, nf, t } from './core.js';
 import { locList } from './views/daten.js';
 import { placeHtml, mountPlace } from './place.js';
 
@@ -302,6 +302,15 @@ function premiseHtml(n, o) {
     <label class="row" style="gap:6px;font-size:13.5px"><input type="checkbox" data-np="remember" ${n.remember ? 'checked' : ''}> ${t('Schlüssel auf diesem Rechner speichern')}</label>`;
 }
 
+// the EXIOBASE file chosen in the browser: copying (with progress), copied, or none
+export function exioPick(n) {
+  const u = n.upload;
+  if (!u) return `<span class="muted">${t('Keine Datei gewählt')}</span>`;
+  const mb = nf(Math.max(1, Math.round(u.size / 1048576)));
+  return u.busy ? `<span class="muted">${t('Kopiere «{name}» ({mb} MB) … {p} %', { name: esc(u.name), mb, p: u.p || 0 })}</span>`
+    : `<b>${esc(u.name)}</b> <span class="muted">· ${t('{mb} MB, bereit', { mb })}</span>`;
+}
+
 function exiobaseHtml(n, o) {
   const local = n.exio_mode === 'file';
   return `<p class="muted" style="font-size:13.5px">${t('EXIOBASE 3 beschreibt die Weltwirtschaft als Input-Output-Tabelle: etwa 200 Produkte in 49 Regionen, in Millionen Euro, mit Emissionen und Ressourcen. Gerechnet allein, oder kombiniert mit Prozessdaten (hybride Ökobilanz): ein Modell kauft dann zum Beispiel Dienstleistungen in Euro aus EXIOBASE. Die Tabelle ist dicht und braucht beim Rechnen etwa 1 GB Arbeitsspeicher.')}</p>
@@ -309,7 +318,14 @@ function exiobaseHtml(n, o) {
       <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="download" ${local ? '' : 'checked'}> ${t('Herunterladen von Zenodo (0.6 bis 1 GB)')}</label>
       <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="file" ${local ? 'checked' : ''}> ${t('Heruntergeladene Datei oder Ordner')}</label>
     </div>
-    ${local ? `<label class="f">${t('Datei IOT_….zip oder ausgepackter Ordner')}<input type="text" data-np="path" value="${esc(n.path)}" placeholder="IOT_2022_pxp.zip"></label>`
+    ${local ? `<div style="display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--muted)"><span>${t('Datei IOT_….zip oder ausgepackter Ordner')}</span>
+        <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+          <label class="btn small" style="cursor:pointer" title="${t('Ein Browser gibt den Pfad einer Datei nicht weiter: LCA Wrench kopiert sie in einen temporären Ordner und löscht die Kopie nach dem Import.')}">${t('Datei wählen …')}<input type="file" id="exioFile" accept=".zip" hidden></label>
+          <span id="exioPick" style="font-size:13px;color:var(--fg)">${exioPick(n)}</span>
+        </div>
+        <input type="text" data-np="path" value="${esc(n.path)}" aria-label="${t('Pfad der Datei oder des ausgepackten Ordners')}" placeholder="${t('oder den Pfad eingeben, z. B. ~/Downloads/IOT_2022_pxp.zip')}">
+        <span class="muted" style="font-size:12.5px">${t('Pfad einfügen: im Finder die Datei oder den Ordner wählen und ⌥⌘C, unter Windows Shift + Rechtsklick → «Als Pfad kopieren».')}</span>
+      </div>`
       : `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
         <label class="f">${t('Version')}<select data-np="exio_version">${(o.exiobase_versions || []).map(v => `<option ${v === n.exio_version ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
         <label class="f">${t('Jahr')}<select data-np="exio_year">${(o.exiobase_years || []).slice().reverse().map(y => `<option ${String(y) === String(n.exio_year) ? 'selected' : ''}>${y}</option>`).join('')}</select></label>

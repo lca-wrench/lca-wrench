@@ -15,6 +15,7 @@ import os
 import re
 import threading
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -474,6 +475,37 @@ def get_import_options():
 def post_import_start(body: ImportIn):
     """Starts the import into a new or empty project; follow it with /api/import/status. ecoinvent takes 10-30 min."""
     return run(imports.start, body.name, body.source, body.model_dump(exclude={"name", "source"}))
+
+
+@app.post("/api/exiobase/upload")
+async def post_exiobase_upload(request: Request, name: str = ""):
+    """An EXIOBASE file IOT_….zip chosen in the browser, as the body. A web page does not get the file's path, so it
+    is streamed into a temporary folder (0.6 to 1 GB) and imported from there: the answer's path goes to
+    /api/import/start (imports.upload_folder)."""
+    fname = Path(name.replace("\\", "/")).name
+    if not fname.lower().endswith(".zip"):
+        raise HTTPException(400, _("Bitte die Datei IOT_….zip von EXIOBASE wählen, oder den Pfad des ausgepackten "
+                                   "Ordners eingeben."))
+    try:
+        folder = imports.upload_folder()
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    target, size = folder / fname, 0
+    try:
+        with open(target, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > imports.MAX_UPLOAD:
+                    raise HTTPException(413, _("Die Datei ist zu gross (höchstens {n} MB).",
+                                               n=imports.MAX_UPLOAD // (1024 * 1024)))
+                f.write(chunk)
+        if not await run_in_threadpool(zipfile.is_zipfile, target):
+            raise HTTPException(400, _("«{name}» ist keine zip-Datei. Bitte die Datei IOT_….zip von EXIOBASE wählen.",
+                                       name=fname))
+    except BaseException:
+        imports.drop_upload(str(target))
+        raise
+    return {"path": str(target), "name": fname, "size": size}
 
 
 @app.get("/api/import/status")
