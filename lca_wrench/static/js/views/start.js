@@ -12,7 +12,7 @@ const fewNames = names => names.length <= 3 ? esc(names.join(', '))
   : `<span title="${esc(names.join(', '))}">${esc(names.slice(0, 3).join(', '))} ${t('und {n} weitere', { n: names.length - 3 })}</span>`;
 
 // new projects: empty, BAFU 2026 (sentier-brightway, offered while it is not there yet) or ecoinvent (like the Activity Browser)
-const newProjects = () => `<section class="card" style="display:flex;flex-direction:column;gap:10px;max-width:820px">
+const newProjects = () => `<section class="card newp" style="display:flex;flex-direction:column;gap:10px">
     <h2>${t('Neues Projekt')}</h2>
     <p class="muted">${t('Leer, oder gleich mit Hintergrunddaten: BAFU 2026 mit EF 3.1 (frei verfügbar) oder ecoinvent (mit eigenem Konto oder aus den heruntergeladenen Dateien, wie im Activity Browser). Bestehende Projekte bleiben unberührt.')}</p>
     <div class="row" style="gap:8px">
@@ -188,8 +188,6 @@ export function vStart() {
       <p class="muted">${t('Diese Projekte haben das ältere Format von Brightway 2. LCA Wrench öffnet sie nur als Kopie; das Original und der Activity Browser 2 bleiben unberührt.')}</p>
       <div class="reslist">${older.map(p => `<div class="row" style="justify-content:space-between"><span>${esc(p.name)}</span><button class="btn small primary" data-act="copy-older" data-k="${esc(p.name)}">${t('Kopie für LCA Wrench anlegen')}</button></div>`).join('')}</div>
     </section>` : '';
-  // the background databases the models are calculated with (all of them while none is chosen)
-  const bgNames = st.background?.used?.length ? st.background.used : st.databases.filter(d => d.role === 'background').map(d => d.name);
   return `${offer}${st.databases.length ? '' : emptyProject()}<section class="hero">
     <div class="card" style="display:flex;flex-direction:column;gap:14px;padding:24px">
       <span class="eyebrow">${t('Ökobilanz · Life Cycle Assessment · Brightway')}</span>
@@ -202,7 +200,7 @@ export function vStart() {
       </div>
       ${st.examples.length ? `<div><div class="eyebrow" style="margin-bottom:8px">${t('Oder direkt einen Datensatz ansehen')}</div><div class="row" style="gap:8px">${st.examples.map(e => `<button class="btn small" data-act="open" data-k="${e.id}" data-db="${esc(e.database)}">${esc(e.name)} · ${esc(e.location)}</button>`).join('')}</div></div>` : ''}
     </div>
-    <div class="card" style="display:flex;flex-direction:column;gap:10px;padding:24px">
+    <div class="card side" style="display:flex;flex-direction:column;gap:10px;padding:24px">
       <span class="eyebrow">${t('Aktuelles Projekt')}</span>
       <h2>${esc(st.project)}</h2>
       ${st.is_copy || st.is_testcopy ? '' : `<div class="row" style="gap:8px;align-items:center"><button class="btn small" data-act="copy-project" data-k="${esc(st.project)}">${t('Testkopie anlegen')}</button><span class="muted" style="font-size:13px">${t('zum gefahrlosen Ausprobieren, das Original bleibt wie es ist')}</span></div>`}
@@ -213,17 +211,6 @@ export function vStart() {
         <tr><td>${t('Gespeicherte Rechnungen')}</td><td class="num" style="text-align:right">${st.setups.length}</td></tr>
       </tbody></table>
     </div>
-  </section>${structureCard(st)}${backgroundCard()}${methodsCard()}
-  <section class="card truth">
-    <div><h3>${t('Anders als im Activity Browser')}</h3><ul>
-      <li>${t('<b>Live:</b> Jede Änderung am Modell ist in Millisekunden gerechnet und sofort im Datenblatt sichtbar')}</li>
-      <li>${t('<b>Rückgängig:</b> Jeder Schritt lässt sich zurücknehmen (⌘Z / Ctrl+Z)')}</li>
-      <li>${t('<b>Gegenprobe:</b> Ergebnisse werden auf Knopfdruck mit bw2calc nachgerechnet')}</li>
-      <li>${t('<b>Kompatibel:</b> Modelle und Rechnungen sind normale Brightway-Daten, der Activity Browser öffnet sie auch')}</li></ul></div>
-    <div><h3>${t('Was hier echt ist')}</h3><ul>
-      <li>${t('Daten: {list}', { list: fewNames(bgNames) || t('keine Hintergrunddaten') })}</li>
-      <li>${t('Rechnung: Brightway (bw2calc) als Unterbau, eigener Rechenkern für die Modelle, gegengeprüft')}</li>
-      <li>${t('Hintergrunddaten bleiben unverändert. Geändert wird nur in eigenen Modellen oder in einer Arbeitskopie')}</li>
-      <li>${t('Alles läuft lokal auf diesem Rechner (127.0.0.1)')}</li></ul></div>
-  </section>${newProjects()}`;
+    ${newProjects()}
+  </section>${structureCard(st)}${backgroundCard()}${methodsCard()}`;
 }

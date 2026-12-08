@@ -22,6 +22,11 @@
   result checks the copy's score against the comparison. Models with parameters or several products per process are
   not moved yet.
 
+### Changed
+
+- Start page: "New project" sits under the introduction, beside the current project; the box comparing the app with
+  the Activity Browser is gone.
+
 ### Fixed
 
 - **Other database**: a waste treatment stored with +1 (BAFU) and its counterpart stored with −1 (ecoinvent 3)

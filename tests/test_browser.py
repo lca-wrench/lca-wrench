@@ -123,7 +123,7 @@ def test_01_start_and_tour(page):
     expect(page.locator("#methSel")).to_contain_text("🌐")  # the resolution of the categories: global here
     page.click("#rail [data-k=start]")
     expect(page.locator("h1")).to_contain_text("Modellieren und rechnen")
-    expect(page.locator(".hero h2")).to_have_text(TEST_PROJECT)
+    expect(page.locator(".hero .side h2")).to_have_text(TEST_PROJECT)
     expect(page.locator("#rail .nav")).to_have_count(7)
     # how LCA Wrench is organized: every view of the bar on the left has its place in the parts of a project
     rail = page.locator("#rail .nav").evaluate_all("bs => bs.map(b => b.dataset.k)")
