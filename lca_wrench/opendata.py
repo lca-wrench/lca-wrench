@@ -274,8 +274,9 @@ def start(source_id: str) -> dict:
     """Download a source and load it, in a thread of its own; follow it with status()."""
     src = _source(source_id)
     job = _begin(Job(src.id, total=_size(src)))
+    out = job.public()  # the job as it starts, before the thread moves it on
     threading.Thread(target=run, args=(job, src), daemon=True, name=f"opendata-{src.id}").start()
-    return job.public()
+    return out
 
 
 def start_all() -> dict:
@@ -285,8 +286,9 @@ def start_all() -> dict:
         raise ValueError(_("Alle Daten sind schon geladen."))
     job = _begin(Job(srcs[0].id, total=_size(srcs[0]), queue=[s.id for s in srcs],
                      all_total=sum(_size(s) for s in srcs)))
+    out = job.public()  # the job as it starts: the first source, nothing done yet
     threading.Thread(target=run_all, args=(job, srcs), daemon=True, name="opendata-all").start()
-    return job.public()
+    return out
 
 
 def run(job: Job, src: Source) -> None:
