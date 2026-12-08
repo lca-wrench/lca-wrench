@@ -339,9 +339,10 @@ function rexHtml(n, o) {
     ${local ? fileBlock(n, t('Datei Year_2015_RMRIO.zip oder ausgepackter Ordner'), '~/Downloads/Year_2015_RMRIO.zip') : ''}
     <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
       ${local ? '' : `<label class="f">${t('Jahr')}<select data-np="rex_year" data-np-render="1">${rexYears(o).slice().reverse().map(y => `<option value="${y}" ${y === rexYear(n, o) ? 'selected' : ''}>${y} · ${((o.rex_sizes?.[y] || 0) / 1e9).toFixed(1)} GB</option>`).join('')}</select></label>`}
+      <label class="f">${t('Wasser und Landfläche verknüpfen mit')}<select data-np="biosphere"><option value="" ${n.biosphere ? '' : 'selected'}>${t('nicht verknüpfen')}</option>${(o.biospheres || []).map(b => `<option ${b === n.biosphere ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></label>
       <label class="f">${t('Name der Datenbank (freiwillig)')}<input type="text" data-np="db_name" value="${esc(n.db_name)}" placeholder="REX${local ? '' : ' ' + rexYear(n, o)}"></label>
     </div>
-    <p class="muted" style="font-size:12.5px">${t('Die Indikatoren sind Flüsse einer eigenen Datenbank, mit einer Methode je Indikator (Familie REX). Die Klimaflüsse zählen zudem in allen Methoden in kg CO2-eq mit 1, so rechnet ein Modell aus Prozessdaten und REX das ganze Klima. Quelle: Cabernard & Pfister (2021), doi:10.1016/j.scitotenv.2020.142587; Daten doi:10.5281/zenodo.3993659, CC BY 4.0.')}</p>`;
+    <p class="muted" style="font-size:12.5px">${t('Die Indikatoren sind Flüsse einer eigenen Datenbank, mit einer Methode je Indikator (Familie REX). Die Klimaflüsse zählen zudem in allen Methoden in kg CO2-eq mit 1, so rechnet ein Modell aus Prozessdaten und REX das ganze Klima. Blauwasser und Landfläche sind zudem Stoffflüsse der gewählten Datenbank (ecoinvent oder EF 3.1), der Rest der Lieferkette nach Herkunftsland: Methoden mit Faktoren nach Ort (AWARE, LC-IMPACT, GLAM, EF 3.1) bewerten sie dort, wo sie anfallen. Quelle: Cabernard & Pfister (2021), doi:10.1016/j.scitotenv.2020.142587; Daten doi:10.5281/zenodo.3993659, CC BY 4.0.')}</p>`;
 }
 
 function exiobaseHtml(n, o) {

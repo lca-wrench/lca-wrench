@@ -28,7 +28,14 @@
   too large to calculate like EXIOBASE, so the import computes every sector's footprint once and stores each sector
   with its main inputs (at least 1 % of a footprint) and the rest of its supply chain as one flow per indicator: every
   sector gives REX's footprint, and the supply chain stays visible. "Other database" finds the dataset's own country.
-  Needs the package h5py (new dependency); the import of 2015 takes about 2 minutes and 3 GB of memory.
+  **Water and land by origin country:** blue water and land are linked to a flow list of the project (ecoinvent's
+  names, EF 3.1 through the mapping), and the rest of each sector's supply chain comes from processes by origin
+  country (each country with at least 0.1 % of it; the others from "other countries", GLO). So methods with factors
+  by location (AWARE, EF 3.1 water and land use, LC-IMPACT water, GLAM) value them where they arise: for REX 2015
+  within 0.6 % (water) and 0.9 % (land) of the exact result by origin country, in the median over all sectors.
+  Needs the package h5py (new dependency); the import of 2015 takes about 2.5 minutes and 3 GB of memory.
+- Faster factorization of matrices with many columns without inputs (REX's processes by origin country): they are
+  solved apart, exactly (REX 2015 with 4 million such inputs: 23 s instead of over 44 s).
 
 ### Changed
 
@@ -42,7 +49,7 @@
   mapping ecoinvent ↔ EF 3.1 (444 of 1,113, characterized by every EF 3.1 category). An EXIOBASE imported that way
   must be removed (Start) and imported again. PFC and HFC (in CO2-eq) now also count in methods that write the unit
   "kg CO2 eq" (EF 3.1), not in the parts biogenic and land use; a method naming a flow that no longer exists is left
-  as it is instead of breaking the import. Flows without a counterpart keep EXIOBASE's unit (land in km² was scaled by
+  as it is, its matrix file too, instead of breaking the import. Flows without a counterpart keep EXIOBASE's unit (land in km² was scaled by
   10⁶ to m² while the flow said km²).
 - **EXIOBASE from a file**: the dialog had only a path field, and its example looked like a value; with it empty,
   "Import" asked for a version and a year. Now "Choose file …" picks the IOT_….zip: a web page does not get a file's

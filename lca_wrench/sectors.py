@@ -387,7 +387,9 @@ class Sectors:
                     self.by_code.setdefault(code, {})[r["location"]] = r
             self.names.add(r["name"])
         self.system = "pxp" if n_prod > n_ind else "ixi" if n_ind else None
-        self.locations = {r["location"] for r in rows.values()}
+        # the table's places: of its sectors (REX's processes by origin country, one of them GLO, are none)
+        self.locations = ({r["location"] for by_loc in self.by_code.values() for r in by_loc.values()} if self.system
+                          else {r["location"] for r in rows.values()})
         self._fallback: dict[str, str | None] = {}
         self._rows = rows
 
@@ -498,7 +500,7 @@ class OutputWeights:
                 if isinstance(v, (int, float)) and v > 0:
                     self.output[(ind, loc)] = self.output.get((ind, loc), 0.0) + float(v)
         # every region of the table, also one where this or that sector produces nothing
-        self.regions = {r["location"] for r in rows.values() if r.get("location")}
+        self.regions = {loc for loc in sec.locations if loc}
         self.rest = {r for r in REST.values() if r in self.regions}
         everyone = regions.all_countries() | {k for k in d["location_to_regions"] if regions.is_country(k)}
         self.members: dict[str, list[str]] = {}  # rest-of-world region -> its countries

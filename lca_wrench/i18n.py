@@ -279,6 +279,7 @@ EN = {
     "REX braucht beim Import etwa 3 GB Arbeitsspeicher; dieser Computer hat {n} GB.":
         "REX needs about 3 GB of memory during the import; this computer has {n} GB.",
     "Bitte ein Jahr von REX wählen, oder eine Datei angeben.": "Please choose a year of REX, or give a file.",
+    "Unbekannte Datenbank der Stoffflüsse: {name}": "Unknown database of elementary flows: {name}",
     "REX braucht beim Import etwa {need} GB freien Speicherplatz; frei sind {free} GB.":
         "REX needs about {need} GB of free disk space during the import; {free} GB are free.",
     "REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …": "Downloading REX (Zenodo, 4.9 GB, 5 to 20 minutes) …",

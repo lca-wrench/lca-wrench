@@ -162,6 +162,27 @@ def _link(correspondence, new_bio: str, biosphere: str) -> dict:
             "own": sum(o.get("id") in own_ids for o in correspondence)}
 
 
+def counterpart(biosphere: str, name: str, categories: tuple, unit: str) -> int | None:
+    """The flow of list `biosphere` for one of ecoinvent's flows: the same name and compartment, else (EF 3.1's list)
+    the flow the mapping ecoinvent ↔ EF 3.1 leads to, by UUID. None if the list has neither."""
+    from bw2data.backends import ActivityDataset as AD
+
+    from .flowmap import _by_source
+
+    for i, data in AD.select(AD.id, AD.data).where((AD.database == biosphere) & (AD.name == name)).tuples():
+        if tuple((data or {}).get("categories") or ()) == tuple(categories):
+            return int(i)
+    by, _contexts = _by_source()
+    cats = tuple(c.lower() for c in categories)
+    for c in ([cats] if len(cats) > 1 else [(cats[0], "unspecified"), cats]):
+        hit = by.get((name.lower(), c, unit))
+        if hit:
+            i = AD.select(AD.id).where((AD.database == biosphere) & (AD.code == hit["uuid"])).scalar()
+            if i is not None:
+                return int(i)
+    return None
+
+
 def climate_methods(skip=("biogenic", "land use", "land-use", "luluc")) -> list[tuple]:
     """The methods in kg CO2-eq, in any spelling ("kg CO2-Eq" in ecoinvent's methods, "kg CO2 eq" in sentier's EF
     3.1), except those for a part of the climate impact that a flow of total greenhouse gases does not belong to
@@ -194,20 +215,62 @@ def _patch_methods(new_bio: str) -> int:
     return n
 
 
+def _flows_exist(rows) -> bool:
+    """Whether every flow a method's rows name exists (by id or by (database, code)), in a few queries."""
+    from numbers import Integral
+
+    from bw2data.backends import ActivityDataset as AD
+
+    ids, codes = set(), {}
+    for r in rows:
+        f = r[0]
+        if isinstance(f, Integral):
+            ids.add(int(f))
+        elif isinstance(f, (tuple, list)) and len(f) == 2:
+            codes.setdefault(f[0], set()).add(f[1])
+        else:
+            return False
+    ids_l = sorted(ids)
+    for a in range(0, len(ids_l), 900):
+        part = ids_l[a:a + 900]
+        if AD.select(AD.id).where(AD.id << part).count() != len(part):
+            return False
+    for db, cs in codes.items():
+        cs_l = sorted(cs)
+        for a in range(0, len(cs_l), 900):
+            part = cs_l[a:a + 900]
+            if AD.select(AD.id).where((AD.database == db) & (AD.code << part)).count() != len(part):
+                return False
+    return True
+
+
 def add_factors(method: tuple, add: list) -> list | None:
-    """Adds rows to a method; returns its earlier rows, or None when Brightway cannot write it because it names a flow
-    that is gone (a database deleted after the method was made). bw2data has then stored the rows without processing
-    them, so the earlier rows go back the same way, and the method stays as it was."""
+    """Adds rows to a method; returns its earlier rows, or None, leaving the method as it was, when Brightway cannot
+    write it because it names a flow that is gone (a database deleted after the method was made). Checked before
+    writing: a failed write leaves the method's processed file empty (bw2data replaces it before it fails), and every
+    calculation with the method would fail. Should the write still fail, the earlier rows and processed file go back."""
+    import shutil
+
     import bw2data as bd
     from bw2data.errors import UnknownObject
 
     m = bd.Method(method)
     data = list(m.load())
+    if not _flows_exist(data + add):
+        return None
+    processed = Path(m.filepath_processed())
+    backup = processed.with_name(processed.name + ".bak")
+    if processed.is_file():
+        shutil.copy2(processed, backup)
     try:
         m.write(data + add)
     except UnknownObject:
         m.write(data, process=False)
+        if backup.is_file():
+            shutil.copy2(backup, processed)
         return None
+    finally:
+        backup.unlink(missing_ok=True)
     return data
 
 

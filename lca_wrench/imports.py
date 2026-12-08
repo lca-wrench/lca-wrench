@@ -302,7 +302,7 @@ def _start_external(name: str, source: str, opts: dict) -> dict:
         cmds = scenarios.setup_command()
         task, env = None, None
     elif source == "rex":
-        task = _rex_task(name, opts)
+        task = _rex_task(name, opts, roles)
         cmds = [[sys.executable, "-m", "lca_wrench.rex"]]
         env = None
     elif source == "premise":
@@ -355,13 +355,15 @@ def _memory_gb() -> float | None:
         return None
 
 
-def _rex_task(name: str, opts: dict) -> dict:
-    """REX from Zenodo (2015) or from a file Year_….zip or its unpacked folder; checks memory and disk first."""
+def _rex_task(name: str, opts: dict, roles: dict | None = None) -> dict:
+    """REX from Zenodo (2015) or from a file Year_….zip or its unpacked folder; checks memory and disk first. Blue
+    water and land are linked to the flow list `biosphere` if one is chosen (rex.BY_ORIGIN)."""
     if not rex.available():
         raise ValueError(_("Für REX fehlt das Paket h5py. Installiere LCA Wrench neu (Installationsskript), dann ist "
                            "es dabei."))
     gb = _memory_gb()
-    if gb is not None and gb < 6:  # REX 2015 needed 2.8 GB at its peak; next to the app and the system, 8 GB manage
+    if gb is not None and gb < 6:  # REX 2015 needed 2.9 GB (resident) at its peak, with its origins; next to the app
+        # and the system, 8 GB manage
         raise ValueError(_("REX braucht beim Import etwa 3 GB Arbeitsspeicher; dieser Computer hat {n} GB.",
                            n=round(gb)))
     path = (opts.get("path") or "").strip().strip("\"'").strip()
@@ -391,7 +393,10 @@ def _rex_task(name: str, opts: dict) -> dict:
     for n in (db, db + " biosphere"):
         if n in bd.databases:
             raise ValueError(_("Eine Datenbank «{name}» gibt es schon.", name=n))
-    return {"project": name, "path": path or None, "year": year, "name": db}
+    bio = opts.get("biosphere") or None
+    if bio and (roles or {}).get(bio) != "biosphere":
+        raise ValueError(_("Unbekannte Datenbank der Stoffflüsse: {name}", name=bio))
+    return {"project": name, "path": path or None, "year": year, "name": db, "biosphere": bio}
 
 
 def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict | None) -> None:

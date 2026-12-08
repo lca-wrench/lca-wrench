@@ -215,7 +215,62 @@ class Background:
         return self._unit[method]
 
 
+LEAF_SHARE = 0.1  # input-free columns are solved apart when their rows hold more than this share of all entries
+
+
 def fast_lu(A):
+    """LU of the technosphere matrix (sparse_lu), with the columns that have one entry only solved apart (LeafLU)
+    when many columns take inputs from them: REX's processes of the rest of the supply chain by origin country."""
+    A = A.tocsc()
+    leaves = _leaves(A)
+    return LeafLU(A, *leaves) if leaves is not None else sparse_lu(A)
+
+
+def _leaves(A):
+    """(columns, their rows) of the columns with a single entry (an activity without inputs from the matrix), each in
+    a row of its own, if their rows hold more than LEAF_SHARE of the entries; else None."""
+    one = np.flatnonzero(np.diff(A.indptr) == 1)
+    if not len(one):
+        return None
+    rows = A.indices[A.indptr[one]]
+    ok = (np.bincount(rows, minlength=A.shape[0])[rows] == 1) & (A.data[A.indptr[one]] != 0)
+    one, rows = one[ok], rows[ok]
+    used = int(np.diff(A.tocsr().indptr)[rows].sum()) - len(rows)
+    return (one, rows) if len(one) and used > LEAF_SHARE * A.nnz else None
+
+
+class LeafLU:
+    """A x = b with the input-free columns solved apart. Column j has its only entry d_j in row r_j, so no other row
+    involves x_j: the matrix without those rows and columns (B) is solved first, then x_j = (b_r - R x) / d_j, with R
+    the rows r_j on the other columns. Transposed, y_r = g_j / d_j first, then B^T y = g - R^T y_r. Exact (the
+    determinant is that of B times the d_j), and the LU of B is that of the matrix without these columns: an LU of the
+    whole matrix puts their rows, used by many columns, last, and fills them in (REX 2015 with its origins: 44 s
+    instead of 24 s at 1 % per origin, more below)."""
+
+    def __init__(self, A, cols, rows):
+        n = A.shape[0]
+        self.n, self.cols, self.rows = n, cols, rows
+        self.kc = np.setdiff1d(np.arange(n), cols)
+        self.kr = np.setdiff1d(np.arange(n), rows)
+        self.d = np.asarray(A[rows, cols]).ravel()
+        self.R = A[rows][:, self.kc].tocsr()
+        self.lu = sparse_lu(A[self.kr][:, self.kc])
+
+    def solve(self, b, trans="N"):
+        b = np.asarray(b, dtype=np.float64)
+        out = np.zeros(self.n)
+        if trans == "N":
+            x = self.lu.solve(b[self.kr])
+            out[self.kc] = x
+            out[self.cols] = (b[self.rows] - self.R @ x) / self.d
+        else:
+            y = b[self.cols] / self.d
+            out[self.rows] = y
+            out[self.kr] = self.lu.solve(b[self.kc] - self.R.T @ y, trans="T")
+        return out
+
+
+def sparse_lu(A):
     """LU of the technosphere matrix, much faster and sparser than SuperLU's default.
 
     Symmetric-mode ordering (MMD on A + A^T, diagonal pivots) keeps the factors small: for BAFU (11'700 products)

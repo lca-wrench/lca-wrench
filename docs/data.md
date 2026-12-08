@@ -226,18 +226,19 @@ workforce, blue water consumption and land use. The labels (countries with ISO c
 - **Why not like EXIOBASE:** REX 2015 has 587 million coefficients (62 % of a 30,807 × 30,807 matrix). As a full table
   it needs 3.8 GB in single precision and 7.6 GB in double, more than a laptop can spare next to the app for every
   calculation. So the import does the matrix work once, in its own process: the footprint of every sector,
-  m = s (I − A)⁻¹, as the power series s + sA + sA² + … (2015: 119 terms to a relative change below 10⁻¹⁰). The import
-  of 2015 from the unpacked folder took 100 s and 2.8 GB of memory on an Apple M-series laptop; from the zip, unpacking
-  (5.6 GB on disk, removed afterwards) comes on top.
+  m = s (I − A)⁻¹, as the power series s + sA + sA² + … (2015: 156 terms to a relative change below 10⁻¹⁰, with the
+  footprints by origin country below). The import of 2015 from the unpacked folder took 150 s and 2.9 GB of memory
+  (resident; 3.8 GB peak footprint) on an Apple M-series laptop; from the zip, unpacking (5.6 GB on disk, removed
+  afterwards) comes on top.
 - **What is stored:** each sector with output (2015: 23,939) is a process of 1 million euro with its own indicators,
   its main inputs from other sectors (each at least 1 % of one of its footprints, at most 50; 2015: 36.5 on average,
   874,637 in all) and the rest of its supply chain as one flow per indicator ("…, rest of the supply chain": the
   footprint minus its own indicators minus the main inputs' footprints). The remainder makes every sector's result
   REX's footprint (to the 7 digits Brightway stores), and contribution analysis and Sankey follow the supply chain
   along the main inputs. In 2015 the main inputs and the sector's own indicators explain 69 % (land use) to 83 %
-  (value added) of a footprint (median per indicator), the remainder the rest. The table is solved with the sparse LU like a process database
-  (2015: the first result about 40 s, of which 24 s the factorization, 0.6 GB; then instant. The fastest of five
-  orderings tried: column orderings take 180 to 200 s).
+  (value added) of a footprint (median per indicator), the remainder the rest. The table is solved with the sparse LU
+  like a process database (2015, with the processes by origin country: the first result 23 s, 1.5 GB; then
+  instant, 0.1 to 0.4 s per method. The fastest of five orderings tried: column orderings take 180 to 200 s).
 - **Methods:** one per indicator, family "REX", with both flows of the indicator at 1. The climate flows also count 1 in
   every other method in kg CO₂-eq, any spelling (as EXIOBASE's PFC and HFC), so a hybrid model gets its whole climate
   result in the project's climate method; not in the parts fossil, biogenic and land use, as REX's flow is the total.
@@ -251,23 +252,43 @@ workforce, blue water consumption and land use. The labels (countries with ISO c
 - **Notes on the data:** about 4,500 small sectors of REX 2015 buy inputs worth more than their output (sums of the input
   coefficients up to several hundred); their footprint per euro is inflated, and their process says so in its comment.
   Former USSR and the Netherlands Antilles get the former codes SU and AN.
-- **Regionalized methods:** REX's indicators are flows of its own list, which only the REX methods and (climate) the
-  project's climate methods characterize. Methods with factors by location (AWARE, EF 3.1 water use with country
-  factors, LC-IMPACT, GLAM) give 0 for REX sectors, and an EF 3.1 single score of a REX sector is marked incomplete
-  (only climate change is covered). REX's own water stress and biodiversity indicators are regionalized within REX,
-  finer than by country: per m³ of blue water, water stress differs between the sectors of one country (median
-  spread 1.4 times the country's mean), biodiversity loss per m²a even more (median 2.7 times). Linking blue water
-  and land to the project's flows would not be enough: factors by location follow a process's location, and the
-  rest of a sector's supply chain (2015: median 27 % of the blue water and 31 % of the land footprint) lies to
-  95 % (median) outside the sector's country. Valued at the buyer's country the sectors' results would be off by
-  27 % (water) and 22 % (land) in the median, at the world average by 11 % and 27 %; with the rest split by origin
-  country (one process per country, each origin with at least 1 % of a sector's rest; 0.47 and 0.50 million inputs)
-  by 3.7 % and 2.0 % (99th percentile 11 % and 12 %). Measured with country factors implied by REX (water stress per
-  m³, biodiversity loss per m²a), against the exact result by origin country.
+- **Water and land by origin country (regionalized methods):** REX's indicators are flows of its own list, which only
+  the REX methods and (climate) the project's climate methods characterize. Blue water and land use are elementary
+  flows of the project's flow lists too, so the import links them to the list chosen in the dialog ("Link water and
+  land to", the largest list by default; "do not link" leaves them out): ecoinvent's "Water, unspecified natural
+  origin" (natural resource, in water) and "Occupation, unspecified" (natural resource, land), in EF 3.1's list the
+  flows the mapping leads to ("water", "unspecified" land occupation). Methods with factors by location (regional.py)
+  then value them where they arise: water in AWARE 2.0, EF 3.1 water use, LC-IMPACT and GLAM; land in EF 3.1 land use
+  and GLAM (LC-IMPACT's land stress has no factor for unspecified occupation). A factor follows the
+  location of the process, though, and the rest of a sector's supply chain (2015: median 27 % of the blue water and
+  31 % of the land footprint) lies to 95 % (median) outside the sector's country: valued at the buyer's country the
+  sectors' results would be off by 27 % (water) and 22 % (land) in the median, at the world average by 11 % and 27 %.
+  So the rest of these two indicators comes from processes by origin country, "Blue water consumption, rest of the
+  supply chain" and "Land use, rest of the supply chain" in each country (2015: 347), each with one unit of REX's
+  rest flow and of the linked flow. A sector buys from every country with at least 0.1 % of its rest, the smaller
+  ones together from "other countries" (GLO, valued with a method's global factor). The split comes from the
+  footprints of what arises in each country alone, in the same power series (387 rows instead of 9): what arises in
+  country c minus the sector's own indicator (if it is in c) minus what its main inputs bring from c. Summed over the
+  countries this is the rest itself, so REX's own methods give REX's footprints as before. 2015: 1.91 million inputs
+  for blue water and 2.15 million for land; the database's matrix file grows from 26 to 111 MB. Many columns that
+  take inputs from a few rows would slow the sparse LU down (44 s instead of 24 s with origins of at least 1 %), so
+  the engine solves columns without inputs apart first (engine.LeafLU, exact): 23 s with all of them. Checked against
+  the exact result by origin country, sum over c of CF_c M_c, with REX's own factors by country (water stress per
+  m³ of blue water, biodiversity loss per m²a, each the country's mean; the world mean as global factor) for all
+  23,900 sectors: water median 0.64 %, 99th percentile 1.7 %, at most 9.5 %; land 0.93 %, 4.6 %, 13 %; the world
+  total to 0.1 %. What remains is "other countries" at the world mean. REX's own water stress and biodiversity
+  indicators are finer still (by sector within a country: per m³ of blue water, water stress differs between the
+  sectors of one country by a median 1.4 times the country's mean, biodiversity loss per m²a by 2.7 times), so with
+  those factors by country a sector's result differs from REX's indicator by 5.5 % (water) and 5.8 % (land) in the
+  median, 23 % at the 90th percentile; a method by country gives what that method says. The other indicators
+  (material, particulate matter …) stay REX's own: an EF 3.1 single score of a REX sector covers climate change,
+  water use and land use.
 - **Other database** finds the sector of the dataset's own country in REX (not a rest-of-world region as in EXIOBASE).
 - **Tests:** a table in REX's own file format with its labels (seven sectors): footprints against a matrix inverse,
   main inputs and remainder, the app's calculation of every indicator, a hybrid model, "Other database", removal, and
-  the import as a job from a zip. The real 2015 file was imported with the same code (see above for its numbers), and
+  the import as a job from a zip; linked to a flow list, water and land with factors by country against the exact
+  result by origin country (matrix inverse), and with "other countries" at the global factor; engine.LeafLU against
+  SuperLU, as is and transposed. The real 2015 file was imported with the same code (see above for its numbers), and
   the app's results for six sectors (all nine indicators) matched the import's footprints to 5·10⁻⁸.
 
 ## Removing an added database

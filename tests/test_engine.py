@@ -347,6 +347,45 @@ def test_fast_lu_matches_default_and_falls_back():
     assert np.allclose(P @ y, [1.0, 2.0, 3.0], atol=1e-12)
 
 
+def test_fast_lu_solves_input_free_columns_apart():
+    """Columns with one entry (processes without inputs, as REX's rest of the supply chain by origin country) whose
+    rows many columns use: solved apart (LeafLU), the same result as SuperLU's default, as is and transposed. Few such
+    entries: the usual LU."""
+    import numpy as np
+    from scipy import sparse
+    from scipy.sparse.linalg import spsolve
+
+    rng = np.random.default_rng(5)
+    core, leaves = 300, 80
+    n = core + leaves
+    A = sparse.lil_matrix((n, n))
+    perm = rng.permutation(n)  # the leaves anywhere in the numbering, not only at the end
+    c, lf = perm[:core], perm[core:]
+    for j in c:
+        A[j, j] = 1.0
+        for i in rng.choice(c, size=5, replace=False):
+            if i != j:
+                A[i, j] = -rng.uniform(0.0, 0.1)
+        for i in rng.choice(lf, size=8, replace=False):
+            A[i, j] = -rng.uniform(0.0, 5.0)  # amounts from the leaves
+    for j in lf:
+        A[j, j] = rng.uniform(0.5, 2.0)  # one entry, not necessarily 1
+    A = A.tocsc()
+    lu = engine.fast_lu(A)
+    assert isinstance(lu, engine.LeafLU) and len(lu.cols) == leaves
+    b = rng.normal(size=n)
+    x = lu.solve(b)
+    assert np.abs(x - spsolve(A, b)).max() <= 1e-10 * np.abs(x).max()
+    xt = lu.solve(b, trans="T")
+    assert np.abs(xt - spsolve(A.T.tocsc(), b)).max() <= 1e-10 * np.abs(xt).max()
+    # the leaves used by a few columns only: below LEAF_SHARE, the usual LU
+    B = A.tolil()
+    for j in c[20:]:
+        for i in lf:
+            B[i, j] = 0.0
+    assert not isinstance(engine.fast_lu(B.tocsc()), engine.LeafLU)
+
+
 def test_production_amounts_match_matrix_entries(model):
     """The vectorized production amounts equal the matrix entry of each column's own product row (diagonal where
     there is none), for background and models alike, also after a production amount is edited."""

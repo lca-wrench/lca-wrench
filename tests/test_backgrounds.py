@@ -46,8 +46,13 @@ def _ei(db, elec_co2, steel_code="steel", heat=True):
 
 
 def _drop(*names):
+    """Delete these databases, their flows first out of every method: EXIOBASE and REX add theirs to the project's
+    climate methods, and left behind a method would name flows that are gone (it could not be written again)."""
+    from lca_wrench import service
+
     for n in names:
         if n in bd.databases:
+            service._strip_methods(n)
             del bd.databases[n]
 
 
@@ -681,6 +686,41 @@ def test_exiobase_from_a_file_chosen_in_the_browser(world, tmp_path):
         imports._uploads.clear()
 
 
+
+def test_patching_leaves_a_method_naming_a_deleted_flow_as_it_was(world):
+    """A method that names a flow whose database was deleted cannot be written again (Brightway processes it). The
+    patch of EXIOBASE and REX leaves it as it was, rows and processed file, so it still calculates; a failed write
+    would have left an empty processed file behind and every calculation with the method failing."""
+    from lca_wrench import exiobase
+
+    bd.projects.set_current(TEST_PROJECT)
+    gone, mt, ok = "zz gone flows", ("zz Patch", "dangling", "kg CO2-eq"), ("zz Patch", "fine", "kg CO2-eq")
+    _drop(gone)
+    bd.Database(gone).write({(gone, "x"): {"name": "x", "unit": "kg", "type": "emission", "categories": ("air",)}})
+    node = bd.get_node(database=EI, code="elec")
+    try:
+        for m_ in (mt, ok):
+            bd.Method(m_).register(unit="kg CO2-eq")
+        bd.Method(mt).write([(CO2, 1.0), ((gone, "x"), 5.0)])
+        bd.Method(ok).write([(CO2, 1.0)])
+        score = _bw2calc_score(node, mt)
+        processed = Path(bd.Method(mt).filepath_processed())
+        before = processed.read_bytes()
+        del bd.databases[gone]  # the method names a flow that is gone now
+        rows = bd.Method(mt).load()
+        assert exiobase.add_factors(mt, [(CH4, 25.0)]) is None
+        assert bd.Method(mt).load() == rows and processed.read_bytes() == before
+        assert _bw2calc_score(node, mt) == pytest.approx(score)
+        ok_rows = bd.Method(ok).load()
+        assert exiobase.add_factors(ok, [(CH4, 25.0)]) == ok_rows  # the earlier rows
+        got = {(r[0] if isinstance(r[0], int) else bd.get_id(r[0])): r[1] for r in bd.Method(ok).load()}
+        assert got == {bd.get_id(CO2): 1.0, bd.get_id(CH4): 25.0}
+    finally:
+        _drop(gone)
+        for m_ in (mt, ok):
+            if m_ in bd.methods:
+                bd.Method(m_).deregister()
+
 def _rex_files(root: Path) -> tuple[Path, dict]:
     """A small REX in its own file format (MATLAB 7.3: HDF5, sparse matrices as data/ir/jc) with REX's labels: six
     sectors with output in Austria and Brazil, one without output but with inputs (bought by AT 0), and one without
@@ -757,10 +797,16 @@ def test_rex_footprints_main_inputs_and_remainder(world, tmp_path):
         assert info["sectors"] == 6 and info["countries"] == 2 and info["methods"] == 9 and info["patched_methods"] >= 1
         assert backgrounds.kind(name) == "mrio" and models.roles()[name] == "background"
         engine.bump_background(TEST_PROJECT)
-        acts = {(a["location"], a["name"]): a for a in bd.Database(name)}
+        everything = list(bd.Database(name))
+        acts = {(a["location"], a["name"]): a for a in everything if a["unit"] == rex.UNIT}
         sec = rex.labels()["sectors"]
         assert set(acts) == {("AT", sec[0]), ("AT", sec[1]), ("AT", sec[2]), ("BR", sec[0]), ("BR", sec[1]),
                              ("BR", sec[2])}
+        # the rest of blue water and land by origin country: processes of their own, not linked to the project's flows
+        origin = [a for a in everything if a["unit"] != rex.UNIT]
+        assert info["origin_processes"] == len(origin) > 0 and info["linked"] == {}
+        assert {a["name"] for a in origin} == {"Blue water consumption" + rex.REST, "Land use" + rex.REST}
+        assert {a["location"] for a in origin} <= {"AT", "BR", rex.OTHER}
         assert all(a["unit"] == "M.EUR" for a in acts.values()) and "inflated" in acts[("AT", sec[2])]["comment"]
         for (loc, nm), a in acts.items():
             j = used.index(num[f"{loc}{sec.index(nm)}"])
@@ -776,12 +822,15 @@ def test_rex_footprints_main_inputs_and_remainder(world, tmp_path):
         assert models.system().score({hyb: 1}, climate) == pytest.approx(0.001 * b["m"][1, used.index(num["BR0"])],
                                                                          rel=1e-6)
         sheet = s.activity(acts[("AT", sec[0])].id, climate)
-        assert {e["name"] for e in sheet["technosphere"]} == {sec[1], sec[0]}  # AT1 and BR0 (same industry name)
-        # "Other database": a Brazilian dataset finds the Brazilian sector, not a rest-of-world region
+        names = {e["name"] for e in sheet["technosphere"]}
+        assert names - {o["name"] for o in origin} == {sec[1], sec[0]}  # AT1 and BR0 (same industry name)
+        # "Other database": a Brazilian dataset finds the Brazilian sector, not a rest-of-world region; the processes
+        # by origin country are no sectors
         rows = {a.id: {"name": a["name"], "location": a["location"], "volume": a.get("production volume")}
-                for a in acts.values()}
+                for a in everything}
         S = sectors.Sectors(rows)
         assert S.system == "ixi" and S._in_regions(S.by_code[next(iter(S.by_code))], ["BR"])
+        assert S.locations == {"AT", "BR"}
         models.delete_process(hyb)
         backgrounds.set_choice("auto", [], models.roles())
         st = s.remove_background(name)
@@ -795,6 +844,101 @@ def test_rex_footprints_main_inputs_and_remainder(world, tmp_path):
         for mt in [m for m in bd.methods if m[0] == "REX"]:
             bd.Method(mt).deregister()
 
+
+
+REX_LINK = "zz REX linked flows"
+REX_REG = {"blue_water": ("zz REX regional", "Water"), "land": ("zz REX regional", "Land")}
+REX_CF = {"blue_water": (1.0, {"AT": 3.0, "BR": 7.0}), "land": (0.5, {"AT": 2.0, "BR": 5.0})}  # normal, by country
+
+
+def test_rex_water_and_land_by_origin_country(world, tmp_path, monkeypatch):
+    """REX linked to the project's water and land flows: each sector's own at its place, the rest of its supply chain
+    from processes by origin country. With every origin country on its own, a method with factors by location gives
+    the exact result, the sum over the countries c of CF_c M_c (M_c: the footprint of what arises in c, from
+    (I - A)^-1 here), and REX's own methods still give REX's footprints. With a high threshold the smaller countries
+    come from "other countries" (GLO), with the method's normal factor."""
+    pytest.importorskip("h5py")
+    from lca_wrench import rex, sectors
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, f = _rex_files(tmp_path)
+    num, A, x, E = f["num"], f["A"], f["x"], f["E"]
+    lab = rex.labels()
+    sec = lab["sectors"]
+    names = ("REX linked", "REX linked GLO")
+    _drop(*names, *(n + " biosphere" for n in names), REX_LINK)
+    bd.Database(REX_LINK).write({
+        (REX_LINK, "water"): {"name": rex.BY_ORIGIN["blue_water"][0], "categories": rex.BY_ORIGIN["blue_water"][1],
+                              "unit": "cubic meter", "type": "natural resource"},
+        (REX_LINK, "land"): {"name": rex.BY_ORIGIN["land"][0], "categories": rex.BY_ORIGIN["land"][1],
+                             "unit": "square meter-year", "type": "natural resource"},
+    })
+    flow = {"blue_water": bd.get_node(database=REX_LINK, code="water").id,
+            "land": bd.get_node(database=REX_LINK, code="land").id}
+    for key, mt in REX_REG.items():
+        normal, by = REX_CF[key]
+        m = bd.Method(mt)
+        m.register(unit="test")
+        m.write([(flow[key], normal)] + [(flow[key], v, loc) for loc, v in by.items()])
+    gwp0 = bd.Method(GWP).load()
+    q = {key: i for i, (key, *_r) in enumerate(rex.INDICATORS)}
+    scale = {key: rex.INDICATORS[q[key]][3] for key in REX_REG}
+
+    def sectors_of(name):
+        return [(a, used.index(num[f"{a['location']}{sec.index(a['name'])}"]))
+                for a in bd.Database(name) if a["unit"] == rex.UNIT]
+
+    try:
+        # exact: what arises in each country, through the whole table
+        b = rex.build(folder)
+        used = list(b["used"])
+        n = len(used)
+        L = np.linalg.inv(np.eye(n) - A[used][:, used].toarray())
+        xs = x[used]
+        s_ = np.where(xs > 0, E[:, used] / np.where(xs > 0, xs, 1), 0)
+        ctry = np.array([lab["countries"][u // len(sec)][1] for u in used])
+        exact = {key: scale[key] * sum(cf * ((s_[q[key]] * (ctry == iso)) @ L) for iso, cf in REX_CF[key][1].items())
+                 for key in REX_REG}
+        info = rex.write(folder, names[0], 2015, str(folder), biosphere=REX_LINK)
+        assert info["linked"] == {"blue_water": REX_LINK, "land": REX_LINK}
+        engine.bump_background(TEST_PROJECT)
+        for a, j in sectors_of(names[0]):
+            S = models.system_for(a.id)
+            for key, mt in REX_REG.items():
+                assert S.score({a.id: 1}, mt) == pytest.approx(exact[key][j], rel=1e-5), (a["location"], a["name"])
+                assert S.score({a.id: 1}, rex.INDICATORS[q[key]][5]) == pytest.approx(
+                    b["m"][q[key], j] * scale[key], rel=1e-6)  # REX's own: the rest counted once
+
+        # ORIGIN 90 %: a country below that comes from "other countries", with the normal factor
+        monkeypatch.setattr(rex, "ORIGIN", 0.9)
+        b2 = rex.build(folder)
+        rex.write(folder, names[1], 2015, str(folder), biosphere=REX_LINK)
+        engine.bump_background(TEST_PROJECT)
+        everything = list(bd.Database(names[1]))
+        glo = [a for a in everything if a["location"] == rex.OTHER]
+        assert glo and {a["REX country"] for a in glo} == {"other countries"}
+        rows = {a.id: {"name": a["name"], "location": a["location"], "volume": a.get("production volume")}
+                for a in everything}
+        assert sectors.Sectors(rows).locations == {"AT", "BR"}  # GLO is no place of the table's sectors
+        K = np.zeros((n, n))
+        K[b2["rows"], b2["cols"]] = b2["coef"]
+        mine = sectors_of(names[1])
+        for key, mt in REX_REG.items():
+            normal, by = REX_CF[key]
+            o = b2["origins"][key]
+            d = np.array([by[c] for c in ctry]) * s_[q[key]] + normal * o["other"]
+            np.add.at(d, o["sector"], o["amount"] * np.array([by[lab["countries"][c][1]] for c in o["country"]]))
+            z = scale[key] * np.linalg.solve(np.eye(n) - K.T, d)  # z_j = d_j + sum of the kept a_ij z_i
+            assert not np.allclose(z, exact[key], rtol=1e-3)  # some of it at the normal factor now
+            for a, j in mine:
+                S = models.system_for(a.id)
+                assert S.score({a.id: 1}, mt) == pytest.approx(z[j], rel=1e-5), (a["location"], a["name"], key)
+    finally:
+        bd.Method(GWP).write(gwp0)
+        backgrounds.set_choice("auto", [], models.roles())
+        _drop(*names, *(n + " biosphere" for n in names), REX_LINK)
+        for mt in [m for m in bd.methods if m[0] in ("REX", "zz REX regional")]:
+            bd.Method(mt).deregister()
 
 def test_rex_import_job_from_a_zip(world, tmp_path):
     """REX as a job in its own process, from the zip as on Zenodo (unpacked into a temporary folder); refused when the
@@ -810,9 +954,11 @@ def test_rex_import_job_from_a_zip(world, tmp_path):
         with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as cl:
             body = {"name": TEST_PROJECT, "source": "rex", "path": str(archive)}
             assert cl.post("/api/import/start", json={**body, "path": str(tmp_path / "nope.zip")}).status_code == 400
-            st = _wait(cl, cl.post("/api/import/start", json=body).json())
+            assert cl.post("/api/import/start", json={**body, "biosphere": "no such flows"}).status_code == 400
+            st = _wait(cl, cl.post("/api/import/start", json={**body, "biosphere": BIO}).json())
             assert st["state"] == "fertig", st
             r = st["result"]
+            assert r["linked"] == {}  # the test's flow list has neither water nor land: nothing to link
             assert r["database"] == "REX 2015" and r["sectors"] == 6 and r["countries"] == 2 and r["inflated"] == 1
             assert "REX 2015" in bd.databases and "REX 2015 biosphere" in bd.databases
             assert cl.post("/api/import/start", json=body).status_code == 400  # exists already
