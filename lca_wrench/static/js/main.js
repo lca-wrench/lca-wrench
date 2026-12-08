@@ -80,6 +80,7 @@ async function followImport(job) {
   await afterProjectChange();
   if (job.source === 'premise') toast(t('Szenarien fertig: {list}. Unter Start als Hintergrund wählen.', { list: (job.result?.databases || []).join(', ') }));
   else if (job.source === 'exiobase') toast(t('EXIOBASE ist da: {n} Sektoren. Unter Start als Hintergrund wählen oder kombinieren.', { n: nf(job.result?.sectors ?? 0) }));
+  else if (job.source === 'rex') toast(t('REX ist da: {n} Sektoren in {c} Ländern, {m} Methoden (Familie REX). Unter Start als Hintergrund wählen oder kombinieren.', { n: nf(job.result?.sectors ?? 0), c: nf(job.result?.countries ?? 0), m: job.result?.methods ?? 0 }));
   else toast(t('«{name}» ist bereit: {n} Prozesse, {m} Wirkungsmethoden.', { name: job.project, n: nf(job.result?.processes ?? 0), m: job.result?.methods ?? 0 }));
 }
 // after a page reload during an import: show it until it is done
@@ -100,18 +101,19 @@ async function submitNewProject() {
     return;
   }
   const years = String(n.years || '').split(/[^0-9]+/).filter(Boolean).map(Number);
-  // EXIOBASE from a file: the path typed in, else the copy of the file chosen with "Choose file …"
+  // EXIOBASE or REX from a file: the path typed in, else the copy of the file chosen with "Choose file …"
+  const table = n.source === 'exiobase' || n.source === 'rex';
   let path = null;
-  if (n.source === 'exiobase' && n.exio_mode === 'file') {
+  if (table && n.exio_mode === 'file') {
     if (n.upload?.busy && !n.path.trim()) throw new Error(t('Die Datei wird noch kopiert. Bitte warten, bis sie bereit ist.'));
     path = n.path.trim() || n.upload?.path || null;
-    if (!path) throw new Error(t('Bitte die Datei IOT_….zip wählen, oder ihren Pfad oder den des ausgepackten Ordners eingeben.'));
+    if (!path) throw new Error(t('Bitte die Datei wählen, oder ihren Pfad oder den des ausgepackten Ordners eingeben.'));
   }
   const job = await api('/api/import/start', { name: n.target || n.name.trim(), source: n.source, version: n.source === 'exiobase' ? n.exio_version : n.version.trim(), system_model: n.system_model,
     username: n.username || null, password: n.password || null, remember: n.remember, lci_path: n.lci_path.trim() || null, lcia_path: n.lcia_path.trim() || null,
     add: !!n.add, source_db: n.source_db || null, model: n.model || null, pathway: n.pathway || null, years, key: n.key || null,
     path, biosphere: n.biosphere || null, db_name: n.db_name.trim() || null,
-    system: n.system, year: n.source === 'exiobase' && n.exio_mode !== 'file' ? +n.exio_year : null });
+    system: n.system, year: !table || n.exio_mode === 'file' ? null : n.source === 'rex' ? (n.opts?.rex_years || [2015])[0] : +n.exio_year });
   n.password = ''; n.key = '';  // not kept in the page longer than needed
   await followImport(job);
 }
@@ -1130,7 +1132,7 @@ document.addEventListener('change', ev => {
       renderDialog();
       const show = () => { const box = $('exioPick'); if (box && S.newp === n) box.innerHTML = exioPick(n); };
       try {
-        const d = await upload(`/api/exiobase/upload?name=${encodeURIComponent(f.name)}`, f, p => { n.upload.p = p; show(); });
+        const d = await upload(`/api/import/upload?name=${encodeURIComponent(f.name)}`, f, p => { n.upload.p = p; show(); });
         n.upload = { name: d.name, size: d.size, path: d.path, busy: false };
       } catch (e) { n.upload = null; throw e; } finally { show(); }
     }

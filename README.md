@@ -78,7 +78,7 @@ Options: `python -m lca_wrench --port 8790 --no-browser`. `./start.sh` still wor
 | Versions | Same product in two versions of a background database (for example ecoinvent 3.10 and 3.11), difference split onto changed datasets and factors |
 | Other database | Same product with another background database (for example BAFU and ecoinvent), with reviewable dataset matching and mapping files; the model moved there for good, as a checked copy |
 | Uncertainty | Coupled Monte Carlo over all products of a setup; pedigree matrix; sensitivity with rank correlation, contribution to variance and Sobol indices ([docs](docs/uncertainty.md)) |
-| Background databases | BAFU 2025, BAFU 2026 with EF 3.1, ecoinvent, premise scenarios, EXIOBASE (hybrid models); one database, combined, or automatic ([docs](docs/data.md)) |
+| Background databases | BAFU 2025, BAFU 2026 with EF 3.1, ecoinvent, premise scenarios, EXIOBASE and REX, the resolved EXIOBASE with 189 countries (hybrid models); one database, combined, or automatic ([docs](docs/data.md)) |
 | Flow mapping | Methods on one list of elementary flows are applied to products on the other where this holds ([docs](docs/flow-mapping.md)) |
 | Flows without a characterization factor | In Result, Inventory, each flow shows whether the method has a factor (characterized, characterized (flow mapping), characterized (completed), not characterized). A filter lists the not characterized flows, with a labelled estimate where the name has a factor in another sub-compartment; counts are shown above the result and the columns are in the export ([docs](docs/completed-factors.md)) |
 | Completed factors | Some methods (the Ecological Scarcity 2021 methods of the BAFU-2025-v2 template) carry most factors only on the flow without sub-compartment. LCA Wrench completes them at calculation time, marks this in the result, and the list of added factors can be exported. Only families that carry their factors on top-level flows are completed; families that characterize sub-compartments themselves (such as ecoinvent's) stay as they are. On by default, can be switched off; stored methods are not modified ([docs](docs/completed-factors.md)) |
@@ -89,9 +89,10 @@ Options: `python -m lca_wrench --port 8790 --no-browser`. `./start.sh` still wor
 ## Data
 
 Nothing is bundled except the flow mapping (CC BY 4.0, see `lca_wrench/data/flowmaps/README.md`) and the sector matching
-for EXIOBASE (Peng & Pfister 2023 and the EXIOBASE classification, see `lca_wrench/data/sectors/README.md`). All LCA data are
+for EXIOBASE (Peng & Pfister 2023 and the EXIOBASE classification, see `lca_wrench/data/sectors/README.md`) and the
+country and industry labels of REX (CC BY 4.0, see `lca_wrench/data/rex/README.md`). All LCA data are
 downloaded or imported by the user: the BAFU 2025 template from files.brightway.dev, BAFU 2026 via sentier-brightway,
-ecoinvent with the user's own licence, premise scenarios and EXIOBASE. Background data stays unchanged; changes happen in
+ecoinvent with the user's own licence, premise scenarios, EXIOBASE and REX. Background data stays unchanged; changes happen in
 your own models or in a working copy of the project. Details, licences and citation wording for data sources:
 [docs/data.md](docs/data.md).
 

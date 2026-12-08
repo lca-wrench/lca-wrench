@@ -387,6 +387,7 @@ class Sectors:
                     self.by_code.setdefault(code, {})[r["location"]] = r
             self.names.add(r["name"])
         self.system = "pxp" if n_prod > n_ind else "ixi" if n_ind else None
+        self.locations = {r["location"] for r in rows.values()}
         self._fallback: dict[str, str | None] = {}
         self._rows = rows
 
@@ -423,7 +424,9 @@ class Sectors:
         """Proxy datasets for a process dataset, best first, with a score; and how the sector was found."""
         cands, how, clear = industries(name, product, cat, isic_code)
         text = f"{name} {product}"
-        regs = regions_for(location)
+        # the table's own country (REX: 189 countries; "CA-QC" -> CA), else EXIOBASE's regions of the location
+        own = next((loc for loc in (location, (location or "").split("-")[0]) if loc in self.locations), None)
+        regs = [own] if own else regions_for(location)
         # one clear industry is a good suggestion; several close ones, a field alone or words alone are unsure
         base = {"isic": 0.9, "rule": 0.9, "category": 0.65, "name": 0.35}[how] - (0.0 if clear else 0.35)
         out = []

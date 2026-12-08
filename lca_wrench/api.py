@@ -477,15 +477,15 @@ def post_import_start(body: ImportIn):
     return run(imports.start, body.name, body.source, body.model_dump(exclude={"name", "source"}))
 
 
-@app.post("/api/exiobase/upload")
-async def post_exiobase_upload(request: Request, name: str = ""):
-    """An EXIOBASE file IOT_….zip chosen in the browser, as the body. A web page does not get the file's path, so it
-    is streamed into a temporary folder (0.6 to 1 GB) and imported from there: the answer's path goes to
-    /api/import/start (imports.upload_folder)."""
+@app.post("/api/import/upload")
+async def post_import_upload(request: Request, name: str = ""):
+    """An EXIOBASE file IOT_….zip or a REX file Year_….zip chosen in the browser, as the body. A web page does not
+    get the file's path, so it is streamed into a temporary folder (EXIOBASE 0.6 to 1 GB, REX 4.9 GB) and imported
+    from there: the answer's path goes to /api/import/start (imports.upload_folder)."""
     fname = Path(name.replace("\\", "/")).name
     if not fname.lower().endswith(".zip"):
-        raise HTTPException(400, _("Bitte die Datei IOT_….zip von EXIOBASE wählen, oder den Pfad des ausgepackten "
-                                   "Ordners eingeben."))
+        raise HTTPException(400, _("Bitte die zip-Datei wählen (EXIOBASE: IOT_….zip, REX: Year_….zip), oder den Pfad "
+                                   "des ausgepackten Ordners eingeben."))
     try:
         folder = imports.upload_folder()
     except ValueError as e:
@@ -500,8 +500,7 @@ async def post_exiobase_upload(request: Request, name: str = ""):
                                                n=imports.MAX_UPLOAD // (1024 * 1024)))
                 f.write(chunk)
         if not await run_in_threadpool(zipfile.is_zipfile, target):
-            raise HTTPException(400, _("«{name}» ist keine zip-Datei. Bitte die Datei IOT_….zip von EXIOBASE wählen.",
-                                       name=fname))
+            raise HTTPException(400, _("«{name}» ist keine zip-Datei.", name=fname))
     except BaseException:
         imports.drop_upload(str(target))
         raise

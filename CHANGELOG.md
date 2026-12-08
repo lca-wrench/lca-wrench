@@ -21,6 +21,14 @@
   a counterpart stay and are listed; direct emissions move to the target's flow list. A preview comes first; the
   result checks the copy's score against the comparison. Models with parameters or several products per process are
   not moved yet.
+- **REX, the resolved EXIOBASE** (Cabernard & Pfister 2021): "Add a database" → REX, from Zenodo (2015, 4.9 GB) or a
+  downloaded `Year_<year>_RMRIO.zip` or folder. 189 countries × 163 industries in million euro, with REX's nine
+  indicators (climate, PM health, water stress, biodiversity loss, material, value added, workforce, blue water, land)
+  and one method per indicator (family "REX"); climate also counts in the project's methods in kg CO2-eq. The table is
+  too large to calculate like EXIOBASE, so the import computes every sector's footprint once and stores each sector
+  with its main inputs (at least 1 % of a footprint) and the rest of its supply chain as one flow per indicator: every
+  sector gives REX's footprint, and the supply chain stays visible. "Other database" finds the dataset's own country.
+  Needs the package h5py (new dependency); the import of 2015 takes about 2 minutes and 3 GB of memory.
 
 ### Changed
 
@@ -29,6 +37,13 @@
 
 ### Fixed
 
+- **EXIOBASE linked to EF 3.1 flows** (BAFU 2026's `ef-3.1-biosphere`): no emission was linked, as bw2io looks for
+  ecoinvent's names ("Carbon dioxide, fossil"), so every EF method gave 0 for EXIOBASE. Now flows go through the flow
+  mapping ecoinvent ↔ EF 3.1 (444 of 1,113, characterized by every EF 3.1 category). An EXIOBASE imported that way
+  must be removed (Start) and imported again. PFC and HFC (in CO2-eq) now also count in methods that write the unit
+  "kg CO2 eq" (EF 3.1), not in the parts biogenic and land use; a method naming a flow that no longer exists is left
+  as it is instead of breaking the import. Flows without a counterpart keep EXIOBASE's unit (land in km² was scaled by
+  10⁶ to m² while the flow said km²).
 - **EXIOBASE from a file**: the dialog had only a path field, and its example looked like a value; with it empty,
   "Import" asked for a version and a year. Now "Choose file …" picks the IOT_….zip: a web page does not get a file's
   path, so it is copied into a temporary folder (with progress) and that copy is deleted after the import. A path

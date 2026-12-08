@@ -445,8 +445,9 @@ def test_flow_mapping_missing_file_does_not_stop_calculations(world, monkeypatch
         flowmap._added.clear()
 
 
-def _exio_files(root: Path) -> Path:
-    """A 2-region, 2-sector EXIOBASE in its own file format (as on Zenodo, unpacked)."""
+def _exio_files(root: Path, extra: dict | None = None) -> Path:
+    """A 2-region, 2-sector EXIOBASE in its own file format (as on Zenodo, unpacked); `extra` adds stressors
+    {name: (unit, four values)}."""
     d = root / "IOT_2022_pxp"
     (d / "satellite").mkdir(parents=True)
     regions, sectors = ["AT", "AT", "DE", "DE"], ["Coal power (01)", "Services (02)", "Coal power (01)", "Services (02)"]
@@ -458,11 +459,13 @@ def _exio_files(root: Path) -> Path:
     (d / "x.txt").write_text("region\tsector\tindout\n" + "".join(f"{r}\t{n}\t1000\n" for r, n in zip(regions, sectors)))
     S = {"CO2 - combustion - air": [9e5, 1e4, 7e5, 2e4], "CH4 - combustion - air": [100, 10, 80, 5],
          "PFC - air": [0, 50, 0, 40], "Unknown stressor X": [1, 1, 1, 1]}
+    units = {k: "kg CO2-eq" if k == "PFC - air" else "kg" for k in S}
+    for k, (unit, vals) in (extra or {}).items():
+        S[k], units[k] = vals, unit
     lines = ["stressor\t" + "\t".join(regions), "stressor\t" + "\t".join(sectors)]
     lines += [f"{k}\t" + "\t".join(str(v) for v in vals) for k, vals in S.items()]
     (d / "satellite" / "S.txt").write_text("\n".join(lines) + "\n")
-    (d / "satellite" / "unit.txt").write_text("stressor\tunit\n" + "".join(
-        f"{k}\t{'kg CO2-eq' if k == 'PFC - air' else 'kg'}\n" for k in S))
+    (d / "satellite" / "unit.txt").write_text("stressor\tunit\n" + "".join(f"{k}\t{units[k]}\n" for k in S))
     return d, np.array(A), S
 
 
@@ -587,6 +590,53 @@ def test_exiobase_import_dense_solver_and_hybrid(world, tmp_path):
         os.environ.pop("LCA_WRENCH_PREMISE_PYTHON", None)
 
 
+def test_exiobase_linked_to_the_ef_flows(world, tmp_path):
+    """EXIOBASE linked to the EF 3.1 reference flows (BAFU 2026's ef-3.1-biosphere, other names than ecoinvent's):
+    through the flow mapping ecoinvent ↔ EF 3.1, found by UUID. A flow without an EF counterpart in the list stays on
+    EXIOBASE's own flow in its own unit (land in km², not scaled to m²). PFC and HFC count in the methods in "kg CO2 eq"
+    (EF's spelling), not in the biogenic part."""
+    bd.projects.set_current(TEST_PROJECT)
+    by, _ = flowmap._by_source()
+    co2 = by[("carbon dioxide, fossil", ("air", "unspecified"), "kg")]
+    ch4 = by[("methane, fossil", ("air", "unspecified"), "kg")]
+    ef, name = "Test ef-3.1-biosphere", "EXIOBASE EF test"
+    ctx = ("Emissions", "Emissions to air", "Emissions to air, unspecified")
+    _drop(ef, name, name + " biosphere")
+    b = bd.Database(ef)
+    b.register()
+    b.write({(ef, co2["uuid"]): {"name": "Carbon Dioxide (fossil)", "categories": ctx, "unit": "kg", "type": "emission"},
+             (ef, ch4["uuid"]): {"name": "Methane (fossil)", "categories": ctx, "unit": "kg", "type": "emission"}})
+    total, biogenic = ("Test EF", "Climate change"), ("Test EF", "Climate change-Biogenic")
+    for mt in (total, biogenic):
+        bd.Method(mt).register(unit="kg CO2 eq")
+    bd.Method(total).write([((ef, co2["uuid"]), 1.0), ((ef, ch4["uuid"]), 29.8)])
+    bd.Method(biogenic).write([])
+    folder, A, S = _exio_files(tmp_path, {"Cropland - Paddy rice": ("km2", [0.5, 0, 0.25, 0])})
+    gwp = bd.Method(GWP).load()
+    try:
+        info = exiobase.write(folder, name, ef)
+        # bw2io's table: every EXIOBASE flow of fossil CO2 or CH4 to air without sub-compartment (combustion, waste, …)
+        assert info["mapped"] == info["linked"] >= 2 and info["own"] > 1000 and info["left_out"] == ["Unknown stressor X"]
+        assert bd.Method(biogenic).load() == []
+        serv = next(a for a in bd.Database(name) if a["name"] == "Services" and a["location"] == "AT")
+        x = np.linalg.solve(np.eye(4) - A, np.eye(4)[1])
+        Sm = np.array([S["CO2 - combustion - air"], S["CH4 - combustion - air"], S["PFC - air"]])
+        want = float(np.array([1.0, 29.8, 1.0]) @ Sm @ x)
+        engine.bump_background(TEST_PROJECT)
+        assert models.system_for(serv.id).score({serv.id: 1}, total) == pytest.approx(want, rel=1e-6)
+        assert _bw2calc_score(serv, total) == pytest.approx(want, rel=1e-6)
+        rice = bd.get_node(database=name + " biosphere", code="Cropland - Paddy rice")
+        coal = next(a for a in bd.Database(name) if a["name"] == "Coal power" and a["location"] == "AT")
+        amounts = [e["amount"] for e in coal.biosphere() if e.input.id == rice.id]
+        assert rice["unit"] == "square kilometer" and amounts == [pytest.approx(0.5)]
+    finally:
+        bd.Method(GWP).write(gwp)
+        for mt in (total, biogenic):
+            bd.Method(mt).deregister()
+        _drop(name, name + " biosphere", ef)
+        engine.bump_background(TEST_PROJECT)
+
+
 def test_exiobase_from_a_file_chosen_in_the_browser(world, tmp_path):
     """A page does not get the path of a chosen file: the zip is copied to the server and imported from that copy,
     which goes once the import has worked. Year and table come from Zenodo's file name; a path with quotes (as
@@ -602,7 +652,7 @@ def test_exiobase_from_a_file_chosen_in_the_browser(world, tmp_path):
     before = bd.Method(GWP).load()
     try:
         with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as cl:
-            up = lambda fname, data: cl.post("/api/exiobase/upload", params={"name": fname}, content=data)
+            up = lambda fname, data: cl.post("/api/import/upload", params={"name": fname}, content=data)
             assert up("notes.txt", b"x").status_code == 400
             assert up("IOT_2022_pxp.zip", b"not a zip").status_code == 400 and not imports._uploads
             first = Path(up("IOT_2021_pxp.zip", archive.read_bytes()).json()["path"])
@@ -629,6 +679,149 @@ def test_exiobase_from_a_file_chosen_in_the_browser(world, tmp_path):
         for d in imports._uploads:
             shutil.rmtree(d, ignore_errors=True)
         imports._uploads.clear()
+
+
+def _rex_files(root: Path) -> tuple[Path, dict]:
+    """A small REX in its own file format (MATLAB 7.3: HDF5, sparse matrices as data/ir/jc) with REX's labels: six
+    sectors with output in Austria and Brazil, one without output but with inputs (bought by AT 0), and one without
+    either (bought by BR 1). Returns the folder and the sectors' numbers."""
+    import h5py
+    import scipy.sparse as sps
+
+    from lca_wrench import rex
+
+    lab = rex.labels()
+    k, n = len(lab["sectors"]), len(lab["countries"]) * len(lab["sectors"])
+    br = [c for c, _iso in lab["countries"]].index("Brazil")
+    num = {"AT0": 0, "AT1": 1, "AT2": 2, "BR0": br * k, "BR1": br * k + 1, "BR2": br * k + 2,
+           "AT5": 5, "AT6": 6}  # AT5: no output, inputs; AT6: neither
+    A = sps.lil_matrix((n, n))
+    coef = {("AT1", "AT0"): 0.2, ("BR0", "AT0"): 0.1, ("AT2", "AT0"): 0.0004, ("AT5", "AT0"): 0.05,
+            ("AT0", "AT1"): 0.05, ("BR2", "AT1"): 0.3, ("BR1", "BR0"): 0.25, ("AT6", "BR1"): 0.1,
+            ("BR0", "BR1"): 0.4, ("BR2", "BR2"): 0.1, ("AT0", "BR2"): 0.02, ("AT1", "AT5"): 0.3,
+            ("BR0", "AT2"): 0.9, ("BR1", "AT2"): 0.6}  # AT2: inputs worth 1.5 times its output
+    for (i, j), a in coef.items():
+        A[num[i], num[j]] = a
+    x = sps.lil_matrix((n, 1))
+    E = sps.lil_matrix((9, n))
+    for key, out in (("AT0", 100.0), ("AT1", 50.0), ("AT2", 1.0), ("BR0", 80.0), ("BR1", 60.0), ("BR2", 40.0)):
+        x[num[key], 0] = out
+        for q in range(9):
+            E[q, num[key]] = out * (q + 1) * (1 + num[key] % 7) * (10.0 if q == 1 else 1.0)
+    d = root / "Year_2015_RMRIO"
+    d.mkdir(parents=True)
+
+    def write(name, M):
+        M = sps.csc_matrix(M)
+        with h5py.File(d / f"{name}.mat", "w") as h:
+            g = h.create_group(name)
+            g.attrs["MATLAB_class"] = np.bytes_(b"double")
+            g.attrs["MATLAB_sparse"] = np.uint64(M.shape[0])
+            g.create_dataset("data", data=M.data.astype(np.float64), compression="gzip")
+            g.create_dataset("ir", data=M.indices.astype(np.uint64), compression="gzip")
+            g.create_dataset("jc", data=M.indptr.astype(np.uint64), compression="gzip")
+
+    write("A_RMRIO", A)
+    write("TotalOut_RMRIO", x)
+    write("Ext_RMRIO", E)
+    return d, {"num": num, "A": A.tocsc(), "x": x.toarray().ravel(), "E": E.toarray()}
+
+
+def test_rex_footprints_main_inputs_and_remainder(world, tmp_path):
+    """REX: every sector's footprint s (I - A)^-1; its main inputs (1 % of a footprint) and the remainder make
+    that footprint in the app's own calculation (to the 7 digits Brightway stores); climate counts in the other kg CO2-eq methods too; removing
+    REX takes its methods and those factors away again."""
+    pytest.importorskip("h5py")
+    from lca_wrench import rex, sectors
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, f = _rex_files(tmp_path)
+    num, A, x, E = f["num"], f["A"], f["x"], f["E"]
+    b = rex.build(folder)
+    used = list(b["used"])
+    assert sorted(used) == sorted(num[k] for k in ("AT0", "AT1", "AT2", "BR0", "BR1", "BR2", "AT5"))  # not AT6
+    Au = A[used][:, used].toarray()
+    s_ = np.where(x[used] > 0, E[:, used] / np.where(x[used] > 0, x[used], 1), 0)
+    want = s_ @ np.linalg.inv(np.eye(len(used)) - Au)
+    assert np.allclose(b["m"], want, rtol=1e-6)
+    at0 = used.index(num["AT0"])
+    kept = set(b["rows"][b["cols"] == at0])
+    assert used.index(num["AT1"]) in kept and used.index(num["BR0"]) in kept
+    assert used.index(num["AT2"]) not in kept  # 0.04 % of each footprint: in the remainder
+    assert used.index(num["AT5"]) not in kept  # no output, no process: in the remainder
+    assert b["inflated"][used.index(num["AT2"])] and not b["inflated"][at0]
+    name, gwp0 = "REX test", bd.Method(GWP).load()
+    climate = ("REX", "Climate change", "kg CO2-Eq")
+    try:
+        info = rex.write(folder, name, 2015, str(folder))
+        assert info["sectors"] == 6 and info["countries"] == 2 and info["methods"] == 9 and info["patched_methods"] >= 1
+        assert backgrounds.kind(name) == "mrio" and models.roles()[name] == "background"
+        engine.bump_background(TEST_PROJECT)
+        acts = {(a["location"], a["name"]): a for a in bd.Database(name)}
+        sec = rex.labels()["sectors"]
+        assert set(acts) == {("AT", sec[0]), ("AT", sec[1]), ("AT", sec[2]), ("BR", sec[0]), ("BR", sec[1]),
+                             ("BR", sec[2])}
+        assert all(a["unit"] == "M.EUR" for a in acts.values()) and "inflated" in acts[("AT", sec[2])]["comment"]
+        for (loc, nm), a in acts.items():
+            j = used.index(num[f"{loc}{sec.index(nm)}"])
+            for q, (_k, _f, _u, scale, _t, mt) in enumerate(rex.INDICATORS):
+                got = models.system_for(a.id).score({a.id: 1}, mt)
+                # Brightway stores its matrices in single precision: 7 digits
+                assert got == pytest.approx(b["m"][q, j] * scale, rel=1e-6), (loc, nm, mt)
+            assert models.system_for(a.id).score({a.id: 1}, GWP) == pytest.approx(b["m"][1, j], rel=1e-6)
+        # a model buying from REX: its climate result in the project's method; the main inputs show in the sheet
+        hyb = int(models.create_process(MODEL, "Hybrid REX", "unit", "CH"))
+        models.add_exchange(hyb, acts[("BR", sec[0])].id, 0.001)
+        backgrounds.set_choice("combined", [EI, name], models.roles())
+        assert models.system().score({hyb: 1}, climate) == pytest.approx(0.001 * b["m"][1, used.index(num["BR0"])],
+                                                                         rel=1e-6)
+        sheet = s.activity(acts[("AT", sec[0])].id, climate)
+        assert {e["name"] for e in sheet["technosphere"]} == {sec[1], sec[0]}  # AT1 and BR0 (same industry name)
+        # "Other database": a Brazilian dataset finds the Brazilian sector, not a rest-of-world region
+        rows = {a.id: {"name": a["name"], "location": a["location"], "volume": a.get("production volume")}
+                for a in acts.values()}
+        S = sectors.Sectors(rows)
+        assert S.system == "ixi" and S._in_regions(S.by_code[next(iter(S.by_code))], ["BR"])
+        models.delete_process(hyb)
+        backgrounds.set_choice("auto", [], models.roles())
+        st = s.remove_background(name)
+        assert name not in bd.databases and name + " biosphere" not in bd.databases
+        assert climate not in bd.methods and sorted(bd.Method(GWP).load()) == sorted(gwp0)
+        assert name not in st["background"]["used"]
+    finally:
+        bd.Method(GWP).write(gwp0)
+        backgrounds.set_choice("auto", [], models.roles())
+        _drop(name, name + " biosphere")
+        for mt in [m for m in bd.methods if m[0] == "REX"]:
+            bd.Method(mt).deregister()
+
+
+def test_rex_import_job_from_a_zip(world, tmp_path):
+    """REX as a job in its own process, from the zip as on Zenodo (unpacked into a temporary folder); refused when the
+    file is not there or the database exists."""
+    pytest.importorskip("h5py")
+    import shutil
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, _f = _rex_files(tmp_path / "src")
+    archive = Path(shutil.make_archive(str(tmp_path / "Year_2015_RMRIO"), "zip", folder.parent, folder.name))
+    gwp0 = bd.Method(GWP).load()
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as cl:
+            body = {"name": TEST_PROJECT, "source": "rex", "path": str(archive)}
+            assert cl.post("/api/import/start", json={**body, "path": str(tmp_path / "nope.zip")}).status_code == 400
+            st = _wait(cl, cl.post("/api/import/start", json=body).json())
+            assert st["state"] == "fertig", st
+            r = st["result"]
+            assert r["database"] == "REX 2015" and r["sectors"] == 6 and r["countries"] == 2 and r["inflated"] == 1
+            assert "REX 2015" in bd.databases and "REX 2015 biosphere" in bd.databases
+            assert cl.post("/api/import/start", json=body).status_code == 400  # exists already
+            assert cl.get("/api/import/options").json()["rex"] is True
+    finally:
+        bd.Method(GWP).write(gwp0)
+        _drop("REX 2015", "REX 2015 biosphere")
+        for mt in [m for m in bd.methods if m[0] == "REX"]:
+            bd.Method(mt).deregister()
 
 
 def test_other_database_scores_a_scenario_not_in_the_calculation(world):

@@ -16,3 +16,5 @@ uvicorn[standard]>=0.29
 sentier-brightway @ https://github.com/sentier-dev/sentier-brightway/archive/f48908503f7c2d51dfb3c12a1a75c5c44ebf5558.zip
 # importing ecoinvent as in the Activity Browser (lca_wrench/ecoinvent.py): an ecoinvent account or a local 7z file
 ecoinvent_interface>=3.1
+# REX, the resolved EXIOBASE (lca_wrench/rex.py): its MATLAB files are HDF5
+h5py>=3.8

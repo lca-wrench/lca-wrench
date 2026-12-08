@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -29,6 +30,7 @@ import tempfile
 import threading
 import time
 import uuid
+import zipfile
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,14 +38,14 @@ from pathlib import Path
 import bw2data as bd
 from bw2data.project import ProjectDataset
 
-from . import bafu2026, ecoinvent, exiobase, scenarios
+from . import bafu2026, ecoinvent, exiobase, rex, scenarios
 from . import service as s
 from .i18n import _, msg, render
 
 log = logging.getLogger("lca_wrench")
 
-SOURCES = ("bafu2026", "ecoinvent-account", "ecoinvent-files", "premise", "premise-setup", "exiobase")
-EXTERNAL = ("premise", "premise-setup", "exiobase")
+SOURCES = ("bafu2026", "ecoinvent-account", "ecoinvent-files", "premise", "premise-setup", "exiobase", "rex")
+EXTERNAL = ("premise", "premise-setup", "exiobase", "rex")
 
 
 @dataclass
@@ -71,16 +73,17 @@ def running() -> Job | None:
     return next((j for j in JOBS.values() if j.state == "läuft"), None)
 
 
-# An EXIOBASE file chosen in the browser: a web page does not get the path of a file, so the file (0.6 to 1 GB) is
-# copied into a temporary folder of its own and imported from there (api.post_exiobase_upload). The folder goes once
-# its import has worked, when another file is chosen, or after a day; until then a failed import can be retried.
+# An EXIOBASE or REX file chosen in the browser: a web page does not get the path of a file, so the file (EXIOBASE 0.6
+# to 1 GB, REX 4.9 GB) is copied into a temporary folder of its own and imported from there (api.post_import_upload).
+# The folder goes once its import has worked, when another file is chosen, or after a day; until then a failed import
+# can be retried.
 UPLOAD_PREFIX = "lca-wrench-exiobase-upload-"
-MAX_UPLOAD = 4 * 1024**3
+MAX_UPLOAD = 8 * 1024**3
 _uploads: list[Path] = []
 
 
 def upload_folder() -> Path:
-    """A new temporary folder for a chosen EXIOBASE file; earlier ones of this app go first, as do stale ones."""
+    """A new temporary folder for a chosen EXIOBASE or REX file; earlier ones of this app go first, as do stale ones."""
     if running():  # an import may be reading one of them
         raise ValueError(_("Es läuft schon ein Import. Bitte warten, bis er fertig ist."))
     for d in _uploads:
@@ -120,7 +123,8 @@ def options() -> dict:
     """What the dialog for a new project (or a database added to the open one) can offer on this computer."""
     out = {"bafu2026": bafu2026.available(), "ecoinvent": ecoinvent.available(),
            "ecoinvent_login": ecoinvent.saved_login(), "system_models": list(ecoinvent.SYSTEM_MODELS),
-           "exiobase_versions": list(exiobase.VERSIONS), "exiobase_years": exiobase.YEARS}
+           "exiobase_versions": list(exiobase.VERSIONS), "exiobase_years": exiobase.YEARS,
+           "rex": rex.available(), "rex_years": rex.YEARS}
     c = scenarios.constants()  # a separate process, the first time a few seconds: outside the lock
     av = scenarios.offered(c)  # asks Zenodo which scenario files there are: outside the lock too
     if not s.LOCK.acquire(timeout=1.0):  # an import holds it: the basic options are enough to show its progress
@@ -281,6 +285,13 @@ _PHASES = {
     "download": msg("EXIOBASE herunterladen (Zenodo, 0.6 bis 1 GB) …"),
     "read": msg("EXIOBASE lesen (mehrere Minuten) …"),
     "methods": msg("Wirkungsmethoden um die EXIOBASE-Flüsse ergänzen …"),
+    "rex-download": msg("REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …"),
+    "rex-unpack": msg("REX auspacken (5.6 GB) …"),
+    "rex-read": msg("REX lesen: die Tabelle mit 30'807 Sektoren (etwa eine Minute) …"),
+    "rex-footprints": msg("Fussabdrücke aller Sektoren berechnen (1 bis 2 Minuten) …"),
+    "rex-inputs": msg("Die wichtigsten Inputs jedes Sektors bestimmen (etwa eine Minute) …"),
+    "rex-write": msg("REX-Datenbank schreiben …"),
+    "rex-methods": msg("REX-Methoden schreiben, Klimamethoden um die REX-Flüsse ergänzen …"),
 }
 
 
@@ -290,6 +301,10 @@ def _start_external(name: str, source: str, opts: dict) -> dict:
     if source == "premise-setup":
         cmds = scenarios.setup_command()
         task, env = None, None
+    elif source == "rex":
+        task = _rex_task(name, opts)
+        cmds = [[sys.executable, "-m", "lca_wrench.rex"]]
+        env = None
     elif source == "premise":
         task = scenarios.plan(opts, roles)
         if opts.get("remember") and opts.get("key"):
@@ -331,6 +346,52 @@ def _exiobase_task(name: str, opts: dict, roles: dict) -> dict:
             raise ValueError(_("Eine Datenbank «{name}» gibt es schon.", name=n))
     return {"project": name, "path": path or None, "version": version, "year": year, "system": system, "name": db,
             "biosphere": bio}
+
+
+def _memory_gb() -> float | None:
+    try:
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1024**3
+    except (AttributeError, ValueError, OSError):  # Windows: no sysconf
+        return None
+
+
+def _rex_task(name: str, opts: dict) -> dict:
+    """REX from Zenodo (2015) or from a file Year_….zip or its unpacked folder; checks memory and disk first."""
+    if not rex.available():
+        raise ValueError(_("Für REX fehlt das Paket h5py. Installiere LCA Wrench neu (Installationsskript), dann ist "
+                           "es dabei."))
+    gb = _memory_gb()
+    if gb is not None and gb < 6:  # REX 2015 needed 2.8 GB at its peak; next to the app and the system, 8 GB manage
+        raise ValueError(_("REX braucht beim Import etwa 3 GB Arbeitsspeicher; dieser Computer hat {n} GB.",
+                           n=round(gb)))
+    path = (opts.get("path") or "").strip().strip("\"'").strip()
+    if path:
+        p = Path(path).expanduser()
+        if not p.exists():
+            raise ValueError(_("Datei oder Ordner nicht gefunden: {path}", path=path))
+        m = re.search(r"Year_(\d{4})_RMRIO", str(p))
+        year = int(m[1]) if m else None
+        need = 0.0
+        if p.is_file():  # unpacked into a temporary folder (the HDF5 files need random access)
+            try:
+                with zipfile.ZipFile(p) as z:
+                    need = sum(i.file_size for i in z.infolist() if i.filename.endswith(".mat")) * 1.05 / 1e9
+            except (zipfile.BadZipFile, OSError):
+                raise ValueError(_("«{name}» ist keine zip-Datei.", name=p.name))
+    else:
+        year = int(opts.get("year") or 0)
+        if year not in rex.YEARS:
+            raise ValueError(_("Bitte ein Jahr von REX wählen, oder eine Datei angeben."))
+        need = 11.0
+    free = shutil.disk_usage(tempfile.gettempdir()).free / 1e9
+    if free < need:
+        raise ValueError(_("REX braucht beim Import etwa {need} GB freien Speicherplatz; frei sind {free} GB.",
+                           need=round(need, 1), free=round(free, 1)))
+    db = (opts.get("db_name") or "").strip() or rex.default_name(year)
+    for n in (db, db + " biosphere"):
+        if n in bd.databases:
+            raise ValueError(_("Eine Datenbank «{name}» gibt es schon.", name=n))
+    return {"project": name, "path": path or None, "year": year, "name": db}
 
 
 def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict | None) -> None:
@@ -387,7 +448,7 @@ def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict 
                 s.acknowledge()
         except Exception:
             log.exception("Cleaning up after %s failed", job.source)
-        if job.source == "exiobase" and not error and task and task.get("path"):
+        if job.source in ("exiobase", "rex") and not error and task and task.get("path"):
             drop_upload(task["path"])  # imported: the copy of a chosen file is not needed any more
         job.result = result if not error else None
         job.error = error

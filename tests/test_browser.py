@@ -818,7 +818,7 @@ def test_11e_exiobase_file_chosen_in_the_dialog(page, tmp_path):
     page.check("input[name=exioMode][value=file]")
     expect(page.locator("#exioPick")).to_contain_text("Keine Datei gewählt")
     page.click("#nprjForm button[type=submit]")
-    expect(page.locator("#toast")).to_contain_text("Bitte die Datei IOT_")
+    expect(page.locator("#toast")).to_contain_text("Bitte die Datei wählen")
     path = tmp_path / "IOT_2022_pxp.zip"
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("IOT_2022_pxp/A.txt", "0\t" * 200_000)
@@ -832,6 +832,12 @@ def test_11e_exiobase_file_chosen_in_the_dialog(page, tmp_path):
     try:
         assert copy.read_bytes() == path.read_bytes() and copy.parent != path.parent
         assert page.locator("input[data-np=path]").input_value() == ""
+        # REX: the same file block, its own file name; the download is 2015
+        page.check("input[name=nprjSrc][value=rex]")
+        expect(page.locator("#dlg")).to_contain_text("189 Länder")
+        expect(page.locator("#dlg")).to_contain_text("Herunterladen von Zenodo (2015, 4.9 GB)")
+        page.check("input[name=exioMode][value=file]")
+        expect(page.locator("#dlg")).to_contain_text("Datei Year_2015_RMRIO.zip oder ausgepackter Ordner")
     finally:
         page.click("#dlg [data-act=dlg-close]")
         shutil.rmtree(copy.parent, ignore_errors=True)

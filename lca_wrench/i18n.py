@@ -270,10 +270,27 @@ EN = {
     "Das Projekt «{name}» hat schon Daten. Importiert wird nur in ein neues oder leeres Projekt; wähle einen anderen Namen.": "The project “{name}” already has data. Imports go only into a new or empty project; choose another name.",
     "Datei nicht gefunden: {path}": "File not found: {path}",
     "Datei oder Ordner nicht gefunden: {path}": "File or folder not found: {path}",
-    "Bitte die Datei IOT_….zip von EXIOBASE wählen, oder den Pfad des ausgepackten Ordners eingeben.":
-        "Please choose the EXIOBASE file IOT_….zip, or type the path of the unpacked folder.",
-    "«{name}» ist keine zip-Datei. Bitte die Datei IOT_….zip von EXIOBASE wählen.":
-        "“{name}” is not a zip file. Please choose the EXIOBASE file IOT_….zip.",
+    "Bitte die zip-Datei wählen (EXIOBASE: IOT_….zip, REX: Year_….zip), oder den Pfad des ausgepackten Ordners "
+    "eingeben.": "Please choose the zip file (EXIOBASE: IOT_….zip, REX: Year_….zip), or type the path of the unpacked "
+                 "folder.",
+    "«{name}» ist keine zip-Datei.": "“{name}” is not a zip file.",
+    "Für REX fehlt das Paket h5py. Installiere LCA Wrench neu (Installationsskript), dann ist es dabei.":
+        "REX needs the package h5py. Install LCA Wrench again (installation script), then it is there.",
+    "REX braucht beim Import etwa 3 GB Arbeitsspeicher; dieser Computer hat {n} GB.":
+        "REX needs about 3 GB of memory during the import; this computer has {n} GB.",
+    "Bitte ein Jahr von REX wählen, oder eine Datei angeben.": "Please choose a year of REX, or give a file.",
+    "REX braucht beim Import etwa {need} GB freien Speicherplatz; frei sind {free} GB.":
+        "REX needs about {need} GB of free disk space during the import; {free} GB are free.",
+    "REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …": "Downloading REX (Zenodo, 4.9 GB, 5 to 20 minutes) …",
+    "REX auspacken (5.6 GB) …": "Unpacking REX (5.6 GB) …",
+    "REX lesen: die Tabelle mit 30'807 Sektoren (etwa eine Minute) …":
+        "Reading REX: the table of 30,807 sectors (about a minute) …",
+    "Fussabdrücke aller Sektoren berechnen (1 bis 2 Minuten) …": "Calculating the footprints of all sectors (1 to 2 minutes) …",
+    "Die wichtigsten Inputs jedes Sektors bestimmen (etwa eine Minute) …":
+        "Finding the main inputs of every sector (about a minute) …",
+    "REX-Datenbank schreiben …": "Writing the REX database …",
+    "REX-Methoden schreiben, Klimamethoden um die REX-Flüsse ergänzen …":
+        "Writing the REX methods, adding the REX flows to the climate methods …",
     "Datenbank schreiben (mehrere Minuten) …": "Writing the database (several minutes) …",
     "Datensätze lesen und verknüpfen (mehrere Minuten) …": "Reading and linking the datasets (several minutes) …",
     "Diesen Auftrag gibt es nicht (mehr).": "This job does not exist (any more).",

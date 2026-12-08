@@ -39,6 +39,7 @@ dependencies = [
   "fastapi>=0.110",
   "uvicorn[standard]>=0.29",
   "ecoinvent_interface>=3.1",
+  "h5py>=3.8",
   "sentier-brightway @ https://github.com/sentier-dev/sentier-brightway/archive/f48908503f7c2d51dfb3c12a1a75c5c44ebf5558.zip",
 ]
 

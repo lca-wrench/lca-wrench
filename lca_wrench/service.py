@@ -211,7 +211,8 @@ def remove_background(name: str) -> dict:
     if imports.running():
         raise ValueError(_("Es läuft ein Import. Bitte warten, bis er fertig ist."))
     bio = name + " biosphere"
-    own_bio = backgrounds.kind(name) == "mrio" and str((bd.databases.get(bio) or {}).get("format", "")).startswith("EXIOBASE")
+    own_bio = backgrounds.kind(name) == "mrio" and str((bd.databases.get(bio) or {}).get("format", "")).startswith(
+        ("EXIOBASE", "REX"))
     users = set(models._external_users(name))
     if own_bio:
         users |= set(models._external_users(bio)) - {name}
@@ -240,7 +241,8 @@ def remove_background(name: str) -> dict:
 
 
 def _strip_methods(bio: str) -> int:
-    """Take the flows of database `bio` out of every method (the reverse of the EXIOBASE import's last step)."""
+    """Take the flows of database `bio` out of every method (the reverse of the EXIOBASE and REX imports' last step);
+    a method made of nothing else (REX's own) goes."""
     ids = {i for (i,) in AD.select(AD.id).where(AD.database == bio).tuples()}
     mine = lambda key: key in ids if isinstance(key, int) else tuple(key)[0] == bio  # noqa: E731
     n = 0
@@ -249,7 +251,10 @@ def _strip_methods(bio: str) -> int:
         data = m.load()
         keep = [row for row in data if not mine(row[0])]
         if len(keep) != len(data):
-            m.write(keep)
+            if keep:
+                m.write(keep)
+            else:
+                m.deregister()
             n += 1
     return n
 

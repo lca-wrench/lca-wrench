@@ -7,11 +7,13 @@ EXIOBASE and materials in kg from ecoinvent (hybrid LCA). The table is dense (ab
 zero), so the engine solves it with a dense LU (engine.BlockSolver), about 0.8 GB of memory.
 
 Source: the zip from Zenodo (IOT_<year>_pxp.zip or _ixi.zip, 0.6 to 1 GB), a downloaded file, or the unpacked
-folder. bw2io links the emissions to the project's biosphere by name and compartment; flows without a counterpart
-there go into a biosphere database of their own (`<name> biosphere`). Unlike bw2io's own import, an emission that
-cannot be linked at all is left out and counted instead of breaking the import. bw2io adds the factors of two
-EXIOBASE flows (PFC and HFC, given in CO2-eq) to every method in kg CO2-eq; this happens last, and is undone if the
-import fails.
+folder. bw2io links the emissions to the chosen flow list by ecoinvent's name and compartment. A list with other
+names (the EF 3.1 reference flows of BAFU 2026, ef-3.1-biosphere: "Carbon Dioxide (fossil)") is reached through the
+flow mapping ecoinvent ↔ EF 3.1 (flowmap.py, `_link`). Flows without a counterpart there go into a biosphere database
+of their own (`<name> biosphere`), in EXIOBASE's units. An emission that is not in bw2io's table at all is left out
+and counted instead of breaking the import. As bw2io, two EXIOBASE flows (PFC and HFC, given in CO2-eq) count 1 in
+every method in kg CO2-eq (any spelling, `climate_methods`), except the parts biogenic and land use; this happens
+last, and is undone if the import fails.
 
 Runs as a separate process (python -m lca_wrench.exiobase, task as JSON on stdin), so the app stays usable.
 """
@@ -58,6 +60,7 @@ def write(path, name: str, biosphere: str) -> dict:
     bd.databases.load()
     new_bio = _new_biosphere(ex, name)
     add_biosphere_ids(ex.biosphere_correspondence, [new_bio, biosphere])
+    linked = _link(ex.biosphere_correspondence, new_bio, biosphere)
     ex.write_activities_as_database()
     add_product_ids(ex.products, name)
     products = {(o["name"], o["location"]): o["id"] for o in ex.products}
@@ -90,7 +93,7 @@ def write(path, name: str, biosphere: str) -> dict:
     say("phase", "methods")
     bd.methods.load()
     patched = _patch_methods(new_bio)
-    return {"database": name, "biosphere": new_bio, "sectors": len(products), "flows": len(flows),
+    return {"database": name, "biosphere": new_bio, "sectors": len(products), "flows": len(flows), **linked,
             "left_out": sorted(left_out), "patched_methods": patched}
 
 
@@ -111,24 +114,101 @@ def _new_biosphere(ex, name: str) -> str:
     return bio
 
 
+def _link(correspondence, new_bio: str, biosphere: str) -> dict:
+    """Completes bw2io's linking (add_biosphere_ids: ecoinvent's name and compartment in the chosen list, else the
+    EXIOBASE name in its own list, without sub-compartment only).
+
+    In a list with other names than ecoinvent's (ef-3.1-biosphere) bw2io finds nothing: the emissions end on EXIOBASE's
+    own flows, which no method knows, or, with a sub-compartment, nowhere. Every flow bw2io has given an ecoinvent name
+    but did not find in the chosen list goes through the flow mapping ecoinvent ↔ EF 3.1 instead: ecoinvent's name,
+    compartment and unit lead to an EF 3.1 flow, found in the chosen list by its UUID (same unit, so bw2io's scale
+    factor stays). What is still without a counterpart goes on its own flow, in EXIOBASE's unit (scale 1: bw2io
+    scales those to ecoinvent's unit, e.g. land in km² by 10⁶, while the flow keeps km²).
+    Returns {"linked": flows in the chosen list, "mapped": of them through the mapping, "own": on own flows}."""
+    from bw2data.backends import ActivityDataset as AD
+    from bw2io.strategies.exiobase import get_categories
+
+    from .flowmap import UNITS, _by_source
+
+    own = dict(AD.select(AD.code, AD.id).where(AD.database == new_bio).tuples())
+    own_ids = set(own.values())
+    by, _contexts = _by_source()
+    uuid = {}
+    for o in correspondence:
+        name = (o.get("ecoinvent name") or "").strip().lower()
+        if not name or o.get("id") not in (None, *own_ids):
+            continue
+        cats = tuple(str(c).strip().lower() for c in get_categories(o))
+        contexts = [cats] if len(cats) > 1 else [(cats[0], "unspecified"), cats]
+        unit = "m2*year" if name.startswith("occupation, ") else UNITS.get(o["ecoinvent unit"].lower(),
+                                                                             o["ecoinvent unit"])
+        hit = next((by[(name, c, unit)] for c in contexts if (name, c, unit) in by), None)
+        if hit:
+            uuid[o["exiobase name"]] = hit["uuid"]
+    found = dict(AD.select(AD.code, AD.id).where((AD.database == biosphere) & (AD.code << sorted(set(uuid.values()))))
+                 .tuples()) if uuid else {}
+    mapped = 0
+    for o in correspondence:
+        if found.get(uuid.get(o["exiobase name"])):
+            o["id"] = found[uuid[o["exiobase name"]]]
+            mapped += 1
+        elif o.get("id") is None and o["exiobase name"] in own:
+            o["id"] = own[o["exiobase name"]]
+        if o.get("id") in own_ids:
+            o["scale factor"] = 1
+    ids = {o["id"] for o in correspondence if o.get("id") is not None} - own_ids
+    in_list = set(AD.select(AD.id).where((AD.database == biosphere) & (AD.id << sorted(ids))).tuples()) if ids else set()
+    return {"linked": sum((o.get("id"),) in in_list for o in correspondence), "mapped": mapped,
+            "own": sum(o.get("id") in own_ids for o in correspondence)}
+
+
+def climate_methods(skip=("biogenic", "land use", "land-use", "luluc")) -> list[tuple]:
+    """The methods in kg CO2-eq, in any spelling ("kg CO2-Eq" in ecoinvent's methods, "kg CO2 eq" in sentier's EF
+    3.1), except those for a part of the climate impact that a flow of total greenhouse gases does not belong to
+    (`skip` in the method's name)."""
+    import re
+
+    import bw2data as bd
+
+    return [mt for mt, meta in bd.methods.items()
+            if re.sub(r"[\s\-_.]+", "", str(meta.get("unit") or "").lower()) == "kgco2eq"
+            and not any(w in " ".join(map(str, mt)).lower() for w in skip)]
+
+
 _BACKUP: dict = {}
 
 
 def _patch_methods(new_bio: str) -> int:
-    """bw2io's step: the PFC and HFC flows of EXIOBASE (in kg CO2-eq) count 1 in every method in kg CO2-eq."""
+    """bw2io's step: the PFC and HFC flows of EXIOBASE (in kg CO2-eq) count 1 in every method in kg CO2-eq
+    (climate_methods: not in its biogenic and land use parts, which bw2io patches too)."""
     import bw2data as bd
 
     have = {a["code"] for a in bd.Database(new_bio)}
     add = [((new_bio, f), 1) for f in ("PFC (CO2-eq)", "HFC (CO2-eq)") if f in have]
     n = 0
-    for mt, meta in list(bd.methods.items()):
-        if meta.get("unit") == "kg CO2-Eq" and add:
-            m = bd.Method(mt)
-            data = m.load()
-            _BACKUP[mt] = list(data)
-            m.write(list(data) + add)
+    for mt in climate_methods() if add else []:
+        data = add_factors(mt, add)
+        if data is not None:
+            _BACKUP[mt] = data
             n += 1
     return n
+
+
+def add_factors(method: tuple, add: list) -> list | None:
+    """Adds rows to a method; returns its earlier rows, or None when Brightway cannot write it because it names a flow
+    that is gone (a database deleted after the method was made). bw2data has then stored the rows without processing
+    them, so the earlier rows go back the same way, and the method stays as it was."""
+    import bw2data as bd
+    from bw2data.errors import UnknownObject
+
+    m = bd.Method(method)
+    data = list(m.load())
+    try:
+        m.write(data + add)
+    except UnknownObject:
+        m.write(data, process=False)
+        return None
+    return data
 
 
 def _undo_methods() -> None:

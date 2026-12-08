@@ -21,7 +21,7 @@ shows "This project is still empty" with the same imports. Code: `lca_wrench/imp
 | BAFU 2026 with EF 3.1 | sentier-brightway, see below |
 | ecoinvent with account | bw2io `import_ecoinvent_release` as in Activity Browser 3: log in with your own ecoinvent account; "Log in and show versions" lists what the account may download; download (about 1 GB, then in the cache of ecoinvent_interface), biosphere, datasets, methods from the LCIA file of the version |
 | ecoinvent from files | the same bw2io function with files downloaded from ecoinvent.org: `ecoinvent 3.x_<model>_ecoSpold02.7z` (or the unpacked folder) and, for the methods, `ecoinvent 3.x_LCIA_implementation.7z` (or the `.xlsx` from it). LCA Wrench reads version and system model from the file name |
-| premise, EXIOBASE | "Add a database", see below |
+| premise, EXIOBASE, REX | "Add a database", see below |
 
 LCA Wrench has been tested with real ecoinvent data by one of the authors; ecoinvent data cannot be redistributed, so
 the automated tests use the free BAFU data and a miniature ecoinvent-shaped test database (`tests/ecoinvent_mini.py`).
@@ -184,10 +184,22 @@ years between 2005 and 2100. Each year becomes a database of its own, for exampl
 industry × industry, 0.6 to 1 GB) or from a file or folder already downloaded (`lca_wrench/exiobase.py`, bw2io's
 importer, as a separate process). About 200 products in 49 regions in million euro, with emissions and resources.
 
-- Emissions are linked to a biosphere database of the project chosen in the dialog (best ecoinvent's) by name and
-  compartment; bw2io's table of EXIOBASE flows becomes `<name> biosphere`. Unlike bw2io's own import, a flow that cannot
-  be linked at all is left out and counted instead of breaking the import, the PFC and HFC flows (given in CO₂-eq) are
-  linked under the names bw2io gives them, and the new biosphere is marked as such.
+- Emissions are linked to a biosphere database of the project chosen in the dialog. bw2io's table gives each EXIOBASE
+  flow an ecoinvent name and compartment, found directly in ecoinvent's list. EF 3.1's reference list (BAFU 2026,
+  `ef-3.1-biosphere`) has other names ("Carbon Dioxide (fossil)"), so there the ecoinvent name, compartment and unit go
+  through the flow mapping ecoinvent ↔ EF 3.1 ([flow-mapping.md](flow-mapping.md)) to an EF flow, found by its UUID: 444 of
+  EXIOBASE's 1,113 flows, among them CO₂, CH₄, N₂O, particulates, NH₃, NOₓ, SO₂, metals, land occupation and blue
+  water, characterized by every EF 3.1 category (checked on a BAFU 2026 project). Until this fix (0.1.0 and 0.2.0) no
+  flow was linked to the EF list: the emissions stayed on EXIOBASE's own flows, which no method knows, and an EXIOBASE
+  imported that way gives 0 in every EF method (remove it under Start and import it again). bw2io's table of EXIOBASE
+  flows becomes `<name> biosphere`; a flow without a counterpart in the chosen list stays there, in EXIOBASE's unit
+  (bw2io would scale land in km² and water in Mm³ by 10⁶ to ecoinvent's units while the flow keeps EXIOBASE's unit).
+  Unlike bw2io's own import, a flow that is not in bw2io's table is left out and counted instead of breaking the
+  import, the PFC and HFC flows (given in CO₂-eq) are linked under the names bw2io gives them, and the new biosphere is
+  marked as such.
+- PFC and HFC count 1 in every method in kg CO₂-eq, in any spelling of the unit ("kg CO2-Eq" in ecoinvent's methods,
+  "kg CO2 eq" in EF 3.1; before, only the first), except the parts biogenic and land use. A method that names a flow
+  which no longer exists cannot be written by Brightway; it is left as it is instead of breaking the import.
 - bw2io's step that adds those two flows to every method in kg CO₂-eq (factor 1) runs last and is undone if the import
   fails. This changes existing methods of the project.
 - **Hybrid LCA:** a model can take inputs in million euro from EXIOBASE next to inputs in kg or kWh from ecoinvent
@@ -201,12 +213,69 @@ importer, as a separate process). About 200 products in 49 regions in million eu
 - **Tests:** a 2-region, 2-sector table in EXIOBASE's file format: import in the app and as a job, dense solver against a
   hand calculation and bw2calc, a hybrid model. Not run with the real EXIOBASE tables here.
 
+## REX (resolved EXIOBASE)
+
+"Add a database", **REX**: the resolved EXIOBASE of Cabernard & Pfister (2021), 189 countries × 163 industries in
+million euro, downloaded from Zenodo (2015, 4.9 GB, md5 checked) or from `Year_<year>_RMRIO.zip` or its unpacked
+folder (`lca_wrench/rex.py`, as a separate process; other years of the same record have the same files). REX carries
+nine indicators per sector instead of emissions: material extraction, climate change (kg CO₂-eq), particulate matter
+health impacts (DALY), water stress (m³ H₂O-eq), land-use related biodiversity loss (global PDF), value added,
+workforce, blue water consumption and land use. The labels (countries with ISO codes, industries) come with the app
+(`lca_wrench/data/rex/rex.json`); the MATLAB files are HDF5, read with h5py.
+
+- **Why not like EXIOBASE:** REX 2015 has 587 million coefficients (62 % of a 30,807 × 30,807 matrix). As a full table
+  it needs 3.8 GB in single precision and 7.6 GB in double, more than a laptop can spare next to the app for every
+  calculation. So the import does the matrix work once, in its own process: the footprint of every sector,
+  m = s (I − A)⁻¹, as the power series s + sA + sA² + … (2015: 119 terms to a relative change below 10⁻¹⁰). The import
+  of 2015 from the unpacked folder took 100 s and 2.8 GB of memory on an Apple M-series laptop; from the zip, unpacking
+  (5.6 GB on disk, removed afterwards) comes on top.
+- **What is stored:** each sector with output (2015: 23,939) is a process of 1 million euro with its own indicators,
+  its main inputs from other sectors (each at least 1 % of one of its footprints, at most 50; 2015: 36.5 on average,
+  874,637 in all) and the rest of its supply chain as one flow per indicator ("…, rest of the supply chain": the
+  footprint minus its own indicators minus the main inputs' footprints). The remainder makes every sector's result
+  REX's footprint (to the 7 digits Brightway stores), and contribution analysis and Sankey follow the supply chain
+  along the main inputs. In 2015 the main inputs and the sector's own indicators explain 69 % (land use) to 83 %
+  (value added) of a footprint (median per indicator), the remainder the rest. The table is solved with the sparse LU like a process database
+  (2015: the first result about 40 s, of which 24 s the factorization, 0.6 GB; then instant. The fastest of five
+  orderings tried: column orderings take 180 to 200 s).
+- **Methods:** one per indicator, family "REX", with both flows of the indicator at 1. The climate flows also count 1 in
+  every other method in kg CO₂-eq, any spelling (as EXIOBASE's PFC and HFC), so a hybrid model gets its whole climate
+  result in the project's climate method; not in the parts fossil, biogenic and land use, as REX's flow is the total.
+  Undone if the import fails.
+- **Checks in the import:** the footprints of the world's final demand (Y_RMRIO) against the indicators of all sectors
+  with output: 2015 98.5 % (blue water) to 99.9 % (value added); material 99.8, climate 99.9, particulate matter 99.9,
+  water stress 98.8, biodiversity 99.6, workforce 99.7, land use 99.4 %. The gap: REX lists inputs from 3,097 sectors
+  without output, which carry no footprint. (6,868 sectors have no output; 3,182 of them carry indicators, which no
+  footprint can include: up to 1.1 % of the world total, for blue water.) Value added per euro is 1.000 (median), as
+  it must be in a closed world table.
+- **Notes on the data:** about 4,500 small sectors of REX 2015 buy inputs worth more than their output (sums of the input
+  coefficients up to several hundred); their footprint per euro is inflated, and their process says so in its comment.
+  Former USSR and the Netherlands Antilles get the former codes SU and AN.
+- **Regionalized methods:** REX's indicators are flows of its own list, which only the REX methods and (climate) the
+  project's climate methods characterize. Methods with factors by location (AWARE, EF 3.1 water use with country
+  factors, LC-IMPACT, GLAM) give 0 for REX sectors, and an EF 3.1 single score of a REX sector is marked incomplete
+  (only climate change is covered). REX's own water stress and biodiversity indicators are regionalized within REX,
+  finer than by country: per m³ of blue water, water stress differs between the sectors of one country (median
+  spread 1.4 times the country's mean), biodiversity loss per m²a even more (median 2.7 times). Linking blue water
+  and land to the project's flows would not be enough: factors by location follow a process's location, and the
+  rest of a sector's supply chain (2015: median 27 % of the blue water and 31 % of the land footprint) lies to
+  95 % (median) outside the sector's country. Valued at the buyer's country the sectors' results would be off by
+  27 % (water) and 22 % (land) in the median, at the world average by 11 % and 27 %; with the rest split by origin
+  country (one process per country, each origin with at least 1 % of a sector's rest; 0.47 and 0.50 million inputs)
+  by 3.7 % and 2.0 % (99th percentile 11 % and 12 %). Measured with country factors implied by REX (water stress per
+  m³, biodiversity loss per m²a), against the exact result by origin country.
+- **Other database** finds the sector of the dataset's own country in REX (not a rest-of-world region as in EXIOBASE).
+- **Tests:** a table in REX's own file format with its labels (seven sectors): footprints against a matrix inverse,
+  main inputs and remainder, the app's calculation of every indicator, a hybrid model, "Other database", removal, and
+  the import as a job from a zip. The real 2015 file was imported with the same code (see above for its numbers), and
+  the app's results for six sectors (all nine indicators) matched the import's footprints to 5·10⁻⁸.
+
 ## Removing an added database
 
-Under Start, "Remove an added database" lists the databases LCA Wrench added itself: premise scenarios and EXIOBASE
-(marked in the database's metadata). Removing one is refused while a model or another database uses it. EXIOBASE takes
-its own biosphere database (`<name> biosphere`), the two factors its import added to the methods, and its matrix file
-along. It cannot be undone; the database can be imported again. ecoinvent, BAFU and databases from elsewhere cannot be
+Under Start, "Remove an added database" lists the databases LCA Wrench added itself: premise scenarios, EXIOBASE and
+REX (marked in the database's metadata). Removing one is refused while a model or another database uses it. EXIOBASE
+and REX take their own biosphere database (`<name> biosphere`), the factors their import added to the methods (REX:
+also its own methods, when no other REX database is left in them), and their matrix file along. It cannot be undone; the database can be imported again. ecoinvent, BAFU and databases from elsewhere cannot be
 removed in the app. Checked in `tests/test_backgrounds.py`.
 
 ## Repairing an empty database list
@@ -247,6 +316,7 @@ The test data in `tests/` are made up. When publishing results, cite what was us
 | Ecological scarcity 2021 (UBP) | FOEN (2021): Swiss Eco-Factors 2021 according to the Ecological Scarcity Method. Federal Office for the Environment, Bern, Environmental studies no. 2121. |
 | ecoinvent | Wernet, G. et al. (2016): The ecoinvent database version 3 (part I): overview and methodology. Int J Life Cycle Assess 21(9), 1218–1230. https://doi.org/10.1007/s11367-016-1087-8 |
 | EXIOBASE 3 (CC BY-SA 4.0) | Stadler, K. et al. (2018): EXIOBASE 3: Developing a time series of detailed environmentally extended multi-regional input-output tables. J Ind Ecol 22(3), 502–515. https://doi.org/10.1111/jiec.12715 |
+| REX (CC BY 4.0) | Cabernard, L., Pfister, S. (2021): A highly resolved MRIO database for analyzing environmental footprints and Green Economy Progress. Sci Total Environ 755, 142587. https://doi.org/10.1016/j.scitotenv.2020.142587. Data: https://doi.org/10.5281/zenodo.3993659 |
 | premise | Sacchi, R. et al. (2022): PRospective EnvironMental Impact asSEment (premise). Renew Sustain Energy Rev 160, 112311. https://doi.org/10.1016/j.rser.2022.112311 |
 | Regionalization layer (CC BY 4.0) | Sonderegger, T., Pfister, S., Oberschelp, C. (2020): Layer for regionalized LCA data (LCI) and characterization factors (LCIA). Mendeley Data, v2. https://doi.org/10.17632/8zxc3kzwxj.2 |
 | PM health impacts by unit | Oberschelp, C., Pfister, S., Hellweg, S. (2020): Globally regionalized monthly life cycle impact assessment of particulate matter. Environ Sci Technol 54(24), 16028–16038. https://doi.org/10.1021/acs.est.0c05691 |

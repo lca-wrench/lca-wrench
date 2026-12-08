@@ -218,10 +218,10 @@ function newProjectHtml() {
     const running = j.state === 'läuft';
     return `<div class="dlghead"><h2>${title}</h2>${running ? '' : closeBtn()}</div>
       ${running ? `<p class="busy" role="status">${esc(j.phase)} <span class="num">${j.seconds} s</span></p>
-        <p class="muted" style="font-size:13.5px">${['premise', 'premise-setup', 'exiobase'].includes(j.source)
-          ? t('Das läuft in einem eigenen Prozess. Du kannst dieses Fenster schliessen und weiterarbeiten; die neuen Datenbanken erscheinen, wenn es fertig ist. premise braucht 15 bis 60 Minuten, EXIOBASE 10 bis 30.')
+        <p class="muted" style="font-size:13.5px">${['premise', 'premise-setup', 'exiobase', 'rex'].includes(j.source)
+          ? t('Das läuft in einem eigenen Prozess. Du kannst dieses Fenster schliessen und weiterarbeiten; die neuen Datenbanken erscheinen, wenn es fertig ist. premise braucht 15 bis 60 Minuten, EXIOBASE 10 bis 30, REX 15 bis 40.')
           : t('Bitte dieses Fenster offen lassen. Solange der Import läuft, wartet LCA Wrench mit allem anderen. ecoinvent braucht 10 bis 30 Minuten.')}</p>
-        ${['premise', 'premise-setup', 'exiobase'].includes(j.source) ? `<div class="row" style="justify-content:flex-end"><button class="btn" data-act="dlg-close">${t('Im Hintergrund weiterlaufen lassen')}</button></div>` : ''}`
+        ${['premise', 'premise-setup', 'exiobase', 'rex'].includes(j.source) ? `<div class="row" style="justify-content:flex-end"><button class="btn" data-act="dlg-close">${t('Im Hintergrund weiterlaufen lassen')}</button></div>` : ''}`
       : `<div class="warnbox" role="alert"><b>${t('Der Import ist fehlgeschlagen.')}</b><span>${esc(j.error)}</span></div>
         <p class="muted" style="font-size:13.5px">${t('Was der Import angelegt hatte, ist wieder entfernt. Die Datei lca-wrench.log im Ordner von LCA Wrench enthält die Einzelheiten.')}</p>
         <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" data-act="dlg-close">${t('Schliessen')}</button><button class="btn primary" data-act="np-back">${t('Zurück')}</button></div>`}`;
@@ -248,6 +248,8 @@ function newProjectHtml() {
     detail = premiseHtml(n, o);
   } else if (n.source === 'exiobase') {
     detail = exiobaseHtml(n, o);
+  } else if (n.source === 'rex') {
+    detail = rexHtml(n, o);
   } else if (n.source === 'bafu2026') {
     detail = `<p class="muted" style="font-size:13.5px">${t('Die Ökoinventare der Bundesverwaltung (BAFU:2026, 11’947 Prozesse) mit den 25 Wirkungskategorien von EF 3.1, geladen mit sentier-brightway (ca. 36 MB von github.com, jede Datei mit Prüfsumme). Etwa eine Minute. Quelle: Ökoinventare der Bundesverwaltung, BAFU:2026.')}</p>`;
   }
@@ -261,6 +263,7 @@ function newProjectHtml() {
         ${src('ecoinvent-files', t('ecoinvent aus Dateien'), t('Von ecoinvent.org heruntergeladene Dateien, 10 bis 30 Minuten'), o.ecoinvent)}
         ${n.add ? src('premise', t('Zukunftsszenario mit premise'), t('ecoinvent des Projekts für ein Jahr und einen Klimapfad umgerechnet, 15 bis 60 Minuten'), true) : ''}
         ${n.add ? src('exiobase', t('EXIOBASE (Input-Output)'), t('Die Weltwirtschaft in 49 Regionen und 9800 Sektoren, in Euro, 10 bis 30 Minuten'), true) : ''}
+        ${n.add ? src('rex', t('REX (aufgelöstes EXIOBASE)'), t('189 Länder, 163 Branchen und neun Indikatoren, 2015, in Euro; 4.9 GB, 15 bis 40 Minuten'), o.rex) : ''}
       </fieldset>
       ${detail}
       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" type="button" data-act="dlg-close">${t('Abbrechen')}</button>${n.source === 'premise' && !o.premise ? '' : `<button class="btn primary" type="submit">${n.source === 'empty' ? t('Anlegen') : n.source === 'premise' ? t('Szenarien rechnen') : t('Importieren')}</button>`}</div>
@@ -311,6 +314,30 @@ export function exioPick(n) {
     : `<b>${esc(u.name)}</b> <span class="muted">· ${t('{mb} MB, bereit', { mb })}</span>`;
 }
 
+// a downloaded file: "Choose file …" (copied to the server, with progress) or its path typed in
+function fileBlock(n, label, example) {
+  return `<div style="display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--muted)"><span>${label}</span>
+        <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+          <label class="btn small" style="cursor:pointer" title="${t('Ein Browser gibt den Pfad einer Datei nicht weiter: LCA Wrench kopiert sie in einen temporären Ordner und löscht die Kopie nach dem Import.')}">${t('Datei wählen …')}<input type="file" id="exioFile" accept=".zip" hidden></label>
+          <span id="exioPick" style="font-size:13px;color:var(--fg)">${exioPick(n)}</span>
+        </div>
+        <input type="text" data-np="path" value="${esc(n.path)}" aria-label="${t('Pfad der Datei oder des ausgepackten Ordners')}" placeholder="${t('oder den Pfad eingeben, z. B. {path}', { path: example })}">
+        <span class="muted" style="font-size:12.5px">${t('Pfad einfügen: im Finder die Datei oder den Ordner wählen und ⌥⌘C, unter Windows Shift + Rechtsklick → «Als Pfad kopieren».')}</span>
+      </div>`;
+}
+
+function rexHtml(n, o) {
+  const local = n.exio_mode === 'file';
+  return `<p class="muted" style="font-size:13.5px">${t('REX (Cabernard & Pfister 2021) löst EXIOBASE in 189 Länder auf, mit neun Indikatoren je Sektor statt Emissionen: Materialentnahme, Klimawandel, Gesundheitsschäden durch Feinstaub, Wasserstress, Biodiversitätsverlust durch Landnutzung, Wertschöpfung, Arbeitskräfte, Blauwasserverbrauch und Landfläche. Die Tabelle ist zu gross, um sie wie EXIOBASE zu rechnen: der Import berechnet einmal den Fussabdruck jedes Sektors und speichert seine wichtigsten Inputs (je mindestens 1 % eines Fussabdrucks) und den Rest der Lieferkette als einen Wert je Indikator. Jeder Sektor ergibt so genau den Fussabdruck von REX. Der Import braucht etwa 3 GB Arbeitsspeicher und 11 GB freien Speicherplatz (6 GB mit einer heruntergeladenen Datei).')}</p>
+    <div class="row" style="gap:14px;font-size:13.5px">
+      <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="download" ${local ? '' : 'checked'}> ${t('Herunterladen von Zenodo ({year}, 4.9 GB)', { year: (o.rex_years || [2015])[0] })}</label>
+      <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="file" ${local ? 'checked' : ''}> ${t('Heruntergeladene Datei oder Ordner')}</label>
+    </div>
+    ${local ? fileBlock(n, t('Datei Year_2015_RMRIO.zip oder ausgepackter Ordner'), '~/Downloads/Year_2015_RMRIO.zip') : ''}
+    <label class="f">${t('Name der Datenbank (freiwillig)')}<input type="text" data-np="db_name" value="${esc(n.db_name)}" placeholder="REX${local ? '' : ' ' + (o.rex_years || [2015])[0]}"></label>
+    <p class="muted" style="font-size:12.5px">${t('Die Indikatoren sind Flüsse einer eigenen Datenbank, mit einer Methode je Indikator (Familie REX). Die Klimaflüsse zählen zudem in allen Methoden in kg CO2-eq mit 1, so rechnet ein Modell aus Prozessdaten und REX das ganze Klima. Quelle: Cabernard & Pfister (2021), doi:10.1016/j.scitotenv.2020.142587; Daten doi:10.5281/zenodo.3993659, CC BY 4.0.')}</p>`;
+}
+
 function exiobaseHtml(n, o) {
   const local = n.exio_mode === 'file';
   return `<p class="muted" style="font-size:13.5px">${t('EXIOBASE 3 beschreibt die Weltwirtschaft als Input-Output-Tabelle: etwa 200 Produkte in 49 Regionen, in Millionen Euro, mit Emissionen und Ressourcen. Gerechnet allein, oder kombiniert mit Prozessdaten (hybride Ökobilanz): ein Modell kauft dann zum Beispiel Dienstleistungen in Euro aus EXIOBASE. Die Tabelle ist dicht und braucht beim Rechnen etwa 1 GB Arbeitsspeicher.')}</p>
@@ -318,14 +345,7 @@ function exiobaseHtml(n, o) {
       <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="download" ${local ? '' : 'checked'}> ${t('Herunterladen von Zenodo (0.6 bis 1 GB)')}</label>
       <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="file" ${local ? 'checked' : ''}> ${t('Heruntergeladene Datei oder Ordner')}</label>
     </div>
-    ${local ? `<div style="display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--muted)"><span>${t('Datei IOT_….zip oder ausgepackter Ordner')}</span>
-        <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
-          <label class="btn small" style="cursor:pointer" title="${t('Ein Browser gibt den Pfad einer Datei nicht weiter: LCA Wrench kopiert sie in einen temporären Ordner und löscht die Kopie nach dem Import.')}">${t('Datei wählen …')}<input type="file" id="exioFile" accept=".zip" hidden></label>
-          <span id="exioPick" style="font-size:13px;color:var(--fg)">${exioPick(n)}</span>
-        </div>
-        <input type="text" data-np="path" value="${esc(n.path)}" aria-label="${t('Pfad der Datei oder des ausgepackten Ordners')}" placeholder="${t('oder den Pfad eingeben, z. B. ~/Downloads/IOT_2022_pxp.zip')}">
-        <span class="muted" style="font-size:12.5px">${t('Pfad einfügen: im Finder die Datei oder den Ordner wählen und ⌥⌘C, unter Windows Shift + Rechtsklick → «Als Pfad kopieren».')}</span>
-      </div>`
+    ${local ? fileBlock(n, t('Datei IOT_….zip oder ausgepackter Ordner'), '~/Downloads/IOT_2022_pxp.zip')
       : `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
         <label class="f">${t('Version')}<select data-np="exio_version">${(o.exiobase_versions || []).map(v => `<option ${v === n.exio_version ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
         <label class="f">${t('Jahr')}<select data-np="exio_year">${(o.exiobase_years || []).slice().reverse().map(y => `<option ${String(y) === String(n.exio_year) ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
@@ -335,5 +355,5 @@ function exiobaseHtml(n, o) {
       <label class="f">${t('Stoffflüsse verknüpfen mit')}<select data-np="biosphere">${(o.biospheres || []).map(b => `<option ${b === n.biosphere ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></label>
       <label class="f">${t('Name der Datenbank (freiwillig)')}<input type="text" data-np="db_name" value="${esc(n.db_name)}" placeholder="EXIOBASE 3.8.2 2022"></label>
     </div>
-    <p class="muted" style="font-size:12.5px">${t('Emissionen werden nach Name und Kompartiment mit den Stoffflüssen verknüpft (am besten mit denen von ecoinvent). Zwei EXIOBASE-Flüsse (PFC und HFC, in CO2-Äquivalenten) zählen danach in allen Methoden in kg CO2-eq mit 1.')}</p>`;
+    <p class="muted" style="font-size:12.5px">${t('Emissionen werden nach Name und Kompartiment mit den Stoffflüssen verknüpft: mit denen von ecoinvent direkt, mit denen von EF 3.1 (BAFU 2026) über die Zuordnung ecoinvent ↔ EF 3.1. Zwei EXIOBASE-Flüsse (PFC und HFC, in CO2-Äquivalenten) zählen danach in allen Methoden in kg CO2-eq mit 1.')}</p>`;
 }
