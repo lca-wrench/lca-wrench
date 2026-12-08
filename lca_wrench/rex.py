@@ -49,10 +49,15 @@ from pathlib import Path
 import numpy as np
 
 DATA = Path(__file__).parent / "data" / "rex" / "rex.json"
-YEARS = [2015]  # the download offered in the app; other years of the same record have the same structure (files)
+YEARS = list(range(2006, 2016))  # the years of the Zenodo record, all with the same files and labels
 URL = "https://zenodo.org/records/3993659/files/Year_{year}_RMRIO.zip?download=1"
-SIZE = {2015: 4_912_625_032}
-MD5 = {2015: "a15df454d77101d22fbd789fd4eea14f"}
+SIZE = {2006: 4_106_261_933, 2007: 4_123_791_018, 2008: 4_140_975_712, 2009: 4_533_018_544, 2010: 4_812_031_471,
+        2011: 4_859_822_419, 2012: 4_909_311_143, 2013: 4_900_855_766, 2014: 4_910_849_280, 2015: 4_912_625_032}
+MD5 = {2006: "1742eeed40a224089dfb40c2d0a9389d", 2007: "ccffe9d8ec843fe38a2ee12952f52a46",
+       2008: "a4706c43fb4c25f4200f959c0dcf4e77", 2009: "b2a18d07010c094c24552ff5da85ef9e",
+       2010: "82132f3e3fa5e274003e7af07044d5f5", 2011: "8e749e9ee7202798092e47ddd1ad0a6a",
+       2012: "2929f632d7c5513de0963cbaacc3dc04", 2013: "275d30c7ae790e44f3100abead6da383",
+       2014: "f4b4f553e0c89bfe0d3e23318c5480ba", 2015: "a15df454d77101d22fbd789fd4eea14f"}
 UNIT = "M.EUR"  # as bw2io gives EXIOBASE's sectors: sectors.money() knows it
 SHARE = 0.01  # a main input makes at least this share of one of the sector's footprints
 MOST = 50  # main inputs per sector, at most

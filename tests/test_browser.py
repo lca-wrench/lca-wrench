@@ -814,7 +814,8 @@ def test_11e_exiobase_file_chosen_in_the_dialog(page, tmp_path):
     import zipfile
 
     page.click("#rail [data-k=start]")
-    page.click("[data-act=add-db][data-k=exiobase]")
+    page.click("[data-act=add-db]")
+    page.check("input[name=nprjSrc][value=exiobase]")
     page.check("input[name=exioMode][value=file]")
     expect(page.locator("#exioPick")).to_contain_text("Keine Datei gewählt")
     page.click("#nprjForm button[type=submit]")
@@ -835,7 +836,9 @@ def test_11e_exiobase_file_chosen_in_the_dialog(page, tmp_path):
         # REX: the same file block, its own file name; the download is 2015
         page.check("input[name=nprjSrc][value=rex]")
         expect(page.locator("#dlg")).to_contain_text("189 Länder")
-        expect(page.locator("#dlg")).to_contain_text("Herunterladen von Zenodo (2015, 4.9 GB)")
+        expect(page.locator("#dlg")).to_contain_text("Herunterladen von Zenodo")
+        expect(page.locator("select[data-np=rex_year] option")).to_have_count(10)
+        expect(page.locator("select[data-np=rex_year]")).to_have_value("2015")
         page.check("input[name=exioMode][value=file]")
         expect(page.locator("#dlg")).to_contain_text("Datei Year_2015_RMRIO.zip oder ausgepackter Ordner")
     finally:

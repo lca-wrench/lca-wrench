@@ -263,7 +263,7 @@ function newProjectHtml() {
         ${src('ecoinvent-files', t('ecoinvent aus Dateien'), t('Von ecoinvent.org heruntergeladene Dateien, 10 bis 30 Minuten'), o.ecoinvent)}
         ${n.add ? src('premise', t('Zukunftsszenario mit premise'), t('ecoinvent des Projekts für ein Jahr und einen Klimapfad umgerechnet, 15 bis 60 Minuten'), true) : ''}
         ${n.add ? src('exiobase', t('EXIOBASE (Input-Output)'), t('Die Weltwirtschaft in 49 Regionen und 9800 Sektoren, in Euro, 10 bis 30 Minuten'), true) : ''}
-        ${n.add ? src('rex', t('REX (aufgelöstes EXIOBASE)'), t('189 Länder, 163 Branchen und neun Indikatoren, 2015, in Euro; 4.9 GB, 15 bis 40 Minuten'), o.rex) : ''}
+        ${n.add ? src('rex', t('REX (aufgelöstes EXIOBASE)'), t('189 Länder, 163 Branchen und neun Indikatoren, 2006 bis 2015, in Euro; 4 bis 5 GB, 15 bis 40 Minuten'), o.rex) : ''}
       </fieldset>
       ${detail}
       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" type="button" data-act="dlg-close">${t('Abbrechen')}</button>${n.source === 'premise' && !o.premise ? '' : `<button class="btn primary" type="submit">${n.source === 'empty' ? t('Anlegen') : n.source === 'premise' ? t('Szenarien rechnen') : t('Importieren')}</button>`}</div>
@@ -326,15 +326,21 @@ function fileBlock(n, label, example) {
       </div>`;
 }
 
+const rexYears = o => o.rex_years || [2015];
+export const rexYear = (n, o) => { const ys = rexYears(o); return ys.includes(+n.rex_year) ? +n.rex_year : ys[ys.length - 1]; };
+
 function rexHtml(n, o) {
   const local = n.exio_mode === 'file';
   return `<p class="muted" style="font-size:13.5px">${t('REX (Cabernard & Pfister 2021) löst EXIOBASE in 189 Länder auf, mit neun Indikatoren je Sektor statt Emissionen: Materialentnahme, Klimawandel, Gesundheitsschäden durch Feinstaub, Wasserstress, Biodiversitätsverlust durch Landnutzung, Wertschöpfung, Arbeitskräfte, Blauwasserverbrauch und Landfläche. Die Tabelle ist zu gross, um sie wie EXIOBASE zu rechnen: der Import berechnet einmal den Fussabdruck jedes Sektors und speichert seine wichtigsten Inputs (je mindestens 1 % eines Fussabdrucks) und den Rest der Lieferkette als einen Wert je Indikator. Jeder Sektor ergibt so genau den Fussabdruck von REX. Der Import braucht etwa 3 GB Arbeitsspeicher und 11 GB freien Speicherplatz (6 GB mit einer heruntergeladenen Datei).')}</p>
     <div class="row" style="gap:14px;font-size:13.5px">
-      <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="download" ${local ? '' : 'checked'}> ${t('Herunterladen von Zenodo ({year}, 4.9 GB)', { year: (o.rex_years || [2015])[0] })}</label>
+      <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="download" ${local ? '' : 'checked'}> ${t('Herunterladen von Zenodo')}</label>
       <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="file" ${local ? 'checked' : ''}> ${t('Heruntergeladene Datei oder Ordner')}</label>
     </div>
     ${local ? fileBlock(n, t('Datei Year_2015_RMRIO.zip oder ausgepackter Ordner'), '~/Downloads/Year_2015_RMRIO.zip') : ''}
-    <label class="f">${t('Name der Datenbank (freiwillig)')}<input type="text" data-np="db_name" value="${esc(n.db_name)}" placeholder="REX${local ? '' : ' ' + (o.rex_years || [2015])[0]}"></label>
+    <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+      ${local ? '' : `<label class="f">${t('Jahr')}<select data-np="rex_year" data-np-render="1">${rexYears(o).slice().reverse().map(y => `<option value="${y}" ${y === rexYear(n, o) ? 'selected' : ''}>${y} · ${((o.rex_sizes?.[y] || 0) / 1e9).toFixed(1)} GB</option>`).join('')}</select></label>`}
+      <label class="f">${t('Name der Datenbank (freiwillig)')}<input type="text" data-np="db_name" value="${esc(n.db_name)}" placeholder="REX${local ? '' : ' ' + rexYear(n, o)}"></label>
+    </div>
     <p class="muted" style="font-size:12.5px">${t('Die Indikatoren sind Flüsse einer eigenen Datenbank, mit einer Methode je Indikator (Familie REX). Die Klimaflüsse zählen zudem in allen Methoden in kg CO2-eq mit 1, so rechnet ein Modell aus Prozessdaten und REX das ganze Klima. Quelle: Cabernard & Pfister (2021), doi:10.1016/j.scitotenv.2020.142587; Daten doi:10.5281/zenodo.3993659, CC BY 4.0.')}</p>`;
 }
 

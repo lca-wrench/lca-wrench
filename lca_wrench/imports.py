@@ -124,7 +124,7 @@ def options() -> dict:
     out = {"bafu2026": bafu2026.available(), "ecoinvent": ecoinvent.available(),
            "ecoinvent_login": ecoinvent.saved_login(), "system_models": list(ecoinvent.SYSTEM_MODELS),
            "exiobase_versions": list(exiobase.VERSIONS), "exiobase_years": exiobase.YEARS,
-           "rex": rex.available(), "rex_years": rex.YEARS}
+           "rex": rex.available(), "rex_years": rex.YEARS, "rex_sizes": rex.SIZE}
     c = scenarios.constants()  # a separate process, the first time a few seconds: outside the lock
     av = scenarios.offered(c)  # asks Zenodo which scenario files there are: outside the lock too
     if not s.LOCK.acquire(timeout=1.0):  # an import holds it: the basic options are enough to show its progress
