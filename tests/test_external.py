@@ -109,3 +109,15 @@ def test_new_background_database_rebuilds_background(model):
     assert "zz-Extern-bg" in s.EXTERNAL["what"]
     assert models.system().bg is not bg_before
     assert "zz-Extern-bg" in {d["name"] for d in s.state()["databases"]}
+
+
+def test_outside_change_during_a_request_is_left_for_the_next_one(model):
+    """Another program writes while a request runs (between its check and its acknowledgement): the change is not
+    taken as ours, the next request finds it and reloads; on a slow machine a new model otherwise never appeared."""
+    assert s.sync_external() is False  # a request begins
+    outside(EXT_NEW_BG, "zz-Extern-bg")  # meanwhile another program adds a database
+    s.acknowledge()  # the request ends
+    assert s.sync_external() is True and "zz-Extern-bg" in s.EXTERNAL["what"]
+    assert "zz-Extern-bg" in {d["name"] for d in s.state()["databases"]}
+    s.acknowledge()
+    assert s.sync_external() is False
