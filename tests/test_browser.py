@@ -836,6 +836,10 @@ def test_11e_exiobase_file_chosen_in_the_dialog(page, tmp_path):
         # REX: the same file block, its own file name; the download is 2015
         page.check("input[name=nprjSrc][value=rex]")
         expect(page.locator("#dlg")).to_contain_text("189 Länder")
+        # the mode chosen for EXIOBASE (a file) stays; the years are offered for the download
+        expect(page.locator("input[name=exioMode][value=file]")).to_be_checked()
+        expect(page.locator("select[data-np=rex_year]")).to_have_count(0)
+        page.check("input[name=exioMode][value=download]")
         expect(page.locator("#dlg")).to_contain_text("Herunterladen von Zenodo")
         expect(page.locator("select[data-np=rex_year] option")).to_have_count(10)
         expect(page.locator("select[data-np=rex_year]")).to_have_value("2015")
