@@ -33,6 +33,7 @@ from bw2data.backends.proxies import Exchange
 from bw2data.backends.schema import ActivityDataset as AD
 from bw2data.backends.schema import ExchangeDataset
 from bw2data.project import ProjectDataset
+from bw2data.serialization import JsonWrapper
 from bw_processing import safe_filename
 
 from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, functional, geocode,
@@ -1399,10 +1400,24 @@ def _snapshot() -> dict:
             "roles": dict(models.roles())}
 
 
+def _held(lst) -> bool:
+    """The list on disk (databases.json, methods.json) is what this process holds of it: the last write was ours."""
+    try:
+        return JsonWrapper.load(lst.filepath) == JsonWrapper.loads(JsonWrapper.dumps(lst.pack(lst.data)))
+    except (OSError, ValueError):
+        return True
+
+
 def acknowledge() -> None:
-    """Remember the current state of the project files as our own (call after every request)."""
-    if project_open():
-        _known[bd.projects.current] = _snapshot()
+    """Remember the current state of the project files as our own (call after every request). A change another
+    program made while the request ran is not ours: Brightway writes the database list with each change, and that
+    list then differs from the one held here. It is left for sync_external, which reloads at the next request."""
+    if not project_open():
+        return
+    known = _known.get(bd.projects.current)
+    if known is not None and _stamp() != known["stamp"] and not (_held(bd.databases) and _held(bd.methods)):
+        return
+    _known[bd.projects.current] = _snapshot()
 
 
 def sync_external() -> bool:
