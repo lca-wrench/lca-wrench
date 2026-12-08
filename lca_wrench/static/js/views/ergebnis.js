@@ -212,7 +212,7 @@ function tKarte() {
   if (spread) for (const [c, v] of Object.entries(m.spread)) val[c] = (val[c] || 0) + v;
   const share = v => m.score ? pct(v / m.score) : '';
   const max = Math.max(1e-300, ...Object.values(val).map(Math.abs));
-  const fill = v => !v ? 'var(--surface)' : `color-mix(in srgb, var(${v > 0 ? '--hot' : '--neg'}) ${Math.round(15 + 85 * Math.sqrt(Math.abs(v) / max))}%, var(${v > 0 ? '--hot-soft' : '--neg-soft'}))`;
+  const fill = v => !v ? 'var(--surface)' : `color-mix(in srgb, var(${v > 0 ? '--hot' : '--neg'}) ${Math.round(20 + 80 * Math.max(0, 1 + Math.log10(Math.abs(v) / max) / 4))}%, var(${v > 0 ? '--hot-soft' : '--neg-soft'}))`;
   const tip = (label, v) => `<title>${esc(label)}${v ? `: ${sci(v)} ${u} (${share(v)})` : ''}</title>`;
   const pmax = Math.max(1e-300, ...m.points.map(p => Math.abs(p.value)));
   const dot = p => `<circle cx="${((p.lon + 180) * MAP_W / 360).toFixed(1)}" cy="${((90 - p.lat) * MAP_H / 180).toFixed(1)}" r="${(3 + 7 * Math.sqrt(Math.abs(p.value) / pmax)).toFixed(1)}" style="fill:var(${p.value < 0 ? '--neg' : '--fg'})">${tip(p.name, p.value)}</circle>`;
