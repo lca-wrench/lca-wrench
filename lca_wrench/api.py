@@ -179,6 +179,12 @@ class InvIn(BaseModel):
     method: list[str] | None = None
 
 
+class ClimateTimeIn(CalcIn):
+    horizon: int = Field(100, ge=1, le=500)  # years
+    fixed: bool = True  # one end year for all emissions (Levasseur), else the horizon counts from each emission
+    start_year: int | None = Field(None, ge=1800, le=2500)
+
+
 class FuIn(BaseModel):
     id: str
     amount: float
@@ -296,6 +302,12 @@ class ExchangeUpdateIn(BaseModel):
 class UncertaintyIn(BaseModel):
     exchange: BigId
     spec: dict | None = None
+
+
+class TimingIn(BaseModel):
+    exchange: BigId
+    delay: float | None = 0  # years after the process
+    spread: float | None = 0  # years over which it is spread evenly
 
 
 class ExchangeIn(BaseModel):
@@ -691,6 +703,13 @@ def post_map(body: CalcIn):
 @app.post("/api/inventory")
 def post_inventory(body: InvIn):
     return run(s.inventory, body.id, body.amount, tuple(body.method) if body.method else None)
+
+
+@app.post("/api/climate-time")
+def post_climate_time(body: ClimateTimeIn):
+    """Radiative forcing over the years and dynamic GWP, with the timing of the models' exchanges (climate_time.py)."""
+    return run(s.climate_over_time, body.id, body.amount, _method(body.method), body.horizon, body.fixed,
+               body.start_year)
 
 
 @app.post("/api/results")
@@ -1280,6 +1299,13 @@ def post_exchange_update(body: ExchangeUpdateIn):
 @app.post("/api/models/exchange/uncertainty")
 def post_exchange_uncertainty(body: UncertaintyIn):
     run(mdl.set_uncertainty, int(body.exchange), body.spec)
+    return {"ok": True}
+
+
+@app.post("/api/models/exchange/timing")
+def post_exchange_timing(body: TimingIn):
+    """When an exchange of an own model happens (climate over time): delay and spread in years."""
+    run(mdl.set_timing, int(body.exchange), body.delay, body.spread)
     return {"ok": True}
 
 

@@ -26,6 +26,42 @@
   it. A hybrid model (ecoinvent plus EXIOBASE) corresponds to the two Leontief inverses side by side; nothing is
   inverted explicitly.
 
+## Climate over time
+
+Result → Climate over time ([features.md](features.md#climate-over-time-dynamic-characterization)) needs the
+greenhouse gases year by year. Timing exists only in the foreground: each timed exchange of a model (delay d, spread
+over s years) is split into lagged parts, so that A_ff, A_bf and B_f become sums of matrices by lag, F_k, A_bf,k and
+B_f,k (lag 0 holds the untimed entries). With the demand in year 0, the activity of the models in year t, the
+purchases from the background and the emissions follow year by year:
+
+```text
+F_0 x_t = f_f δ_t − Σ_{k≥1} F_k x_{t−k}         activity of the models in year t
+p_t     = f_b δ_t − Σ_k A_bf,k x_{t−k}           purchases from the background in year t
+e_t     = G p_t + Σ_k B_f,k x_{t−k}              greenhouse gases in year t
+G       = B_b A_bb⁻¹ (columns of the bought products only)
+```
+
+Summed over all years this is the static system (Σ_t x_t = A_ff⁻¹ f_f), so the sum of e_t is the static inventory;
+timing moves emissions in time, it never changes the static result. Without lags in A_ff the model's factorization is
+reused, else F_0 is factorized once (a singular F_0 gives a message). The years are followed until the activity of the
+last years is below 10⁻¹³ of its largest value, at most 1000 years. G needs one solve per bought background product with
+the background's LU factorization that the static result uses (the same refinement, cached per product); there is no
+new matrix. Only the rows of the method's greenhouse gases are kept.
+
+With the AR6 forcing of 1 kg of gas g in each year after its emission, r_g(k) (W·a/m², from dynamic_characterization,
+evaluated once per gas), the forcing, the AGWP and the two dynamic GWPs are:
+
+```text
+RF(t)          = Σ_g Σ_s e_g(s) r_g(t − s)                   for t − s < H
+AGWP_g(n)      = Σ_{k<n} r_g(k)
+GWP_fixed      = Σ_g Σ_{s<H} e_g(s) AGWP_g(H − s) / AGWP_CO2(H)
+GWP_emission   = Σ_g Σ_s e_g(s) AGWP_g(H) / AGWP_CO2(H)
+```
+
+`tests/test_climate_time.py` checks the emissions per year against a model followed by hand (a use phase over 20
+years, an end of life after 50, a credit and a loop with a delay) with bw2calc for the background, and the forcing and
+both GWPs against `dynamic_characterization.characterize` on that inventory (relative deviation below 10⁻⁹).
+
 ## Size and large databases
 
 Measured once during development (`bench_gross.py` and the BAFU data) on an Apple Silicon computer (12 cores), scipy

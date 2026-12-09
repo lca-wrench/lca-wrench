@@ -136,6 +136,7 @@ class Background:
         self._unit: dict = {}
         self._reg: dict = {}
         self._places: dict = {}
+        self._cum: dict = {}  # product row -> cumulative inventory (cumulative_inventory)
         demand = {}
         for name in self.dbs:
             node_id = AD.select(AD.id).where(AD.database == name, AD.type << list(PROCESS_TYPES)).limit(1).scalar()
@@ -213,6 +214,15 @@ class Background:
         if method not in self._unit:
             self._unit[method] = self.solve_t(self.direct(method)) if self.A.shape[0] else np.zeros(0)
         return self._unit[method]
+
+    def cumulative_inventory(self, row: int) -> np.ndarray:
+        """Inventory of the whole supply chain of one unit of the product in `row`: B A^-1 e_row, over the
+        background's biosphere rows. One solve with the existing factorization, kept (climate_time.py)."""
+        if row not in self._cum:
+            e = np.zeros(self.A.shape[0])
+            e[row] = 1.0
+            self._cum[row] = np.asarray(self.B @ self.solve(e)).ravel()
+        return self._cum[row]
 
 
 LEAF_SHARE = 0.1  # input-free columns are solved apart when their rows hold more than this share of all entries
@@ -452,9 +462,10 @@ class Foreground:
         col = {nid: i for i, nid in enumerate(cols)}
 
         tech, bio = [], []  # (row id, col index, value)
+        timed = []  # entries of exchanges with a timing (climate_time.py): (part, row id, col index, value, timing, id)
         has_production = set()
         broken = 0
-        for _, data, idb, icode, odb, ocode, etype in rows:
+        for eid, data, idb, icode, odb, ocode, etype in rows:
             out_id = key_id.get((odb, ocode))
             in_id = key_id.get((idb, icode))
             if out_id is None:
@@ -474,15 +485,22 @@ class Foreground:
                 broken += 1
                 continue
             amount = float(data.get("amount", 0) or 0)
+            timing = None if production else exchange_timing(data)
             for c, share in targets:
                 if etype in BIOSPHERE:
                     bio.append((in_id, c, amount * share))
+                    if timing:
+                        timed.append(("bio", in_id, c, amount * share, timing, eid))
                 elif etype in NEGATIVE:
                     tech.append((in_id, c, -amount * share))
+                    if timing:
+                        timed.append(("tech", in_id, c, -amount * share, timing, eid))
                 elif etype in POSITIVE:
                     tech.append((in_id, c, amount * share))
                     if production:
                         has_production.add(cols[c])
+                    elif timing:
+                        timed.append(("tech", in_id, c, amount * share, timing, eid))
         for nid in cols:
             if nid not in has_production:
                 if kinds[nid] in IMPLICIT_PRODUCTION:
@@ -512,6 +530,17 @@ class Foreground:
                     extra[f] = nbio + len(extra)
                 B.append((extra[f], c, v))
 
+        # the entries of timed exchanges at their place in A_ff ("ff"), A_bf ("bf") or B_f ("bio"), with their
+        # (delay, spread) and exchange id
+        self.timed: list[tuple[str, int, int, float, tuple[int, int], int]] = []
+        for part, r, c, v, tm, eid in timed:
+            if part == "bio":
+                self.timed.append(("bio", bg.bio_row[r] if r in bg.bio_row else extra[r], c, v, tm, eid))
+            elif r in row:
+                self.timed.append(("ff", row[r], c, v, tm, eid))
+            elif r in bg.prod_row:
+                self.timed.append(("bf", bg.prod_row[r], c, v, tm, eid))
+
         nf = len(cols)
         self.act_ids = np.array(cols, dtype=np.int64)
         self.prod_ids = np.array(fg_rows, dtype=np.int64)
@@ -535,6 +564,7 @@ class Foreground:
     def _empty(self, nb, nbio):
         self.act_ids = self.prod_ids = np.zeros(0, dtype=np.int64)
         self.act_col, self.prod_row, self.extra_bio = {}, {}, {}
+        self.timed = []
         self.A_ff = sparse.csc_matrix((0, 0))
         self.A_bf = sparse.csc_matrix((nb, 0))
         self.B_f = sparse.csc_matrix((nbio, 0))
@@ -578,6 +608,27 @@ def with_factors(S: System, factors: dict[int, float]) -> System:
 
 def _is_number(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and np.isfinite(x)
+
+
+MAX_DELAY = 500  # years: the longest delay or spread of an exchange (climate_time.py)
+
+
+def exchange_timing(data: dict) -> tuple[int, int] | None:
+    """(delay, spread) in whole years of an exchange of an own model, from `exchange["timing"]`, or None.
+
+    The exchange happens `delay` years after the process that has it, spread evenly over `spread` years from then
+    (0 or 1: all in one year). Only the climate over time uses it (climate_time.py); every other result counts the
+    whole amount as it is."""
+    t = data.get("timing")
+    if not isinstance(t, dict):
+        return None
+    d, s = t.get("delay", 0), t.get("spread", 0)
+    if not (_is_number(d) and _is_number(s)):
+        return None
+    d, s = int(round(d)), int(round(s))
+    if not (0 <= d <= MAX_DELAY and 0 <= s <= MAX_DELAY) or (d == 0 and s <= 1):
+        return None
+    return d, s
 
 
 def products_of(node_id: int) -> list[tuple[int, float | None]]:

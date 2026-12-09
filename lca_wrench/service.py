@@ -36,9 +36,9 @@ from bw2data.project import ProjectDataset
 from bw2data.serialization import JsonWrapper
 from bw_processing import safe_filename
 
-from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, functional, geocode,
-               glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry, repair, setups,
-               spatial, unit_tables)
+from . import (analysis, backgrounds, bafu2026, beispiel, climate_time, completion, engine, factor_files, flowmap,
+               functional, geocode, glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry,
+               repair, setups, spatial, unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -966,6 +966,19 @@ def result_map(activity_id: int | str, amount: float, method: tuple) -> dict:
 def inventory(activity_id: int | str, amount: float, method: tuple | None = None) -> list[dict]:
     method = tuple(method) if method and tuple(method) in bd.methods else None
     return analysis.inventory(models.system_for(activity_id), int(activity_id), amount, method)
+
+
+def climate_over_time(activity_id: int | str, amount: float, method: tuple, horizon: int = 100, fixed: bool = True,
+                      start_year: int | None = None) -> dict:
+    """Radiative forcing over the years and dynamic GWP of a product, with the timing of the models' exchanges
+    (climate_time.py), next to the static result of the climate method."""
+    method = tuple(method)
+    if not climate_time.is_climate_method(method):
+        raise ValueError(_("Klima über Zeit braucht eine Klimamethode in kg CO2-eq."))
+    S = models.system_for(activity_id)
+    out = climate_time.calculate(S, {int(activity_id): float(amount)}, method, horizon, fixed, start_year)
+    out["method_unit"] = short_unit(bd.methods[method].get("unit"))
+    return out
 
 
 # ---------- working copies: changing background data ----------

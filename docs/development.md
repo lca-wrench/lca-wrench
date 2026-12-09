@@ -44,6 +44,8 @@ texts (`LCA_WRENCH_LANG=de`).
   original unchanged, foreign databases protected, undo against changes from outside, start without a project,
   Activity Browser 2 projects).
 - `tests/test_i18n.py`: every text has an English version with the same placeholders; no unused UI entry remains.
+- `tests/test_climate_time.py`: climate over time against a model followed by hand, bw2calc and dynamic_characterization;
+  timing in the data sheet, undo, Excel and the API.
 - Further files cover imports (`ecoinvent_mini.py`, `fake_premise/`), backgrounds, BAFU 2026, completion, crosswalk,
   Excel, parameters, Monte Carlo, versions, "Why different?", external changes and the lock file.
 
@@ -56,6 +58,7 @@ test database.
 lca_wrench/__main__.py   Cross-platform start (python -m lca_wrench)
 lca_wrench/engine.py     Engine: roles of the databases, background (LU cache), foreground, system
 lca_wrench/analysis.py   Contributions, inventory, supply chain tree, Sankey
+lca_wrench/climate_time.py Climate over time: greenhouse gases per year with the models' timing, AR6 forcing, dynamic GWP
 lca_wrench/completion.py Completed factors for sub-compartments, factor status per inventory flow
 lca_wrench/flowmap.py    Flow mapping between lists of elementary flows, method coverage
 lca_wrench/models.py     Editing your own models, history and undo, data sheet

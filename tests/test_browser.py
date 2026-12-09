@@ -108,16 +108,17 @@ def page(server, request):
 
 
 def test_01_start_and_tour(page):
-    # the first-run tour opens by itself; walk through all 13 steps, with regionalization and the map among them
+    # the first-run tour opens by itself; walk through all 14 steps, with regionalization, the map and the climate
+    # over time among them
     tour = page.locator("#tourCard")
-    expect(tour).to_contain_text("1 / 13")
-    expect(tour).to_contain_text("in 13 kurzen Schritten")
+    expect(tour).to_contain_text("1 / 14")
+    expect(tour).to_contain_text("in 14 kurzen Schritten")
     titles = [tour.locator("h3").inner_text()]
-    for n in range(2, 14):
+    for n in range(2, 15):
         page.click("[data-tour=next]")
-        expect(tour).to_contain_text(f"{n} / 13", timeout=30_000)  # a step can wait for the app (slow PCs)
+        expect(tour).to_contain_text(f"{n} / 14", timeout=30_000)  # a step can wait for the app (slow PCs)
         titles.append(tour.locator("h3").inner_text())
-    assert {"Regionalisierte Methoden", "Ort auf der Karte", "Ergebnis nach Ort"} <= set(titles), titles
+    assert {"Regionalisierte Methoden", "Ort auf der Karte", "Ergebnis nach Ort", "Klima über Zeit"} <= set(titles), titles
     page.click("[data-tour=skip]")
     expect(tour).to_have_count(0)
     expect(page.locator("#methSel")).to_contain_text("🌐")  # the resolution of the categories: global here
@@ -252,6 +253,50 @@ def test_02c_read_only_model_offers_a_copy(page):
         _outside(f"if {name!r} in bd.databases:\n    del bd.databases[{name!r}]\n")
         # again noticed by the page itself: both gone from the list of models before the next test
         expect(page.locator("#mdbSel option", has_text=name)).to_have_count(0, timeout=30_000)
+
+
+def test_02d_climate_over_time(page):
+    """A timing for an input of the example (its electricity spread over the years 2 … 11): the data sheet shows it,
+    the result «Klima über Zeit» has the emissions in those years and a dynamic GWP below the one per emission, and
+    «Rückgängig» takes the timing back."""
+    page.click("#rail [data-k=modell]")
+    example = page.locator("#mdbSel option", has_text="Beispiel – E-Bike").first.get_attribute("value")
+    page.select_option("#mdbSel", example)
+    page.locator(".reslist .res", has_text="Fahrt mit dem E-Bike").click()
+    expect(page.locator("[data-pf=name]")).to_have_value("Fahrt mit dem E-Bike")
+    row = page.locator("tbody tr", has=page.locator("[data-act=open]", has_text="Electricity"))
+    cell = row.locator("[data-act=tim-edit]")
+    expect(cell).to_have_text("sofort")
+    cell.click()
+    page.fill("#timDelay", "2")
+    page.fill("#timSpread", "10")
+    page.press("#timSpread", "Enter")
+    expect(page.locator("#toast")).to_contain_text("Zeitpunkt gespeichert")
+    expect(cell).to_have_text("Jahre 2–11")
+    page.click("[data-act=calc-act]")
+    page.click("[data-act=tab][data-k=klima]")
+    expect(page.locator(".ctchart")).to_have_count(3)
+    kpis = page.locator(".ctkpis")
+    year = int(page.locator("#ctY").input_value())
+    expect(page.locator("#main")).to_contain_text(f"Emissionen {year} bis {year + 11}")
+    expect(page.locator("#main")).to_contain_text("1 Fluss mit Zeitpunkt")
+    expect(kpis.locator(".ctkpi.main")).to_contain_text(f"Dynamisch bis {year + 100}")
+    static, fixed, per = (num(kpis.locator(".ctkpi .big").nth(i).inner_text()) for i in range(3))
+    assert static > 0 and 0 < fixed < per  # up to a fixed end year, the later emissions count less
+    page.click("[data-act=ct-mode][data-k=emission]")
+    expect(kpis.locator(".ctkpi.main")).to_contain_text("100 Jahre pro Emission")
+    page.fill("#ctH", "20")
+    page.press("#ctH", "Tab")
+    expect(kpis).to_contain_text(f"Dynamisch bis {year + 20}")
+    # the choices stay for the next product: back to 100 years, a fixed end year and the contributions
+    page.fill("#ctH", "100")
+    page.press("#ctH", "Tab")
+    page.click("[data-act=ct-mode][data-k=fixed]")
+    expect(kpis.locator(".ctkpi.main")).to_contain_text(f"Dynamisch bis {year + 100}")
+    page.click("[data-act=tab][data-k=beitraege]")
+    page.click("#rail [data-k=modell]")
+    page.click("#undoBtn")
+    expect(row.locator("[data-act=tim-edit]")).to_have_text("sofort")
 
 
 def test_03_setup_result_and_crosscheck(page):

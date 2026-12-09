@@ -19,6 +19,7 @@ export const S = {
   par: { data: null, adding: null }, formulaFor: null,
   why: null, cw: { project: null, database: null, targets: null, method: '', res: null, running: false, error: null, open: null, q: '', hits: null, view: 'datasets', trace: {} },
   ss: { sets: null, setsKey: null, set: null, picked: false, w: null, res: null, error: null },
+  ct: { method: null, horizon: 100, fixed: true, start: null, res: null, error: null },  // Klima über Zeit
   ver: { project: null, database: null, targets: null, res: null, detail: null, k: null, running: false, error: null }, sankey: null, skCut: 0.02, skMax: 40, skMode: 'cum', sksel: null, inv: null, invQ: '', invF: '', fuVerify: null,
   // Vergleich
   cmp: [], cmpRes: null,

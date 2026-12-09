@@ -387,7 +387,7 @@ const A = {
   async tour() { if (!S.st.project || S.st.load_error) { toast(t('Bitte zuerst oben ein Projekt wählen.')); return; } await startTour(tourHooks); },
   async open(k, el) { await openNode(k, el.dataset.db); },
   async 'open-here'(k) { S.sel = k; S.showAllTech = S.showAllBio = false; S.act = await sheetFor(k); render(); showDetail(); },
-  async 'open-proc'(k) { S.msel = k; S.uncFor = null; S.prevScore = null; S.showAllTech = S.showAllBio = false; S.mact = await sheetFor(k); render(); showDetail(); },
+  async 'open-proc'(k) { S.msel = k; S.uncFor = S.timFor = null; S.prevScore = null; S.showAllTech = S.showAllBio = false; S.mact = await sheetFor(k); render(); showDetail(); },
   async 'open-db'(k) { S.mdb = k; S.msel = null; S.mact = null; noteUse('db', k); await go('modell'); },
   more(k) { S.more[k] = !S.more[k]; render(); },  // a long list on Start in full, or short again
   'all-tech'() { S.showAllTech = !S.showAllTech; render(); },
@@ -877,6 +877,9 @@ const A = {
     S.uncFor = S.uncFor === k ? null : k; S.uncType = uncEditType(e && e.uncertainty); render();
   },
   'unc-cancel'() { S.uncFor = null; render(); },
+  'tim-edit'(k) { S.timFor = S.timFor === k ? null : k; render(); document.getElementById('timDelay')?.focus(); },
+  'tim-cancel'() { S.timFor = null; render(); },
+  async 'ct-mode'(k) { S.ct.fixed = k === 'fixed'; render(); await loadErgebnis(); render(); },
   'full-comment'(k) { S.fullComment = S.fullComment === k ? null : k; render(); },
   'ex-formula'(k) { S.formulaFor = k; render(); const el = document.querySelector(`[data-exf="${k}"]`); el?.focus(); },
 
@@ -1088,6 +1091,10 @@ document.addEventListener('submit', ev => {
       const a = currentSheet(); if (a) S.prevScore = { id: a.id, v: a.score };
       await api('/api/models/exchange/uncertainty', { exchange: f.dataset.k, spec }); S.uncFor = null;
       await afterModelChange(); render(); toast(t('Unsicherheit gespeichert. Sie gilt in der Unsicherheitsrechnung.'));
+    } else if (f.id === 'timForm') {
+      await api('/api/models/exchange/timing', { exchange: f.dataset.k, delay: +$('timDelay').value || 0, spread: +$('timSpread').value || 0 });
+      S.timFor = null; await afterModelChange(); render();
+      toast(t('Zeitpunkt gespeichert. Er gilt im Ergebnis «Klima über Zeit».'), { act: 'undo', label: t('Rückgängig') });
     } else if (f.id === 'meRenameForm') {
       const name = [...f.querySelectorAll('[data-mname]')].map(x => x.value);
       const r = await api('/api/methods/update', { method: S.method, name, unit: $('meUnit').value });
@@ -1317,6 +1324,13 @@ document.addEventListener('change', ev => {
     else if (el.id === 'fuAmt') { const v = parseFloat(el.value); if (isFinite(v) && v > 0) { S.fu.amount = v; resetErgebnis(); await loadErgebnis(); } render(); }
     else if (el.id === 'ssSel') { S.ss.set = el.value; S.ss.picked = true; S.ss.w = null; S.ss.res = null; render(); await loadErgebnis(); render(); }
     else if (el.id === 'ssW') { S.ss.w = el.value; S.ss.res = null; render(); await loadErgebnis(); render(); }
+    else if (el.id === 'ctM' || el.id === 'ctH' || el.id === 'ctY') {
+      const c = S.ct, whole = (lo, hi, v) => Math.min(hi, Math.max(lo, Math.round(+el.value) || v));
+      if (el.id === 'ctM') c.method = JSON.parse(el.value);
+      else if (el.id === 'ctH') c.horizon = whole(1, 500, c.horizon);
+      else c.start = whole(1800, 2500, c.start);
+      render(); await loadErgebnis(); render();
+    }
     else if (el.id === 'cutSel') { S.cutoff = +el.value; await loadErgebnis(); render(); }
     else if (el.id === 'depSel') { S.depth = +el.value; await loadErgebnis(); render(); }
     else if (el.id === 'skMode') { S.skMode = el.value; render(); }

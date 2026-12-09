@@ -32,6 +32,7 @@ dependencies = [
   "bw-processing==1.6",
   "matrix-utils==0.9",
   "bw-functional==0.1.1",
+  "dynamic-characterization==2.0.1",
   "numpy",
   "scipy",
   "openpyxl",

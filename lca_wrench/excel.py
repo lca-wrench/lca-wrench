@@ -22,7 +22,7 @@ from unittest import mock
 
 import bw2data as bd
 
-from . import models, params
+from . import engine, models, params
 from .i18n import _, q
 
 MAX_BYTES = 25 * 1024 * 1024
@@ -34,10 +34,12 @@ EXACT_FLOW = ("name", "unit", "categories", "database")
 
 
 def _formatter():
-    """bw2io's formatter, plus database and reference product of each exchange's partner.
+    """bw2io's formatter, plus database and reference product of each exchange's partner, and the timing of an
+    exchange (climate over time) as two columns.
 
     bw2io writes only name, unit, location and categories of the partner. That is not unique for a background
-    process copied into the model (same name) or for multi-product processes (ecoinvent)."""
+    process copied into the model (same name) or for multi-product processes (ecoinvent). A dict such as the timing
+    would stay an empty cell."""
     from bw2io.export.csv import CSVFormatter
 
     class Formatter(CSVFormatter):
@@ -46,9 +48,25 @@ def _formatter():
             data["database"] = exc.input["database"]
             if exc.input.get("reference product"):
                 data["reference product"] = exc.input["reference product"]
+            data.pop(TIMING, None)
+            if tm := engine.exchange_timing(exc):
+                data[TIMING_DELAY], data[TIMING_SPREAD] = tm
             return data
 
     return Formatter
+
+
+# the timing of an exchange (engine.exchange_timing) in the file: years of delay and of spread
+TIMING, TIMING_DELAY, TIMING_SPREAD = "timing", "timing delay", "timing spread"
+
+
+def _timing_from_file(e: dict) -> None:
+    """The two timing columns of an exchange back into its timing; anything else under "timing" is dropped."""
+    d, s = e.pop(TIMING_DELAY, None), e.pop(TIMING_SPREAD, None)
+    e.pop(TIMING, None)
+    tm = engine.exchange_timing({TIMING: {"delay": d or 0, "spread": s or 0}})
+    if tm and e.get("type") != "production":
+        e[TIMING] = {"delay": tm[0], "spread": tm[1]}
 
 
 def export_model(db_name: str) -> tuple[bytes, str]:
@@ -116,6 +134,7 @@ def import_model(data: bytes, name: str | None = None) -> dict:
             for e in ds.get("exchanges", []):
                 e.pop("database", None)
                 e.pop("reference product", None)
+                _timing_from_file(e)
         plan = _parameters_from_file(imp, new)
         n = len(imp.data)
         imp.write_database(activate_parameters=False)

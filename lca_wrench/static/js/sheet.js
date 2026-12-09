@@ -82,6 +82,26 @@ function uncEditor(e, cols) {
     <button class="btn primary" type="submit">${t('Übernehmen')}</button><button class="btn" type="button" data-act="unc-cancel">${t('Abbrechen')}</button></form></td></tr>`;
 }
 
+// timing of an exchange of an own model (Klima über Zeit): years after its process, or spread evenly over years
+export function timingText(tm) {
+  if (!tm) return t('sofort');
+  if (tm.spread > 1) return t('Jahre {a}–{b}', { a: tm.delay, b: tm.delay + tm.spread - 1 });
+  return tm.delay === 1 ? t('nach 1 Jahr') : t('nach {n} Jahren', { n: tm.delay });
+}
+function timCell(e, model) {
+  if (e.type === 'production') return '';
+  if (!model) return e.timing ? `<span class="nw">${esc(timingText(e.timing))}</span>` : '<span class="muted">–</span>';
+  return `<button class="linkbtn nw${e.timing ? '' : ' muted'}" data-act="tim-edit" data-k="${e.exchange}" style="font-size:${e.timing ? 14 : 12.5}px" title="${t('Wann der Fluss geschieht, in Jahren nach seinem Prozess (für Klima über Zeit)')}">${esc(timingText(e.timing))}</button>`;
+}
+function timEditor(e, cols) {
+  const tm = e.timing || { delay: 0, spread: 0 };
+  return `<tr class="uncrow"><td colspan="${cols}"><form id="timForm" data-k="${e.exchange}" class="row" style="gap:10px;align-items:flex-end">
+    <label class="f">${t('Verzögerung (Jahre)')}<input type="number" id="timDelay" min="0" max="500" step="1" value="${tm.delay}" style="width:90px"></label>
+    <label class="f">${t('Dauer (Jahre)')}<input type="number" id="timSpread" min="0" max="500" step="1" value="${tm.spread}" style="width:90px"></label>
+    <span class="muted" style="font-size:12.5px;align-self:center;flex:1 1 260px">${t('Jahre nach dem Prozess, der «{name}» braucht oder ausstösst. Mit einer Dauer verteilt sich die Menge gleichmässig auf so viele Jahre ab der Verzögerung, z.B. Strom der Nutzung über 20 Jahre. 0 und 0: sofort.', { name: esc(e.name) })}</span>
+    <button class="btn primary" type="submit">${t('Übernehmen')}</button><button class="btn" type="button" data-act="tim-cancel">${t('Abbrechen')}</button></form></td></tr>`;
+}
+
 function description(a) {
   if (!a.comment) return `<p class="comment">${t('Dieser Datensatz hat keine Beschreibung.')}</p>`;
   const full = S.fullComment === a.id || a.comment.length <= 600;
@@ -187,6 +207,12 @@ export function sheet(a, { showAllTech, showAllBio }) {
   const tech = showAllTech ? a.technosphere : a.technosphere.slice(0, 30);
   const bio = showAllBio ? a.biosphere : a.biosphere.slice(0, 20);
   const m = methodInfo();
+  // the column «Zeitpunkt»: in own models, and where an exchange has one
+  const timed = model || [...a.technosphere, ...a.biosphere].some(e => e.timing);
+  const timTh = timed ? `<th title="${t('Wann der Fluss geschieht, in Jahren nach seinem Prozess (für Klima über Zeit)')}">${t('Zeitpunkt')}</th>` : '';
+  const timTd = e => timed ? `<td>${timCell(e, model)}</td>` : '';
+  const nTech = 5 + (model ? 2 : 0) + (timed ? 1 : 0), nBio = 5 + (model ? 1 : 0) + (timed ? 1 : 0);
+  const editors = (e, cols) => (model && S.uncFor === e.exchange ? uncEditor(e, cols) : '') + (model && S.timFor === e.exchange ? timEditor(e, cols) : '');
 
   const head = model ? `
     <div class="pform">
@@ -230,14 +256,14 @@ export function sheet(a, { showAllTech, showAllBio }) {
     ${model && !a.allocation ? `<section class="card"><h3 style="margin-bottom:6px">${t('Referenzfluss')}</h3><p class="muted" style="font-size:13.5px;margin-bottom:6px">${t('Was dieser Prozess herstellt. Alle Mengen unten beziehen sich auf diese Menge.')}</p>
       <div class="tblwrap"><table class="tbl"><tbody>${prodRows}</tbody></table></div><div class="row" style="gap:8px;margin-top:8px"><button class="btn small" data-act="prod-add" title="${t('Ein Koppelprodukt hinzufügen: dann wird alloziert')}">${t('+ Produkt')}</button></div>${productForm({ process: a.id, classic: !a.functional, db: a.database })}</section>` : ''}
     <section class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>${t('Inputs aus anderen Prozessen · {n}', { n: a.technosphere.length })}</h3>${model ? `<button class="btn" data-act="pick-input">${t('+ Input hinzufügen')}</button>` : ''}</div>
-      <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Input')}</th><th>${a.allocation ? t('Menge (für die Produktmengen oben)') : t('Menge pro {v}', { v: `${nf(a.production)} ${esc(a.unit)}` })}</th><th>${t('Einheit')}</th>${model ? `<th>${t('Art')}</th>` : ''}<th title="${t('Bereich, in dem die Menge mit 95 % Wahrscheinlichkeit liegt, und die Verteilung')}">${t('Unsicherheit (95 %)')}</th><th>${t('Anteil an der Wirkung')}</th>${model ? '<th></th>' : ''}</tr></thead><tbody>
-      ${tech.map(e => `<tr><td><button class="linkbtn" data-act="open" data-k="${e.id}" data-db="${esc(e.database)}">${esc(e.name)}</button> <span class="muted">${esc(e.location)}</span>${waste(e)}</td><td>${amt(e)}</td><td class="muted">${esc(e.unit)}</td>${model ? `<td>${kind(e)}</td>` : ''}<td>${uncCell(e, model)}</td><td>${share(e.contribution)}</td>${model ? `<td>${del(e)}</td>` : ''}</tr>${model && S.uncFor === e.exchange ? uncEditor(e, 7) : ''}`).join('') || `<tr><td colspan="7" class="muted">${model ? t('Noch keine Inputs. Füge Material, Energie oder Transporte hinzu.') : t('Keine Inputs.')}</td></tr>`}
+      <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Input')}</th><th>${a.allocation ? t('Menge (für die Produktmengen oben)') : t('Menge pro {v}', { v: `${nf(a.production)} ${esc(a.unit)}` })}</th><th>${t('Einheit')}</th>${model ? `<th>${t('Art')}</th>` : ''}<th title="${t('Bereich, in dem die Menge mit 95 % Wahrscheinlichkeit liegt, und die Verteilung')}">${t('Unsicherheit (95 %)')}</th>${timTh}<th>${t('Anteil an der Wirkung')}</th>${model ? '<th></th>' : ''}</tr></thead><tbody>
+      ${tech.map(e => `<tr><td><button class="linkbtn" data-act="open" data-k="${e.id}" data-db="${esc(e.database)}">${esc(e.name)}</button> <span class="muted">${esc(e.location)}</span>${waste(e)}</td><td>${amt(e)}</td><td class="muted">${esc(e.unit)}</td>${model ? `<td>${kind(e)}</td>` : ''}<td>${uncCell(e, model)}</td>${timTd(e)}<td>${share(e.contribution)}</td>${model ? `<td>${del(e)}</td>` : ''}</tr>${editors(e, nTech)}`).join('') || `<tr><td colspan="${nTech}" class="muted">${model ? t('Noch keine Inputs. Füge Material, Energie oder Transporte hinzu.') : t('Keine Inputs.')}</td></tr>`}
       </tbody></table></div>
       ${a.technosphere.length > 30 ? `<button class="linkbtn" data-act="all-tech" style="margin-top:8px">${showAllTech ? t('Weniger anzeigen') : t('Alle {n} anzeigen', { n: a.technosphere.length })}</button>` : ''}
     </section>
     <section class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>${t('Emissionen und Ressourcen · {n}', { n: a.biosphere.length })}</h3>${model ? `<button class="btn" data-act="pick-flow">${t('+ Emission oder Ressource')}</button>` : ''}</div>
-      <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Stoff')}</th><th>${t('Menge')}</th><th>${t('Einheit')}</th><th title="${t('Bereich, in dem die Menge mit 95 % Wahrscheinlichkeit liegt, und die Verteilung')}">${t('Unsicherheit (95 %)')}</th><th>${t('Anteil an der Wirkung')}</th>${model ? '<th></th>' : ''}</tr></thead><tbody>
-      ${bio.map(e => `<tr><td>${esc(e.name)} <span class="muted">${esc(e.categories)}</span></td><td>${amt(e)}</td><td class="muted">${esc(e.unit)}</td><td>${uncCell(e, model)}</td><td>${share(e.contribution)}</td>${model ? `<td>${del(e)}</td>` : ''}</tr>${model && S.uncFor === e.exchange ? uncEditor(e, 6) : ''}`).join('') || `<tr><td colspan="6" class="muted">${t('Keine direkten Emissionen.')}</td></tr>`}
+      <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Stoff')}</th><th>${t('Menge')}</th><th>${t('Einheit')}</th><th title="${t('Bereich, in dem die Menge mit 95 % Wahrscheinlichkeit liegt, und die Verteilung')}">${t('Unsicherheit (95 %)')}</th>${timTh}<th>${t('Anteil an der Wirkung')}</th>${model ? '<th></th>' : ''}</tr></thead><tbody>
+      ${bio.map(e => `<tr><td>${esc(e.name)} <span class="muted">${esc(e.categories)}</span></td><td>${amt(e)}</td><td class="muted">${esc(e.unit)}</td><td>${uncCell(e, model)}</td>${timTd(e)}<td>${share(e.contribution)}</td>${model ? `<td>${del(e)}</td>` : ''}</tr>${editors(e, nBio)}`).join('') || `<tr><td colspan="${nBio}" class="muted">${t('Keine direkten Emissionen.')}</td></tr>`}
       </tbody></table></div>
       ${a.biosphere.length > 20 ? `<button class="linkbtn" data-act="all-bio" style="margin-top:8px">${showAllBio ? t('Weniger anzeigen') : t('Alle {n} anzeigen', { n: a.biosphere.length })}</button>` : ''}
     </section>

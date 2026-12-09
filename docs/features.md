@@ -471,6 +471,56 @@ methods (ReCiPe, UBP, EPS …) …": ecoinvent's implementation as bw2io ships i
 API: `GET /api/singlescore/sets` (with `?id=<product>`: a `coverage` per set: native, mapped or missing),
 `POST /api/singlescore` with `{"id", "amount", "set", "weighting"}`.
 
+## Climate over time (dynamic characterization)
+
+A static climate result adds up every greenhouse gas as if it were emitted at once and weighs it with a fixed factor
+(GWP100). Result → **Climate over time** keeps each emission in its year and characterizes it with the IPCC AR6
+functions of the package [dynamic_characterization](https://github.com/brightway-lca/dynamic_characterization)
+(radiative forcing of a pulse of each gas in every year after it), following Levasseur et al. 2010
+([doi 10.1021/es9030003](https://doi.org/10.1021/es9030003)).
+
+**Timing.** In an own model, the data sheet has a column "Timing" for inputs and emissions: a **delay** (whole years
+after the process) and a **duration** (the amount spread evenly over that many years from the delay on), 0 to 500
+years each. Examples: the electricity of a use phase "years 0–19" (duration 20), the end of life "after 50 years"
+(delay 50), a leak "years 10–14". The reference flow has no timing of its own: it is the process. Each change is a step
+that can be undone; the timing is stored with the exchange (`"timing": {"delay": 50, "spread": 0}`) and is kept in the
+Excel export and import (columns "timing delay" and "timing spread"). Timings chain: a process bought 50 years after
+the product, with an input 2 years after itself, has that input in year 52; a loop with a delay is followed until it
+dies out (at most 1000 years). Background data have no timing: a background product counts with the greenhouse gases
+of its whole supply chain in the year it is bought.
+
+**The tab** asks for a climate method in kg CO2-eq (the static reference, by default the one of the result), a time
+horizon (1–500 years, default 100), a start year (the year of purchase, default this year) and the kind of horizon:
+
+- **fixed end year**: every emission counts up to start year + horizon, so later emissions act for a shorter time and
+  count less; emissions after the end year do not count;
+- **per emission**: every emission counts its own horizon years, as the static GWP does.
+
+It shows the static result and both dynamic GWPs with their difference to the static one; the emissions per year
+(with the static method's factors, by gas: CO₂, CH₄, N₂O, other gases), the radiative forcing per year (W/m², the
+mean over the year and the Earth's surface) and the cumulative forcing (W·a/m²), whose last value divided by the AGWP
+of 1 kg CO₂ is the dynamic GWP; and a table by gas with amount, static result, AR6 GWP per emission and the dynamic
+GWP up to the end year. Without any timing everything happens in the start year: then the GWP per emission is the AR6
+GWP of the inventory, which can differ from the method's own factors: another IPCC report, CO₂ to the stratosphere,
+carbon monoxide, and the yearly steps of dynamic_characterization, whose GWP100 is 28.0 for fossil methane and 267 for
+N₂O against 29.8 and 273 in AR6's table (BAFU 2026 electricity: 0.6 % below IPCC 2021 GWP100).
+
+**Which flows.** Only flows with a factor in the chosen method count (also through flow mapping and completed
+factors). They are matched to AR6 by CAS number and name, as dynamic_characterization does, with additions for the
+names of BAFU and EF 3.1: halocarbons by their acronym ("Ethane, pentafluoro-, HFC-125" is HFC-125, not ethane),
+"Nitrogen fluoride", "Carbon dioxide, land transformation" as CO₂, carbon dioxide taken from the air (a resource in EF
+3.1, factor −1) as CO₂ uptake, methane and carbon monoxide by the origin in their name (biogenic or non-fossil; fossil
+or land use as fossil). Methane without an origin counts as fossil, with a note. Flows that AR6 has no function for
+(e.g. perfluorocyclopropane in BAFU 2025) are listed with their share of the static result and left out of the dynamic
+one.
+
+Not yet: timing in background data (bw_timex), biogenic carbon over time (e.g. Barbosa Watanabe & Cherubini 2026,
+[doi 10.1021/acs.est.5c12391](https://doi.org/10.1021/acs.est.5c12391)) and prospective radiative efficiencies
+(dynamic_characterization's `prospective` module). How it is calculated: [calculation.md](calculation.md#climate-over-time).
+
+API: `POST /api/models/exchange/timing` with `{"exchange", "delay", "spread"}`; `POST /api/climate-time` with
+`{"id", "amount", "method", "horizon", "fixed", "start_year"}`.
+
 ## Editing impact methods
 
 The methods of a project (EF 3.1, Ecological Scarcity, IPCC, GLAM …) stay as they are. "Factors of the method" in the

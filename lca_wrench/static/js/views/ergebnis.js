@@ -3,13 +3,14 @@
 import { S, esc, nf, sci, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, RES_SYMBOL, resolutionShort, resolutionText, resolutionOfSummary, mKey, api, noteUse, topicNames, t } from '../core.js';
 import { treeSvg, sankeySvg } from '../charts.js';
 import { loadCw, tCw } from './crosswalk.js';
+import { climateMethods, loadClimate, tKlima } from './klima.js';
 import { locale } from '../i18n.js';
 import { makeScale, isHot, fill as mapFill, mix, clean, bbox, needsRing, HOT_STEPS, DECADES } from '../mapscale.js';
 
 // the map of a result: the world in the 2:1 frame of the layer's map (place.js draws it the same way)
 const MAP_W = 960, MAP_H = 480;
 
-export const tabs = () => [['beitraege', t('Beiträge')], ['karte', t('Karte')], ['kategorien', t('Alle Kategorien')], ['einzelwert', t('Einzelwert')], ['sankey', t('Sankey')], ['lieferkette', t('Lieferkette')], ['inventar', t('Inventar')], ['profil', t('Umweltprofil')], ['warum', t('Warum anders?')], ['versionen', t('Versionen')], ['crosswalk', t('Andere Datenbank')]];
+export const tabs = () => [['beitraege', t('Beiträge')], ['karte', t('Karte')], ['kategorien', t('Alle Kategorien')], ['einzelwert', t('Einzelwert')], ['klima', t('Klima über Zeit')], ['sankey', t('Sankey')], ['lieferkette', t('Lieferkette')], ['inventar', t('Inventar')], ['profil', t('Umweltprofil')], ['warum', t('Warum anders?')], ['versionen', t('Versionen')], ['crosswalk', t('Andere Datenbank')]];
 
 export async function loadErgebnis() {
   if (!S.fu) return;
@@ -37,6 +38,7 @@ export async function loadErgebnis() {
   if (S.tab === 'warum' && (!S.why || S.why._key !== now)) { const r = await ask('/api/why', base); if (!r) return; S.why = r; S.why._key = now; }
   if (S.tab === 'kategorien') await loadCats();
   if (S.tab === 'einzelwert') await loadSS();
+  if (S.tab === 'klima') await loadClimate();
   if (S.tab === 'versionen') await loadTargets();
   if (S.tab === 'crosswalk') await loadCw();
   if (S.tab === 'inventar' && (!S.inv || S.inv._key !== now)) {
@@ -69,7 +71,7 @@ export async function loadCats() {
 }
 
 const key = () => JSON.stringify([S.fu.id, S.fu.amount, S.method, S.st.journal.length, S.st.changes.length, S.st.completion?.enabled, S.st.flowmap?.enabled, S.st.regional?.enabled]);
-export function resetErgebnis() { S.cats.res = null; S.calc = S.sankey = S.graph = S.inv = S.why = null; S.gsel = S.sksel = null; S.fuVerify = null; S.ver = { ...S.ver, res: null, detail: null, k: null, error: null }; S.cw = { ...S.cw, res: null, error: null, open: null, hits: null, trace: {} }; S.ss = { ...S.ss, res: null, error: null }; }
+export function resetErgebnis() { S.cats.res = null; S.calc = S.sankey = S.graph = S.inv = S.why = null; S.gsel = S.sksel = null; S.fuVerify = null; S.ver = { ...S.ver, res: null, detail: null, k: null, error: null }; S.cw = { ...S.cw, res: null, error: null, open: null, hits: null, trace: {} }; S.ss = { ...S.ss, res: null, error: null }; S.ct = { ...S.ct, res: null, error: null }; }
 
 // a method its source marks (GLAM's beta, regional species loss …): said where its result is shown
 function cautionNotice() {
@@ -181,9 +183,9 @@ export function vErgebnis() {
     <div class="row"><button class="btn small" data-act="add-setup" data-k="${S.fu.id}">${t('Zur Rechnung')}</button><button class="btn small" data-act="add-cmp-fu">${t('Zum Vergleich')}</button><button class="btn small" data-act="open" data-k="${S.fu.id}" data-db="${esc(S.fu.database || '')}">${t('Datenblatt')}</button><button class="btn small" data-act="me-open" title="${t('Die Faktoren der Methode ansehen; eine Kopie lässt sich bearbeiten')}">${methodInfo().own ? t('Methode bearbeiten') : t('Faktoren der Methode')}</button>
       <span class="row" style="margin-left:auto;gap:6px"><span class="muted" style="font-size:13px">${t('Exportieren')}</span><button class="btn small" data-act="export-result" data-k="xlsx" title="${t('Ergebnis, Beiträge, alle Kategorien und Inventar als Excel-Datei')}">Excel</button><button class="btn small" data-act="export-result" data-k="csv" title="${t('Dasselbe als eine CSV-Tabelle')}">CSV</button></span></div>
   </section>
-  <nav class="tabs" role="tablist" aria-label="${t('Auswertungen')}">${tabs().filter(([k]) => (k !== 'profil' || S.st.profile_family) && (k !== 'warum' || (S.st.is_copy && S.st.changes.length)) && (k !== 'versionen' || !r?.model)).map(([k, l]) => `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-k="${k}">${l}</button>`).join('')}</nav>`;
+  <nav class="tabs" role="tablist" aria-label="${t('Auswertungen')}">${tabs().filter(([k]) => (k !== 'profil' || S.st.profile_family) && (k !== 'warum' || (S.st.is_copy && S.st.changes.length)) && (k !== 'versionen' || !r?.model) && (k !== 'klima' || climateMethods().length)).map(([k, l]) => `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-k="${k}">${l}</button>`).join('')}</nav>`;
   if (!r) return head;
-  return head + ({ beitraege: tBeitraege, karte: tKarte, kategorien: tKategorien, einzelwert: tEinzelwert, sankey: tSankey, lieferkette: tTree, inventar: tInventar, profil: tProfil, warum: tWarum, versionen: tVersionen, crosswalk: tCw })[S.tab]();
+  return head + ({ beitraege: tBeitraege, karte: tKarte, kategorien: tKategorien, einzelwert: tEinzelwert, klima: tKlima, sankey: tSankey, lieferkette: tTree, inventar: tInventar, profil: tProfil, warum: tWarum, versionen: tVersionen, crosswalk: tCw })[S.tab]();
 }
 
 // the method and its impact category, as in the head: another one runs the result again
