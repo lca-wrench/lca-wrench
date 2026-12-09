@@ -32,8 +32,9 @@ decided separately; nothing here runs by itself.
 since then, the fixes of 0.1.1 included. Version, changelog, `CITATION.cff` and README are set for 0.2.0.
 
 - `CITATION.cff` says `date-released: "2026-12-07"`, the day the release was prepared: set it to the actual day.
-- The GitHub workflow on the release commit: the pull request #3 carries all of 0.2.0; its macOS run failed on a timing
-  problem in WebKit, fixed in the tests (4a471b7) and to be confirmed by the next run.
+- The GitHub workflow on the release commit: the pull request #6 carries all of 0.2.0 (it contains #3), and the
+  section "Unreleased" of the changelog is folded into 0.2.0. The WebKit timing problem on macOS is fixed (macOS passed
+  on #3 with 8fb575e); the last macOS run of #6 was cancelled and has to run again.
 - `docs/validation.md`: the runs of the 0.2.0 candidates on Windows (4a471b7) and macOS (64b47f5) are in, all cases
   within the bounds. Rerun on the release commit if it changes the calculation after them (Linux too, if wanted).
   The macOS report of 0.1.1 never came in; its row is gone, as 0.1.1 was not released.
