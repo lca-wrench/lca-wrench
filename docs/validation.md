@@ -32,11 +32,15 @@ in B. Versions besides bw2data: bw2calc 2.5.0, numpy 2.5.4, scipy 1.18.1, Python
 | Linux x86_64, Python 3.12.16 | 2026-11-19 | 0.1.1 candidate (version string still 0.1.0) | 4.8 | Same; residual 2.1e-15 |
 | Windows AMD64, Python 3.12.12 | 2026-11-19 | pre-release (version string 0.1.0) | 4.8 | Same values as on Linux. At the end the script could not delete its temporary project copy (WinError 32: its own bw2calc objects still held Brightway's files; the script deletes the copy after them since 0.2.0) |
 | Windows AMD64, Python 3.12.12 | 2026-12-07 | 0.2.0 candidate (4a471b7) | 4.8 | All cases within the bounds below; residual 3.1e-15 |
+| Windows AMD64, Python 3.12.12 | 2026-12-09 | 0.2.0 candidate (18798a8) | 4.8 | The values of 4a471b7 in every case; residual 3.1e-15 |
 | macOS, Darwin arm64, Python 3.12.12 | 2026-12-07 | 0.2.0 candidate (64b47f5) | 4.8 | All cases within the bounds below; residual 1.8e-15 |
 
-> The 0.2.0 rows are runs of release candidates (4a471b7 on Windows, 64b47f5 on macOS). If the release commit changes
-> the calculation after them, rerun `scripts/validate.py --output validation-report.md` on it (about half a minute) and
-> replace the rows. (0.1.1 was not released; its Mac run was reported as passing, but its report never came in.)
+> The 0.2.0 rows are runs of release candidates (4a471b7 and 18798a8 on Windows, 64b47f5 on macOS). Between them the
+> engine got a second way to solve (`LeafLU` in `lca_wrench/engine.py`, for matrices where many columns draw on
+> input-free activities, as REX's do); the BAFU data does not take it, and the values on 18798a8 are those of 4a471b7
+> in every case. `tests/test_engine.py` checks `LeafLU` against SuperLU. If the release commit changes the calculation
+> after them, rerun `scripts/validate.py --output validation-report.md` on it (a minute or two) and replace the rows.
+> (0.1.1 was not released; its Mac run was reported as passing, but its report never came in.)
 
 ### Largest relative gap per case
 

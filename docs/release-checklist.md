@@ -26,18 +26,20 @@ decided separately; nothing here runs by itself.
   CI installs and updates the unsigned packages on each system; the signed Mac installer app with its dialogs is tried
   by hand.
 
-## Open for 0.2.0 (as of 2026-12-07)
+## Open for 0.2.0 (as of 2026-12-09)
 
 0.1.1 was prepared but never released: 0.2.0 is the next release after 0.1.0, and its changelog covers everything
 since then, the fixes of 0.1.1 included. Version, changelog, `CITATION.cff` and README are set for 0.2.0.
 
 - `CITATION.cff` says `date-released: "2026-12-07"`, the day the release was prepared: set it to the actual day.
-- The GitHub workflow on the release commit: the pull request #6 carries all of 0.2.0 (it contains #3), and the
-  section "Unreleased" of the changelog is folded into 0.2.0. The WebKit timing problem on macOS is fixed (macOS passed
-  on #3 with 8fb575e); the last macOS run of #6 was cancelled and has to run again.
-- `docs/validation.md`: the runs of the 0.2.0 candidates on Windows (4a471b7) and macOS (64b47f5) are in, all cases
-  within the bounds. Rerun on the release commit if it changes the calculation after them (Linux too, if wanted).
-  The macOS report of 0.1.1 never came in; its row is gone, as 0.1.1 was not released.
+- The GitHub workflow on the release commit: the pull request #6 carries all of 0.2.0 (it contains #2 and #3), and the
+  section "Unreleased" of the changelog is folded into 0.2.0. All jobs passed on 18798a8, macOS with WebKit included;
+  the commit that sets the date runs them once more. Merge #6 with a merge commit, not squashed: the commits of #2 and
+  #3 are in it.
+- `docs/validation.md`: the runs of the 0.2.0 candidates on Windows (4a471b7, 18798a8) and macOS (64b47f5) are in,
+  all cases within the bounds. 18798a8 gives the values of 4a471b7 in every case: the BAFU data does not take the
+  engine's new `LeafLU`. A macOS run of the release commit, as the list above asks, is still open (Linux too, if
+  wanted). The macOS report of 0.1.1 never came in; its row is gone, as 0.1.1 was not released.
 - `lca_wrench/premise-requirements.txt` still pins bw2data 4.7 (the app uses 4.8), with deepdiff 7.0.1 in the
   separate premise environment; see `notes/2026-11-22-bw2data-4.8-fuer-stephan.md`. A decision for Stephan and Kilian:
   switch to 4.8 and try one real premise run (needs ecoinvent), or keep 4.7 and say so in the release notes.
