@@ -58,7 +58,7 @@ const steps = () => {
     {
       view: 'ergebnis', prepare: 'result', target: ['.tabs', 'main .card'],
       title: t('Ergebnis im Detail'),
-      text: t('Für ein Produkt: Beiträge nach Prozess oder Stoff, Sankey (jeder Prozess einmal, Rückkopplungen erkannt), Lieferkettenbaum, Inventar mit CSV-Export und das Umweltprofil nach ökologischer Knappheit. Methode und Wirkungskategorie lassen sich oben im Ergebnis wechseln, das Produkt wird gleich damit gerechnet. Ergebnisse stehen in wissenschaftlicher Schreibweise: 1.23E-04 heisst 1.23 × 10⁻⁴.'),
+      text: t('Für ein Produkt: Beiträge nach Prozess oder Stoff, der Lieferkettenbaum (ein Klick auf einen Prozess geht eine Stufe tiefer), Sankey (jeder Prozess einmal, Rückkopplungen erkannt), Inventar mit CSV-Export und das Umweltprofil nach ökologischer Knappheit. Methode und Wirkungskategorie lassen sich oben im Ergebnis wechseln, das Produkt wird gleich damit gerechnet. Ergebnisse stehen in wissenschaftlicher Schreibweise: 1.23E-04 heisst 1.23 × 10⁻⁴.'),
     },
     {
       view: 'ergebnis', prepare: 'result', target: ['[data-act=contrib][data-k=loc]', '.tabs'],
