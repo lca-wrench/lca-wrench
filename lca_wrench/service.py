@@ -1430,17 +1430,25 @@ def _stamp() -> tuple:
     return tuple(out)
 
 
-def _snapshot() -> dict:
-    return {"stamp": _stamp(), "mods": {n: str(m.get("modified")) for n, m in bd.databases.items()},
-            "roles": dict(models.roles())}
+def _snapshot(stamp: tuple | None = None) -> dict:
+    """What this process holds of the project, with the stamp of the files it belongs to. The stamp is taken before
+    the files are read (sync_external) or our writes are counted (acknowledge): a write by another program after it
+    changes the files again, and the next check reloads. Taken after, such a write counted as known, and was never
+    read: Brightway writes a database in steps (the list, its rows, the list again when processed), and a model
+    written from outside stayed a background database until the app was restarted."""
+    return {"stamp": _stamp() if stamp is None else stamp,
+            "mods": {n: str(m.get("modified")) for n, m in bd.databases.items()}, "roles": dict(models.roles())}
 
 
 def _held(lst) -> bool:
-    """The list on disk (databases.json, methods.json) is what this process holds of it: the last write was ours."""
+    """The list on disk (databases.json, methods.json) is what this process holds of it: the last write was ours.
+    A list another program is replacing at this moment may not be readable: not ours, the next check reads it."""
     try:
         return JsonWrapper.load(lst.filepath) == JsonWrapper.loads(JsonWrapper.dumps(lst.pack(lst.data)))
+    except FileNotFoundError:
+        return not lst.data  # never written (a project without methods): ours as long as we hold none either
     except (OSError, ValueError):
-        return True
+        return False
 
 
 def acknowledge() -> None:
@@ -1450,9 +1458,10 @@ def acknowledge() -> None:
     if not project_open():
         return
     known = _known.get(bd.projects.current)
-    if known is not None and _stamp() != known["stamp"] and not (_held(bd.databases) and _held(bd.methods)):
+    stamp = _stamp()  # before the lists are compared: a write after them is seen at the next check
+    if known is not None and stamp != known["stamp"] and not (_held(bd.databases) and _held(bd.methods)):
         return
-    _known[bd.projects.current] = _snapshot()
+    _known[bd.projects.current] = _snapshot(stamp)
 
 
 def sync_external() -> bool:
@@ -1464,7 +1473,8 @@ def sync_external() -> bool:
     if known is None:
         _known[project] = _snapshot()
         return False
-    if _stamp() == known["stamp"]:
+    stamp = _stamp()  # before the files are read (_snapshot)
+    if stamp == known["stamp"]:
         return False
     _require_readable(project)  # emptied by a failed write elsewhere (repair.py): say so, not a JSON error
     if project not in bd.projects:  # deleted by another program: set_current would create it again, empty
@@ -1475,7 +1485,7 @@ def sync_external() -> bool:
         return True
     bd.projects.set_current(project, update=False)  # re-reads databases, methods and setups from disk
     engine.bump_foreground(project)
-    snap = _snapshot()
+    snap = _snapshot(stamp)
     changed = sorted(n for n in set(known["mods"]) | set(snap["mods"]) if known["mods"].get(n) != snap["mods"].get(n))
     role = lambda n: snap["roles"].get(n) or known["roles"].get(n)  # noqa: E731
     in_use = engine.backgrounds_in_use(project)
@@ -1486,7 +1496,7 @@ def sync_external() -> bool:
         reg = registry.load()
         if reg.get("journal", {}).pop(project, None) is not None:  # old undo steps could overwrite the outside change
             registry.save(reg)
-    _known[project] = _snapshot()
+    _known[project] = _snapshot(stamp)
     EXTERNAL["count"] += 1
     EXTERNAL["what"] = changed
     return True

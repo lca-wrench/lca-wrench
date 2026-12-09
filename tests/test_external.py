@@ -33,6 +33,27 @@ db.write({(sys.argv[2], "a"): {"name": "a", "unit": "kg", "location": "CH", "typ
           "exchanges": [{"input": (sys.argv[2], "a"), "amount": 1, "type": "production"}]}})
 """
 
+# a model as the Activity Browser writes one, in Brightway's steps: the list and the rows (EXT_NEW_MODEL), then the
+# list again when processed (EXT_PROCESS), which names the databases it links to
+EXT_NEW_MODEL = """
+import sys, warnings
+warnings.filterwarnings("ignore")
+import bw2data as bd
+bd.projects.set_current(sys.argv[1])
+bg = bd.get_node(id=int(sys.argv[3]))
+bd.Database(sys.argv[2]).write({(sys.argv[2], "m"): {"name": "m", "unit": "unit", "location": "CH", "type": "process",
+    "exchanges": [{"input": (sys.argv[2], "m"), "amount": 1, "type": "production"},
+                  {"input": bg.key, "amount": 2, "type": "technosphere"}]}}, process=False)
+"""
+
+EXT_PROCESS = """
+import sys, warnings
+warnings.filterwarnings("ignore")
+import bw2data as bd
+bd.projects.set_current(sys.argv[1])
+bd.Database(sys.argv[2]).process()
+"""
+
 
 def outside(code, *args):
     r = subprocess.run([sys.executable, "-c", code, TEST_PROJECT, *map(str, args)], capture_output=True, text=True)
@@ -53,7 +74,7 @@ def model():
     s.sync_external()
     if "zz-Extern" in bd.databases:
         models.delete_database("zz-Extern")
-    for name in ("zz-Extern-bg",):
+    for name in ("zz-Extern-bg", "zz-Extern-m"):
         if name in bd.databases:
             del bd.databases[name]
     s.acknowledge()
@@ -121,3 +142,39 @@ def test_outside_change_during_a_request_is_left_for_the_next_one(model):
     assert "zz-Extern-bg" in {d["name"] for d in s.state()["databases"]}
     s.acknowledge()
     assert s.sync_external() is False
+
+
+def test_last_step_of_an_outside_write_during_the_check_is_seen_next(model, monkeypatch):
+    """The last step of Brightway's write lands while the app reads the first ones: the next check finds it. The
+    stamp of the files used to be taken after that step, so it counted as known, and a model written from outside
+    stayed a background database (no links listed yet) until the app was restarted."""
+    name = "zz-Extern-m"
+    outside(EXT_NEW_MODEL, name, model[2])
+    real = s.engine.backgrounds_in_use
+
+    def last_step_meanwhile(project):  # called by sync_external after it has read the files
+        monkeypatch.setattr(s.engine, "backgrounds_in_use", real)
+        outside(EXT_PROCESS, name)
+        return real(project)
+
+    monkeypatch.setattr(s.engine, "backgrounds_in_use", last_step_meanwhile)
+    assert s.sync_external() is True
+    assert models.roles()[name] == "background"  # what the first steps showed
+    assert s.sync_external() is True  # the last step is a change of its own
+    assert models.roles()[name] == "model"
+    assert {d["name"]: d["role"] for d in s.state()["databases"]}[name] == "model"
+    s.acknowledge()
+    assert s.sync_external() is False
+
+
+def test_a_list_being_replaced_is_not_taken_as_ours(model, monkeypatch):
+    """A list another program is replacing at this moment may not be readable (on Windows a replace can copy over the
+    file): that is not our write, the next check reads it. A list never written is ours while we hold none either."""
+    monkeypatch.setattr(s.JsonWrapper, "load", lambda path: (_ for _ in ()).throw(ValueError("half written")))
+    assert s._held(bd.databases) is False
+    monkeypatch.setattr(s.JsonWrapper, "load", lambda path: (_ for _ in ()).throw(PermissionError(path)))
+    assert s._held(bd.databases) is False
+    monkeypatch.setattr(s.JsonWrapper, "load", lambda path: (_ for _ in ()).throw(FileNotFoundError(path)))
+    assert s._held(bd.databases) is False  # we hold databases, the file is gone: not ours
+    empty = type("List", (), {"filepath": "methods.json", "data": {}, "pack": staticmethod(lambda d: d)})()
+    assert s._held(empty) is True

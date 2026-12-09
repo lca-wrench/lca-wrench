@@ -136,6 +136,11 @@ where completed factors no longer apply (see Changed).
   removed with retries, and a folder left over by 0.1.0 no longer blocks a new copy. On Windows, opening a project also
   releases the files of the projects opened before, so the Activity Browser can delete or change them.
 - **Imports**: premise and EXIOBASE imports no longer drop or delete models created while they run.
+- **Changes from outside** (Activity Browser, a script): a database another program was still writing when LCA Wrench
+  looked could stay half-read. Brightway writes it in steps (the list, the rows, the list again when processed), and
+  a model written that way stayed a background database until LCA Wrench was restarted. The check now notes the
+  files' state before it reads them, so the last step is seen at the next check (the page asks every 3 s); a list that
+  cannot be read at that moment no longer counts as LCA Wrench's own write.
 - **Working copies** keep the background choice of their original, and a copy that reuses the name of a deleted one
   is not served from that copy's cached results.
 - **Amount set to 0** removes its uncertainty distribution (a lognormal kept sampling around the old amount); undo
