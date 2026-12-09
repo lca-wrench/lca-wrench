@@ -21,11 +21,16 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
+import zipfile
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,14 +38,14 @@ from pathlib import Path
 import bw2data as bd
 from bw2data.project import ProjectDataset
 
-from . import bafu2026, ecoinvent, exiobase, scenarios
+from . import bafu2026, ecoinvent, exiobase, rex, scenarios
 from . import service as s
 from .i18n import _, msg, render
 
 log = logging.getLogger("lca_wrench")
 
-SOURCES = ("bafu2026", "ecoinvent-account", "ecoinvent-files", "premise", "premise-setup", "exiobase")
-EXTERNAL = ("premise", "premise-setup", "exiobase")
+SOURCES = ("bafu2026", "ecoinvent-account", "ecoinvent-files", "premise", "premise-setup", "exiobase", "rex")
+EXTERNAL = ("premise", "premise-setup", "exiobase", "rex")
 
 
 @dataclass
@@ -68,6 +73,45 @@ def running() -> Job | None:
     return next((j for j in JOBS.values() if j.state == "läuft"), None)
 
 
+# An EXIOBASE or REX file chosen in the browser: a web page does not get the path of a file, so the file (EXIOBASE 0.6
+# to 1 GB, REX 4.9 GB) is copied into a temporary folder of its own and imported from there (api.post_import_upload).
+# The folder goes once its import has worked, when another file is chosen, or after a day; until then a failed import
+# can be retried.
+UPLOAD_PREFIX = "lca-wrench-exiobase-upload-"
+MAX_UPLOAD = 8 * 1024**3
+_uploads: list[Path] = []
+
+
+def upload_folder() -> Path:
+    """A new temporary folder for a chosen EXIOBASE or REX file; earlier ones of this app go first, as do stale ones."""
+    if running():  # an import may be reading one of them
+        raise ValueError(_("Es läuft schon ein Import. Bitte warten, bis er fertig ist."))
+    for d in _uploads:
+        shutil.rmtree(d, ignore_errors=True)
+    _uploads.clear()
+    for d in Path(tempfile.gettempdir()).glob(UPLOAD_PREFIX + "*"):  # e.g. of an app that was stopped meanwhile
+        try:
+            if time.time() - d.stat().st_mtime > 86400:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+    folder = Path(tempfile.mkdtemp(prefix=UPLOAD_PREFIX))
+    _uploads.append(folder)
+    return folder
+
+
+def drop_upload(path: str) -> None:
+    """The temporary folder that holds `path`, if it is a chosen file's (never a file of the user's own)."""
+    try:
+        target = Path(path).expanduser().resolve()
+    except OSError:
+        return
+    for d in list(_uploads):
+        if target.is_relative_to(d.resolve()):
+            shutil.rmtree(d, ignore_errors=True)
+            _uploads.remove(d)
+
+
 def status(job_id: str | None = None) -> dict | None:
     job = JOBS.get(job_id) if job_id else running()
     if job_id and job is None:
@@ -79,7 +123,8 @@ def options() -> dict:
     """What the dialog for a new project (or a database added to the open one) can offer on this computer."""
     out = {"bafu2026": bafu2026.available(), "ecoinvent": ecoinvent.available(),
            "ecoinvent_login": ecoinvent.saved_login(), "system_models": list(ecoinvent.SYSTEM_MODELS),
-           "exiobase_versions": list(exiobase.VERSIONS), "exiobase_years": exiobase.YEARS}
+           "exiobase_versions": list(exiobase.VERSIONS), "exiobase_years": exiobase.YEARS,
+           "rex": rex.available(), "rex_years": rex.YEARS, "rex_sizes": rex.SIZE}
     c = scenarios.constants()  # a separate process, the first time a few seconds: outside the lock
     av = scenarios.offered(c)  # asks Zenodo which scenario files there are: outside the lock too
     if not s.LOCK.acquire(timeout=1.0):  # an import holds it: the basic options are enough to show its progress
@@ -240,28 +285,44 @@ _PHASES = {
     "download": msg("EXIOBASE herunterladen (Zenodo, 0.6 bis 1 GB) …"),
     "read": msg("EXIOBASE lesen (mehrere Minuten) …"),
     "methods": msg("Wirkungsmethoden um die EXIOBASE-Flüsse ergänzen …"),
+    "rex-download": msg("REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …"),
+    "rex-unpack": msg("REX auspacken (5.6 GB) …"),
+    "rex-read": msg("REX lesen: die Tabelle mit 30'807 Sektoren (etwa eine Minute) …"),
+    "rex-footprints": msg("Fussabdrücke aller Sektoren berechnen (1 bis 2 Minuten) …"),
+    "rex-inputs": msg("Die wichtigsten Inputs jedes Sektors bestimmen (etwa eine Minute) …"),
+    "rex-write": msg("REX-Datenbank schreiben …"),
+    "rex-methods": msg("REX-Methoden schreiben, Klimamethoden um die REX-Flüsse ergänzen …"),
 }
 
 
 def _start_external(name: str, source: str, opts: dict) -> dict:
     """Check the request, then run premise (or its setup) or the EXIOBASE import as a separate process."""
     roles = s.models.roles()
+    prep, phase = [], None  # commands before the job's own, without its task: premise's environment brought up to date
     if source == "premise-setup":
         cmds = scenarios.setup_command()
         task, env = None, None
+    elif source == "rex":
+        task = _rex_task(name, opts, roles)
+        cmds = [[sys.executable, "-m", "lca_wrench.rex"]]
+        env = None
     elif source == "premise":
         task = scenarios.plan(opts, roles)
         if opts.get("remember") and opts.get("key"):
             scenarios.remember_key(opts["key"])
         cmds = [[str(scenarios.env_python()), str(scenarios.WORKER)]]
         env = scenarios._env()
+        if old := scenarios.outdated():  # set up by an earlier LCA Wrench, e.g. bw2data 4.7 with deepdiff 7.0.1
+            log.info("premise environment to update: %s", ", ".join(old))
+            prep, phase = [scenarios.update_command()], msg("premise-Umgebung aktualisieren ({what}) …",
+                                                             what=", ".join(old))
     else:
         task = _exiobase_task(name, opts, roles)
         cmds = [[sys.executable, "-m", "lca_wrench.exiobase"]]
         env = None
     job = Job(project=name, source=source)
     JOBS[job.id] = job
-    threading.Thread(target=contextvars.copy_context().run, args=(_run_external, job, cmds, task, env),
+    threading.Thread(target=contextvars.copy_context().run, args=(_run_external, job, cmds, task, env, prep, phase),
                      daemon=True).start()
     return job.public()
 
@@ -270,12 +331,16 @@ def _exiobase_task(name: str, opts: dict, roles: dict) -> dict:
     bio = opts.get("biosphere") or ""
     if roles.get(bio) != "biosphere":
         raise ValueError(_("Bitte die Datenbank der Stoffflüsse wählen, mit der EXIOBASE verknüpft wird."))
-    path = (opts.get("path") or "").strip()
+    # a path copied with its quotes (Windows "Copy as path", or by hand) is still the path
+    path = (opts.get("path") or "").strip().strip("\"'").strip()
     system = "pxp" if opts.get("system", "pxp") == "pxp" else "ixi"
     if path:
         if not Path(path).expanduser().exists():
             raise ValueError(_("Datei oder Ordner nicht gefunden: {path}", path=path))
         version, year = None, None
+        # Zenodo's names give the year and the table (IOT_2022_pxp.zip): for the database's name
+        if m := re.match(r"IOT_(\d{4})_(pxp|ixi)\b", Path(path).expanduser().name, re.I):
+            year, system = int(m[1]), m[2].lower()
     else:
         version, year = opts.get("version") or "", int(opts.get("year") or 0)
         if version not in exiobase.VERSIONS or year not in exiobase.YEARS:
@@ -288,22 +353,77 @@ def _exiobase_task(name: str, opts: dict, roles: dict) -> dict:
             "biosphere": bio}
 
 
-def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict | None) -> None:
+def _memory_gb() -> float | None:
+    try:
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1024**3
+    except (AttributeError, ValueError, OSError):  # Windows: no sysconf
+        return None
+
+
+def _rex_task(name: str, opts: dict, roles: dict | None = None) -> dict:
+    """REX from Zenodo (2015) or from a file Year_….zip or its unpacked folder; checks memory and disk first. Blue
+    water and land are linked to the flow list `biosphere` if one is chosen (rex.BY_ORIGIN)."""
+    if not rex.available():
+        raise ValueError(_("Für REX fehlt das Paket h5py. Installiere LCA Wrench neu (Installationsskript), dann ist "
+                           "es dabei."))
+    gb = _memory_gb()
+    if gb is not None and gb < 6:  # REX 2015 needed 2.9 GB (resident) at its peak, with its origins; next to the app
+        # and the system, 8 GB manage
+        raise ValueError(_("REX braucht beim Import etwa 3 GB Arbeitsspeicher; dieser Computer hat {n} GB.",
+                           n=round(gb)))
+    path = (opts.get("path") or "").strip().strip("\"'").strip()
+    if path:
+        p = Path(path).expanduser()
+        if not p.exists():
+            raise ValueError(_("Datei oder Ordner nicht gefunden: {path}", path=path))
+        m = re.search(r"Year_(\d{4})_RMRIO", str(p))
+        year = int(m[1]) if m else None
+        need = 0.0
+        if p.is_file():  # unpacked into a temporary folder (the HDF5 files need random access)
+            try:
+                with zipfile.ZipFile(p) as z:
+                    need = sum(i.file_size for i in z.infolist() if i.filename.endswith(".mat")) * 1.05 / 1e9
+            except (zipfile.BadZipFile, OSError):
+                raise ValueError(_("«{name}» ist keine zip-Datei.", name=p.name))
+    else:
+        year = int(opts.get("year") or 0)
+        if year not in rex.YEARS:
+            raise ValueError(_("Bitte ein Jahr von REX wählen, oder eine Datei angeben."))
+        need = 11.0
+    free = shutil.disk_usage(tempfile.gettempdir()).free / 1e9
+    if free < need:
+        raise ValueError(_("REX braucht beim Import etwa {need} GB freien Speicherplatz; frei sind {free} GB.",
+                           need=round(need, 1), free=round(free, 1)))
+    db = (opts.get("db_name") or "").strip() or rex.default_name(year)
+    for n in (db, db + " biosphere"):
+        if n in bd.databases:
+            raise ValueError(_("Eine Datenbank «{name}» gibt es schon.", name=n))
+    bio = opts.get("biosphere") or None
+    if bio and (roles or {}).get(bio) != "biosphere":
+        raise ValueError(_("Unbekannte Datenbank der Stoffflüsse: {name}", name=bio))
+    return {"project": name, "path": path or None, "year": year, "name": db, "biosphere": bio}
+
+
+def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict | None,
+                  prep: list[list[str]] = (), phase: tuple | None = None) -> None:
+    """Run `prep` (without the task, shown as `phase`), then `cmds`, each given the task on stdin."""
     from pathlib import Path as _P
 
     with s.LOCK:
         before = set(bd.databases) if s.project_open() else set()
-        methods0 = set(bd.methods) if s.project_open() else set()
     tail: deque = deque(maxlen=60)
     result, error = None, None
     try:
-        for cmd in cmds:
+        for cmd, given in [*((c, None) for c in prep), *((c, task) for c in cmds)]:
+            updating = given is None and phase is not None  # one of `prep`
             if job.source == "premise-setup":
                 job.phase = msg("premise einrichten: eigene Python-Umgebung mit premise (einmalig, etwa 1 GB) …")
+            elif updating:
+                job.phase = phase
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, env=env, cwd=str(_P(__file__).resolve().parent.parent), bufsize=1)
-            if task is not None:
-                proc.stdin.write(json.dumps(task))
+            if given is not None:
+                proc.stdin.write(json.dumps(given))
             proc.stdin.close()
             for line in proc.stdout:
                 line = line.rstrip()
@@ -317,6 +437,8 @@ def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict 
                     tail.append(line)
             if proc.wait() != 0:
                 error = error or (tail[-1] if tail else _("Abgebrochen."))
+                if updating:
+                    error = _("Die premise-Umgebung liess sich nicht aktualisieren: {e}", e=error)
                 break
         if job.source == "premise-setup" and not error:
             scenarios.forget_constants()
@@ -324,6 +446,8 @@ def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict 
                 error = _("premise liess sich nicht starten. Einzelheiten in lca-wrench.log.")
             else:
                 result = {"premise": scenarios.constants().get("version")}
+        elif prep:
+            scenarios.forget_constants()  # premise itself may be another version now
     except Exception as e:
         error = str(e) or e.__class__.__name__
     if error:
@@ -335,13 +459,16 @@ def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict 
             if task is not None:
                 s.sync_external()  # the worker wrote into the project: read it again
                 if error and s.project_open() and bd.projects.current == task["project"]:
-                    for n in set(bd.databases) - before:
-                        del bd.databases[n]
-                    for m in set(bd.methods) - methods0:
-                        bd.Method(m).deregister()
+                    # only the job's own databases: others made meanwhile are the user's (the job adds no methods)
+                    own = task.get("names") or [task["name"], task["name"] + " biosphere"]
+                    for n in set(own) - before:
+                        if n in bd.databases:
+                            del bd.databases[n]
                 s.acknowledge()
         except Exception:
             log.exception("Cleaning up after %s failed", job.source)
+        if job.source in ("exiobase", "rex") and not error and task and task.get("path"):
+            drop_upload(task["path"])  # imported: the copy of a chosen file is not needed any more
         job.result = result if not error else None
         job.error = error
         job.seconds = time.time() - job.started
@@ -358,7 +485,7 @@ def _undo(name: str, created: bool, before: str | None, dbs0: set, methods0: set
                 # leave it first: deleting the current project would switch to "default" with its automatic updates
                 back = before if before and before in bd.projects and before != name else "default"
                 bd.projects.set_current(back, update=False)
-            bd.projects.delete_project(name, delete_dir=True)
+            s.remove_project(name)  # closes what keeps its files open (Windows)
         else:
             bd.projects.set_current(name)
             for db in set(bd.databases) - dbs0:

@@ -54,6 +54,45 @@ EN = {
     "Das Modell ist nicht lösbar: Die Produktionsmengen heben sich gegenseitig auf (singuläre Matrix).":
         "The model cannot be solved: the production amounts cancel each other out (singular matrix).",
     "Prozess {id} ist in diesem Projekt nicht berechenbar.": "Activity {id} cannot be calculated in this project.",
+    "«{name}» hat mehrere Produkte. Wähle eines davon.": "“{name}” has several products. Choose one of them.",
+    "«{name}» hat nur ein Produkt: eine Allokation ist nicht nötig.": "“{name}” has only one product: no allocation is needed.",
+    "Eine Allokation von «{name}» nach «{strategy}» geht nicht: nicht alle Produkte haben diese Eigenschaft.":
+        "“{name}” cannot be allocated by “{strategy}”: not all of its products have this property.",
+    "Eine Allokation von «{name}» nach «{strategy}» geht nicht: die Werte ergeben zusammen null.":
+        "“{name}” cannot be allocated by “{strategy}”: the values add up to zero.",
+    "Allokation von «{name}» geändert": "Allocation of “{name}” changed",
+    "Mehrere Produkte gibt es in Modellen im Format des Activity Browser 3. Lege dafür ein Modell mit mehreren Produkten "
+    "pro Prozess an und kopiere den Prozess hinein.":
+        "Several products exist in models in the format of the Activity Browser 3. Create a model with several products "
+        "per activity for this and copy the activity into it.",
+    "«{name}» hat mehrere Produkte: kopiere eines davon.": "“{name}” has several products: copy one of them.",
+    "Inputs gehören zum Prozess, nicht zum Produkt: öffne den Prozess.":
+        "Inputs belong to the activity, not to the product: open the activity.",
+    "«{name}» hat mehrere Produkte: wähle eines davon als Input.": "“{name}” has several products: choose one of them as input.",
+    "Die Menge eines Produkts kann nicht null sein.": "The amount of a product cannot be zero.",
+    "Produkt «{product}» zu «{name}» hinzugefügt": "Product “{product}” added to “{name}”",
+    "Das ist kein Produkt.": "This is not a product.",
+    "Ein Prozess braucht mindestens ein Produkt.": "An activity needs at least one product.",
+    "Dieses Produkt wird noch verwendet von {names}. Entferne dort zuerst den Input.":
+        "This product is still used by {names}. Remove the input there first.",
+    "Produkt «{product}» aus «{name}» entfernt": "Product “{product}” removed from “{name}”",
+    "«{label}» von «{product}» geändert": "“{label}” of “{product}” changed",
+    "Bitte einen Namen für die Eigenschaft eingeben (nicht «equal» oder «manual»).":
+        "Please enter a name for the property (not “equal” or “manual”).",
+    "Eigenschaft «{label}» für die Produkte von «{name}»": "Property “{label}” for the products of “{name}”",
+    "Nach «{label}» wird gerade alloziert. Wähle zuerst eine andere Allokation.":
+        "The allocation uses “{label}” now. Choose another allocation first.",
+    "Eigenschaft «{label}» der Produkte von «{name}» entfernt": "Property “{label}” removed from the products of “{name}”",
+    "«{name}» im Format des Activity Browser 3 gespeichert (mehrere Produkte pro Prozess)":
+        "“{name}” stored in the format of the Activity Browser 3 (several products per activity)",
+    "«{name}» hat mehrere oder fremde Referenzflüsse und lässt sich so nicht umstellen.":
+        "“{name}” has several or foreign reference flows and cannot be converted like this.",
+    "Für Modelle im Format des Activity Browser 3 (mehrere Produkte pro Prozess) geht das noch nicht.":
+        "This does not work yet for models in the format of the Activity Browser 3 (several products per activity).",
+    "Allokationen vergleichen geht für eigene Modelle; Hintergrunddaten sind schon alloziert.":
+        "Comparing allocations works for own models; background data are already allocated.",
+    "Die Allokationsfaktoren von «{name}» ergeben zusammen {total} statt 1.":
+        "The allocation factors of “{name}” add up to {total} instead of 1.",
     # excel
     "Die Datei ist leer.": "The file is empty.",
     "Die Datei ist zu gross (höchstens 25 MB).": "The file is too large (25 MB at most).",
@@ -104,6 +143,8 @@ EN = {
     "premise einrichten: eigene Python-Umgebung mit premise (einmalig, etwa 1 GB) …": "Setting up premise: its own Python environment (once, about 1 GB) …",
     "premise ist noch nicht eingerichtet.": "premise is not set up yet.",
     "premise liess sich nicht starten. Einzelheiten in lca-wrench.log.": "premise could not be started. Details in lca-wrench.log.",
+    "premise-Umgebung aktualisieren ({what}) …": "Updating premise's environment ({what}) …",
+    "Die premise-Umgebung liess sich nicht aktualisieren: {e}": "premise's environment could not be updated: {e}",
     "premise starten und ecoinvent lesen (mehrere Minuten) …": "Starting premise and reading ecoinvent (several minutes) …",
     "premise {v} kann ecoinvent {ei} nicht verarbeiten (nur {ok}).": "premise {v} cannot process ecoinvent {ei} (only {ok}).",
     "{what} rechnet mit den Verknüpfungen, wie sie gespeichert sind. Die Modelle beziehen hier {n} Inputs aus einem anderen Hintergrund ({dbs}); wähle unter Start die Hintergrunddaten, mit denen die Modelle verknüpft sind, oder verschiebe die Modelle dorthin.": "{what} uses the links as they are stored. Here the models take {n} inputs from another background ({dbs}); under Start, choose the background data the models are linked to, or move the models there.",
@@ -231,6 +272,31 @@ EN = {
     "Das Projekt «{name}» hat schon Daten. Importiert wird nur in ein neues oder leeres Projekt; wähle einen anderen Namen.": "The project “{name}” already has data. Imports go only into a new or empty project; choose another name.",
     "Datei nicht gefunden: {path}": "File not found: {path}",
     "Datei oder Ordner nicht gefunden: {path}": "File or folder not found: {path}",
+    "Bitte die zip-Datei wählen (EXIOBASE: IOT_….zip, REX: Year_….zip), oder den Pfad des ausgepackten Ordners "
+    "eingeben.": "Please choose the zip file (EXIOBASE: IOT_….zip, REX: Year_….zip), or type the path of the unpacked "
+                 "folder.",
+    "«{name}» ist keine zip-Datei.": "“{name}” is not a zip file.",
+    "Für REX fehlt das Paket h5py. Installiere LCA Wrench neu (Installationsskript), dann ist es dabei.":
+        "REX needs the package h5py. Install LCA Wrench again (installation script), then it is there.",
+    "REX braucht beim Import etwa 3 GB Arbeitsspeicher; dieser Computer hat {n} GB.":
+        "REX needs about 3 GB of memory during the import; this computer has {n} GB.",
+    "Bitte ein Jahr von REX wählen, oder eine Datei angeben.": "Please choose a year of REX, or give a file.",
+    "Unbekannte Datenbank der Stoffflüsse: {name}": "Unknown database of elementary flows: {name}",
+    "Diese Installation von bw2io enthält die Methoden von ecoinvent nicht ({file}).":
+        "This installation of bw2io does not contain ecoinvent's methods ({file}).",
+    "Unbekannte Methodenfamilie: {name}": "Unknown method family: {name}",
+    "REX braucht beim Import etwa {need} GB freien Speicherplatz; frei sind {free} GB.":
+        "REX needs about {need} GB of free disk space during the import; {free} GB are free.",
+    "REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …": "Downloading REX (Zenodo, 4.9 GB, 5 to 20 minutes) …",
+    "REX auspacken (5.6 GB) …": "Unpacking REX (5.6 GB) …",
+    "REX lesen: die Tabelle mit 30'807 Sektoren (etwa eine Minute) …":
+        "Reading REX: the table of 30,807 sectors (about a minute) …",
+    "Fussabdrücke aller Sektoren berechnen (1 bis 2 Minuten) …": "Calculating the footprints of all sectors (1 to 2 minutes) …",
+    "Die wichtigsten Inputs jedes Sektors bestimmen (etwa eine Minute) …":
+        "Finding the main inputs of every sector (about a minute) …",
+    "REX-Datenbank schreiben …": "Writing the REX database …",
+    "REX-Methoden schreiben, Klimamethoden um die REX-Flüsse ergänzen …":
+        "Writing the REX methods, adding the REX flows to the climate methods …",
     "Datenbank schreiben (mehrere Minuten) …": "Writing the database (several minutes) …",
     "Datensätze lesen und verknüpfen (mehrere Minuten) …": "Reading and linking the datasets (several minutes) …",
     "Diesen Auftrag gibt es nicht (mehr).": "This job does not exist (any more).",
@@ -254,6 +320,23 @@ EN = {
     "In der Datei fehlen die Einträge «replace» (Format randonneur, wie in sentier-mappings).": "The file lacks the “replace” entries (randonneur format, as in sentier-mappings).",
     "Die Datei enthält keine Zuordnung nach «{name}».": "The file holds no matches into “{name}”.",
     "Im Projekt «{name}» gibt es keine passende Methode. Wähle sie bei «Methode dort».": "The project “{name}” has no matching method. Choose it under “Method there”.",
+    # a model moved to another background database (relink.py)
+    "«{name}» liegt im Projekt «{project}». Ein Modell lässt sich nur auf eine Hintergrund-Datenbank dieses Projekts "
+    "verschieben: füge sie unter Start bei «Datenbank hinzufügen» hinzu und vergleiche hier mit ihr.":
+        "“{name}” is in the project “{project}”. A model can only be moved to a background database of this project: "
+        "add it under Start with “Add a database” and compare with it here.",
+    "«{name}» hat Prozesse mit mehreren Produkten (Format des Activity Browser 3). Solche Modelle lassen sich noch nicht "
+    "auf eine andere Hintergrund-Datenbank verschieben.":
+        "“{name}” has activities with several products (format of the Activity Browser 3). Such models cannot be moved "
+        "to another background database yet.",
+    "«{name}» hat Parameter. Modelle mit Parametern lassen sich noch nicht auf eine andere Hintergrund-Datenbank "
+    "verschieben.":
+        "“{name}” has parameters. Models with parameters cannot be moved to another background database yet.",
+    "Es gibt nichts zu verschieben: kein Input hat in «{name}» ein sicheres oder bestätigtes Gegenstück. Bestätige "
+    "zuerst die Vorschläge.":
+        "There is nothing to move: no input has a sure or confirmed counterpart in “{name}”. Confirm the suggestions "
+        "first.",
+    "Modell «{name}» auf «{target}» verschoben: «{new}»": "Model “{name}” moved to “{target}”: “{new}”",
     # example model (names in the UI language when it is made)
     "Vereinfachtes Lehrbeispiel von LCA Wrench mit geschätzten Mengen. Kein validierter Datensatz.": "Simplified teaching example of LCA Wrench with estimated amounts. Not a validated dataset.",
     "Beispiel – E-Bike": "Example – e-bike",
@@ -304,10 +387,30 @@ EN = {
     "Schätzung, falls gleich bewertet": "Estimate if assessed alike",
     "Ergänzte Faktoren": "Completed factors",
     "Übernommen von": "Taken from",
+    # single scores (singlescore.py)
+    "EF 3.1, normalisiert und gewichtet": "EF 3.1, normalized and weighted",
+    "ReCiPe 2016 Endpoint ({p}), Punkte": "ReCiPe 2016 endpoint ({p}), points",
+    "Ökologische Knappheit 2021, UBP gesamt": "Ecological Scarcity 2021, total UBP",
+    "Diesen Einzelwert gibt es in diesem Projekt nicht.": "This single score does not exist in this project.",
+    "Ohne {n} Kategorie(n), die in diesem Projekt fehlen: {names}.":
+        "Without {n} category(ies) that this project lacks: {names}.",
+    "Die Kategorien von «{area}» ergeben {part} statt {total}.": "The categories of “{area}” add up to {part} instead of {total}.",
+    "Gewichtung {ws}: Menschliche Gesundheit {hh}, Ökosysteme {eq}, Ressourcen {res} (Panel von Eco-indicator 99, wie in SimaPro). Normalisierung: RIVM, ReCiPe 2016 v1.1, Welt 2010, pro Person.":
+        "Weighting {ws}: human health {hh}, ecosystems {eq}, resources {res} (Eco-indicator 99 panel, as in SimaPro). Normalization: RIVM, ReCiPe 2016 v1.1, world 2010, per person.",
+    "Die mineralischen Ressourcen machen fast die ganze Ressourcen-Normalisierung von RIVM aus (bitte prüfen).":
+        "Mineral resources make up almost all of RIVM's resource normalization (please check).",
+    "Die Kategorien ergeben {part} {unit}, die Methode «gesamt» {total} {unit}.": "The categories add up to {part} {unit}, the “total” method to {total} {unit}.",
+    "EPS 2020d, monetarisiert gesamt": "EPS 2020d, monetized total",
+    "{n} Kategorie(n) ohne Faktoren für die Elementarflüsse dieses Produkts: {names}. Die Methode ist auf einer anderen Liste von Elementarflüssen umgesetzt, und die Flusszuordnung deckt diese Wirkungen nicht ab. Sie zählen als 0, der Einzelwert ist also zu tief: besser einen Einzelwert auf der Flussliste des Produkts wählen.":
+        "{n} category(ies) without factors for this product's elementary flows: {names}. The method is implemented on another list of elementary flows, and the flow mapping does not cover these impacts. They count as 0, so the single score is too low: better choose a single score on the product's flow list.",
+    "Über die Flusszuordnung (ecoinvent ↔ EF 3.1) bewertet: {names}.": "Assessed through the flow mapping (ecoinvent ↔ EF 3.1): {names}.",
+    "Menschliche Gesundheit": "Human health",
+    "Ökosystemqualität": "Ecosystem quality",
+    "Natürliche Ressourcen": "Natural resources",
     # factors by location (regional.py)
     "Beiträge nach Ort": "Contributions by location",
     "Land": "Country",
-    "davon Faktoren nach Ort": "of which factors by location",
+    "Effekt der Regionalisierung": "Regionalization effect",
     "Prozesse": "Activities",
     "Faktor des Orts": "Factor of the location",
     "Faktor des Landes": "Factor of the country",
@@ -377,6 +480,7 @@ EN = {
     "Im Blatt «{sheet}» fehlen Spalten ({error}).": "Sheet “{sheet}” lacks columns ({error}).",
     "Diese Datenquelle gibt es nicht.": "There is no such data source.",
     "Es läuft schon ein Download.": "A download is already running.",
+    "Alle Daten sind schon geladen.": "All data are loaded already.",
     "Lade «{name}» herunter …": "Downloading “{name}” …",
     "Das Herunterladen von «{name}» ist fehlgeschlagen: {error}": "Downloading “{name}” failed: {error}",
     "{n} statt {size} Bytes": "{n} instead of {size} bytes",
@@ -385,4 +489,40 @@ EN = {
         "“{name}” is not the published file ({what}). Nothing loaded.",
     "Lese «{name}» …": "Reading “{name}” …",
     "Schreibe die Methoden …": "Writing the methods …",
+    "Nur Modelle lassen sich so kopieren; einen Prozess der Hintergrunddaten übernimmt «In eigenes Modell kopieren».":
+        "Only models can be copied this way; an activity of the background data is taken over with “Copy into your model”.",
+    "{name} (Kopie)": "{name} (copy)",
+    "{name} (Kopie {n})": "{name} (copy {n})",
+    "Modell «{name}» kopiert als «{new}»": "Model “{name}” copied as “{new}”",
+    # own impact methods (method_editor.py)
+    "«{name}» ist keine eigene Methode und bleibt unverändert. Zum Ändern eine Kopie anlegen: «Zum Bearbeiten kopieren».":
+        "“{name}” is not an own method and stays as it is. To change it, make a copy: “Copy to edit”.",
+    "Der Faktor muss eine Zahl sein.": "The factor must be a number.",
+    "Diesen Stofffluss gibt es in diesem Projekt nicht.": "This biosphere flow does not exist in this project.",
+    "«{name}» ist kein Stofffluss (Emission oder Ressource).": "“{name}” is not a biosphere flow (emission or resource).",
+    "Unbekannter Ort.": "Unknown location.",
+    "Faktor von «{flow}» in «{method}»: {old} → {new}": "Factor of “{flow}” in “{method}”: {old} → {new}",
+    "Faktor von «{flow}» für {loc} in «{method}»: {old} → {new}": "Factor of “{flow}” for {loc} in “{method}”: {old} → {new}",
+    "«{flow}» zu «{method}» hinzugefügt: {new}": "“{flow}” added to “{method}”: {new}",
+    "Faktor für {loc} zu «{flow}» in «{method}» hinzugefügt: {new}": "Factor for {loc} added to “{flow}” in “{method}”: {new}",
+    "Diesen Faktor hat die Methode nicht.": "The method has no such factor.",
+    "Eine Methode braucht mindestens einen Faktor. Lösche sonst die ganze Methode.":
+        "A method needs at least one factor. Delete the whole method instead.",
+    "«{flow}» aus «{method}» entfernt": "“{flow}” removed from “{method}”",
+    "Faktor für {loc} von «{flow}» aus «{method}» entfernt": "Factor for {loc} of “{flow}” removed from “{method}”",
+    "Eigene Methoden": "Own methods",
+    "Methode «{name}» kopiert als «{new}»": "Method “{name}” copied as “{new}”",
+    "Der Name braucht mindestens zwei Teile: Methode und Kategorie.": "The name needs at least two parts: method and category.",
+    "Eine Methode «{name}» gibt es schon.": "A method “{name}” already exists.",
+    "Methode «{name}» umbenannt in «{new}»": "Method “{name}” renamed to “{new}”",
+    "Einheit von «{name}»: {old} → {new}": "Unit of “{name}”: {old} → {new}",
+    "Methode «{name}» gelöscht": "Method “{name}” deleted",
+    "Die Datei lässt sich nicht lesen: {error}": "The file cannot be read: {error}",
+    "Die Datei hat keine Kopfzeile mit einer Spalte für den Faktor (amount oder factor) und einer für den Fluss (code oder "
+    "name).": "The file has no header row with a column for the factor (amount or factor) and one for the flow (code or name).",
+    "Unbekannte Art des Imports.": "Unknown kind of import.",
+    "Keine Zeile der Datei passt zu einem Stofffluss dieses Projekts; nichts geändert ({lines}).":
+        "No line of the file matches a biosphere flow of this project; nothing changed ({lines}).",
+    "{n} Faktoren aus «{file}» in «{method}» übernommen": "{n} factors from “{file}” taken into “{method}”",
+    "Unbekannte Wirkungsmethode.": "Unknown impact assessment method.",
 }

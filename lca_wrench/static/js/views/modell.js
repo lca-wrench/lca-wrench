@@ -54,21 +54,23 @@ export function vModell() {
   const j = S.st.journal || [];
   const journal = `<details class="haube journal" ${j.length ? '' : 'hidden'}><summary>${t('Verlauf · {n}', { n: j.length })}</summary>
     <ol class="jlist">${j.map(e => `<li><span>${esc(e.label)}</span><button class="btn small" data-act="undo-to" data-k="${e.n}" title="${t('Diesen und alle späteren Schritte zurücknehmen')}">${t('zurück bis hier')}</button></li>`).join('')}</ol></details>`;
-  const editor = S.mact ? sheet(S.mact, S) : `<section class="card"><p class="empty">${S.mprocs.length ? t('Wähle links einen Prozess oder lege einen neuen an.') : t('Lege links den ersten Prozess an.')}</p></section>`;
+  const editor = S.mact ? sheet(S.mact, S) : `<section class="card"><p class="empty">${S.mprocs.length ? t('Wähle einen Prozess aus der Liste oder lege einen neuen an.') : t('Lege mit «+ Prozess» den ersten Prozess an.')}</p></section>`;
   return `${explain(t('Deine Prozesse verwenden Hintergrunddaten als Inputs. Jede Änderung wird <b>sofort</b> gerechnet: Die Zahl oben zeigt die Wirkung mit der ganzen Lieferkette, der Balken neben jedem Input seinen Anteil. Mit «Rückgängig» oder ⌘Z / Ctrl+Z nimmst du Schritte zurück.'))}
   ${(S.st.model_errors || []).length ? `<div class="warnbox"><b>${t('Modell nicht lösbar')}</b><span>${S.st.model_errors.map(esc).join(' ')}</span></div>` : ''}
   <div class="dataview">
     <aside class="card plist" aria-label="${t('Modelle')}">
-      <label class="f">${t('Modell')}<select id="mdbSel">${dbs.map(d => `<option value="${esc(d.name)}" ${d.name === S.mdb ? 'selected' : ''}>${esc(d.name)} · ${d.count} ${d.count === 1 ? t('Prozess') : t('Prozesse')}${d.writable ? '' : ' · ' + t('geschützt')}</option>`).join('')}</select></label>
+      <label class="f">${t('Modell')}<select id="mdbSel">${dbs.map(d => `<option value="${esc(d.name)}" ${d.name === S.mdb ? 'selected' : ''}>${esc(d.name)} · ${d.count} ${d.count === 1 ? t('Prozess') : t('Prozesse')}${d.writable ? '' : ' · 🔒 ' + t('schreibgeschützt')}</option>`).join('')}</select></label>
+      ${locked ? `<div class="lockbox" role="note"><b>🔒 ${t('Schreibgeschützt')}</b>
+        <span>${t('«{name}» wurde nicht in LCA Wrench angelegt (z.B. im Activity Browser). LCA Wrench rechnet damit, ändert es aber nicht, damit dort nichts verloren geht. Zum Ändern:', { name: esc(S.mdb) })}</span>
+        <div class="row" style="gap:6px"><button class="btn small primary" data-act="copy-db" data-k="${esc(S.mdb)}">${t('Als eigenes Modell kopieren')}</button><button class="btn small" data-act="copy-project" data-k="${esc(S.st.project)}">${t('Testkopie des Projekts')}</button></div></div>` : ''}
       <div class="row tools">${locked ? '' : `<button class="btn small primary" data-act="new-proc" ${S.mdb ? '' : 'disabled'}>${t('+ Prozess')}</button>`}<button class="btn small" data-act="new-db">${t('+ Modell')}</button>${S.mdb && !locked ? `<button class="btn small danger" data-act="del-db" data-k="${esc(S.mdb)}" title="${t('Modell löschen')}">${t('Löschen')}</button>` : ''}</div>
-      ${locked ? `<p class="muted" style="font-size:13px;margin:0">${t('Nicht in LCA Wrench angelegt (z.B. im Activity Browser): hier nur ansehen und rechnen. Ändern lässt es sich in einer Testkopie des Projekts.')}</p>` : ''}
       <div class="row tools">${S.mdb ? `<a class="btn small" href="/api/models/export?db=${encodeURIComponent(S.mdb)}&lang=${LANG}" download title="${t('Als Excel-Datei im Format von bw2io und Activity Browser')}">${t('Excel exportieren')}</a>` : ''}${importButton()}</div>
       ${S.mdb ? `<div class="row tools"><button class="btn small" data-act="move-db" title="${t('Kopie des Modells mit Strom (oder allen Inputs) aus einem anderen Land')}">${t('In andere Region …')}</button></div>` : ''}
       ${newDb}${newProc}${moveForm()}
       <div class="reslist" style="margin-top:6px">${procs}</div>
       ${journal}
     </aside>
-    <div style="display:flex;flex-direction:column;gap:18px;min-width:0">${editor}</div>
+    <div class="detail">${editor}</div>
   </div>`;
 }
 

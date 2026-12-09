@@ -201,6 +201,14 @@ def forget() -> None:
         _tables.clear()
 
 
+def forget_method(method: tuple) -> None:
+    """Read one method again (its factors changed: method_editor.py)."""
+    method = tuple(method)
+    with _lock:
+        for k in [k for k in _tables if k[2] == method]:
+            del _tables[k]
+
+
 def active(method: tuple) -> Table | None:
     """The table when switched on, else None: the calculation then uses the normal factors only."""
     return table(method) if enabled() else None
@@ -543,7 +551,9 @@ _marks: dict = {}  # (project, database) -> (modified, {activity id: (point, cla
 def activity_marks(act_ids, databases=None) -> dict[int, tuple]:
     """{activity id: ((lat, lon) or None, classes)} of the activities that have coordinates (``lca_wrench_lat``,
     ``lca_wrench_lon``, WGS84) or a class (``lca_wrench_freshwater``) in their data. Only models are read: LCA Wrench
-    gives coordinates and classes to processes of models only. A database is read once per change of it."""
+    gives coordinates and classes to processes of models only. A product of a process with several products
+    (functional.py) is a column of its own in the calculation: it gets its process's marks. A database is read once
+    per change of it."""
     import bw2data as bd
     from bw2data.backends import ActivityDataset as AD
 
@@ -565,11 +575,16 @@ def activity_marks(act_ids, databases=None) -> dict[int, tuple]:
         with _lock:
             hit = _marks.get(k)
         if not hit or hit[0] != stamp:
-            found = {}
-            for i, data in AD.select(AD.id, AD.data).where(AD.database == db).tuples().iterator():
+            found, by_code, products = {}, {}, []
+            for i, code, data in AD.select(AD.id, AD.code, AD.data).where(AD.database == db).tuples().iterator():
                 pt, cl = point_of(data), classes_of(data)
                 if pt or cl:
-                    found[i] = (pt, cl)
+                    found[i] = by_code[code] = (pt, cl)
+                elif isinstance(data, dict) and data.get("processor"):
+                    products.append((i, tuple(data["processor"])))
+            for i, (proc_db, proc_code) in products:  # a product: the place of its process
+                if proc_db == db and proc_code in by_code:
+                    found[i] = by_code[proc_code]
             hit = (stamp, found)
             with _lock:
                 _marks[k] = hit
@@ -781,6 +796,23 @@ def table_rows(method: tuple) -> list[dict]:
 
 # kinds of impact the JRC's EF 3.1 workbook has factors by country for: there the result offers to load it
 LOADABLE = {"water", "land", "acidification", "eutrophication"}
+
+
+def resolution(method: tuple) -> dict:
+    """The spatial resolution of a method's factors, for the symbol in the method selection: "units" (by spatial unit
+    of the regionalization layer: watershed, ecoregion, unit …), else "country" (by country or region: rows with a
+    location, country copies of flows, the JRC's workbook), else "global" (one factor everywhere). With the levels and
+    the number of places, whether metals go by freshwater type (GLAM), and a written table's native resolution."""
+    import bw2data as bd
+
+    T = table(method)
+    link = (bd.methods.get(tuple(method)) or {}).get("lca_wrench_units") or {}
+    units, places = (T.units(), len(T.locations())) if T else ({}, 0)
+    out = {"level": "units" if units else "country" if places else "global", "units": units, "places": places,
+           "classes": bool(T and T.units(classes=True))}
+    if isinstance(link, dict) and link.get("native"):
+        out["native"] = link["native"]
+    return out
 
 
 def summary(method: tuple) -> dict:

@@ -68,7 +68,7 @@ if (Test-Path $FileList) {
     if ($Missing.Count -gt 0) {
         Write-Host ("Missing in this folder ({0} files), e.g.:" -f $Missing.Count)
         $Missing | Select-Object -First 5 | ForEach-Object { Write-Host "  $_" }
-        Fail 'This folder is incomplete. Unpack the zip again into a new, empty folder (not over an older one) and run the installation there.'
+        Fail 'This folder is incomplete. Delete its folder "lca_wrench", unzip the package over it again and run the installation again (README.txt, "Updating"). Or install into a new, empty folder.'
     }
 }
 
@@ -116,7 +116,9 @@ try {
         if ($LASTEXITCODE -ne 0) { Fail 'The packages could not be installed. Check the internet connection and run it again.' }
     }
     Remove-Item $Errs -ErrorAction SilentlyContinue
-    & $Py -c 'import bw2data, bw2calc, bw2io, fastapi, uvicorn, sentier_brightway, ecoinvent_interface' *> $null
+    # -W ignore: bw2calc warns on stderr that it has no fast sparse solver (LCA Wrench solves with its own); PowerShell
+    # 5.1 writes stderr into installation-log.txt as a red "NativeCommandError" even when it is redirected to $null
+    & $Py -W ignore -c 'import bw2data, bw2calc, bw2io, fastapi, uvicorn, sentier_brightway, ecoinvent_interface' *> $null
     if ($LASTEXITCODE -ne 0) { Fail 'Installation check failed.' }
     Remove-Item -Recurse -Force (Join-Path $Tools 'cache') -ErrorAction SilentlyContinue   # downloads only, about 300 MB
 } catch {

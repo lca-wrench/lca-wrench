@@ -7,6 +7,8 @@ stand-in with the same interface (tests/fake_premise), EXIOBASE by a 2-region, 2
 
 import json
 import os
+import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -46,9 +48,23 @@ def _ei(db, elec_co2, steel_code="steel", heat=True):
 
 
 def _drop(*names):
+    """Delete these databases, their flows first out of every method: EXIOBASE and REX add theirs to the project's
+    climate methods, and left behind a method would name flows that are gone (it could not be written again)."""
+    from lca_wrench import service
+
     for n in names:
         if n in bd.databases:
+            service._strip_methods(n)
             del bd.databases[n]
+
+
+def _bw2calc_score(node, method) -> float:
+    """Plain bw2calc. Its LCA keeps the matrix files open while it lives; here it is gone before a test removes the
+    database (Windows cannot delete an open file)."""
+    lca = bc.LCA({node: 1}, method)
+    lca.lci()
+    lca.lcia()
+    return lca.score
 
 
 @pytest.fixture(scope="module")
@@ -125,6 +141,66 @@ def test_single_scenario_takes_the_counterparts(world):
         backgrounds.set_choice("auto", [], roles)
 
 
+def test_working_copy_keeps_the_background_choice(world):
+    """Regression: the copy reverted to "auto" and calculated on today's data instead of the chosen scenario."""
+    roles = models.roles()
+    backgrounds.set_choice("single", [SC], roles)
+    name = None
+    try:
+        name = s.make_working_copy()
+        assert bd.projects.current == name
+        assert backgrounds.choice(models.roles()) == {"mode": "single", "databases": [SC]}
+        assert models.system().score({world: 1}, GWP) == pytest.approx(Y2040, rel=1e-6)
+        # a lognormal background amount set to 0: no distribution left (it sampled around the old amount);
+        # undo brings the distribution back exactly
+        exc = next(iter(bd.get_node(database=EI, code="elec").technosphere()))
+        exc.update({"uncertainty type": 2, "loc": float(np.log(0.001)), "scale": 0.3})
+        exc.save()
+        eid = exc._document.id
+        s.edit_exchange(eid, 0.0)
+        e = next(iter(bd.get_node(database=EI, code="elec").technosphere()))
+        assert e["amount"] == 0 and int(e.get("uncertainty type") or 0) == 0 and e.get("loc") is None
+        s.undo_change(eid)
+        e = next(iter(bd.get_node(database=EI, code="elec").technosphere()))
+        assert e["amount"] == pytest.approx(0.001) and e["uncertainty type"] == 2 and e["scale"] == 0.3
+        assert e["loc"] == pytest.approx(np.log(0.001)) and s.state()["changes"] == []
+    finally:
+        bd.projects.set_current(TEST_PROJECT)
+        if name:
+            s.remove_project(name)
+            reg = models.registry.load()
+            for key in ("copies", "backgrounds", "models"):
+                reg.get(key, {}).pop(name, None)
+            models.registry.save(reg)
+        backgrounds.set_choice("auto", [], roles)
+
+
+def test_reused_working_copy_name_is_not_served_from_the_cache(world):
+    """Regression: a new copy with the name of a deleted, edited one returned the deleted copy's cached score."""
+    names = []
+
+    def drop(name):
+        bd.projects.set_current(TEST_PROJECT)
+        s.remove_project(name)
+        reg = models.registry.load()
+        for key in ("copies", "backgrounds", "models"):
+            reg.get(key, {}).pop(name, None)
+        models.registry.save(reg)
+
+    try:
+        names.append(s.make_working_copy())
+        co2 = next(iter(bd.get_node(database=EI, code="elec").biosphere()))
+        s.edit_exchange(co2._document.id, 10.0)
+        assert models.system().score({world: 1}, GWP) > 50
+        drop(names.pop())
+        names.append(s.make_working_copy())
+        assert models.system().score({world: 1}, GWP) == pytest.approx(TODAY, rel=1e-6)
+    finally:
+        for name in names:
+            drop(name)
+        bd.projects.set_current(TEST_PROJECT)
+
+
 def test_combined_and_compare_per_item(world):
     roles = models.roles()
     st = backgrounds.set_choice("combined", [EI, SC], roles)
@@ -143,7 +219,7 @@ def test_combined_and_compare_per_item(world):
     sc_elec = bd.get_node(database=SC, code="elec").id
     assert models.system_for(sc_elec).score({sc_elec: 1}, GWP) == pytest.approx(0.02 + 0.001 * 2.28, rel=1e-6)
     assert s.activity(sc_elec, GWP)["calculated_alone"] == SC
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as c:
         items = [{"project": TEST_PROJECT, "id": str(world), "amount": 2},
                  {"project": TEST_PROJECT, "id": str(world), "amount": 2, "background": [SC]},
                  {"project": TEST_PROJECT, "id": str(sc_elec), "amount": 1}]
@@ -171,7 +247,7 @@ def test_premise_job_with_stand_in(world, monkeypatch):
     scenarios.forget_constants()
     names = [scenarios.scenario_name(EI, "remind", "TEST-50", y) for y in (2030, 2050)]
     try:
-        with TestClient(app, base_url="http://127.0.0.1") as c:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as c:
             o = c.get("/api/import/options").json()
             assert o["premise"]["ei_versions"] == ["3.10"] and [x["name"] for x in o["premise_sources"]] == [EI]
             body = {"name": TEST_PROJECT, "source": "premise", "source_db": EI, "model": "remind", "pathway": "TEST-50",
@@ -211,6 +287,119 @@ def test_premise_job_with_stand_in(world, monkeypatch):
 
 
 
+def test_premise_job_keeps_databases_made_meanwhile(world, monkeypatch, tmp_path):
+    """The user keeps working while premise runs (the dialog says so). A database made meanwhile stays in
+    databases.json when the job succeeds (the worker used to write back its stale copy) and is not deleted when the
+    job fails (the cleanup used to remove every database newer than the job)."""
+    monkeypatch.setenv("LCA_WRENCH_PREMISE_PYTHON", sys.executable)
+    monkeypatch.setenv("LCA_WRENCH_PREMISE_PATH", str(Path(__file__).parent / "fake_premise"))
+    monkeypatch.setenv("FAKE_PREMISE_GATE", str(tmp_path))
+    scenarios.forget_constants()
+    names = [scenarios.scenario_name(EI, "remind", "TEST-50", y) for y in (2030, 2050)]
+    mine = {"TEST-50": "Mein Modell waehrend premise", "TEST-FAIL": "Mein Modell waehrend premise (Fehler)"}
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as c:
+            body = {"name": TEST_PROJECT, "source": "premise", "source_db": EI, "model": "remind",
+                    "years": [2050, 2030], "key": "x" * 44}
+            for pathway, state in (("TEST-50", "fertig"), ("TEST-FAIL", "fehler")):
+                for f in tmp_path.iterdir():
+                    f.unlink()
+                job = c.post("/api/import/start", json={**body, "pathway": pathway}).json()
+                for _ in range(600):  # the worker has read the database list and is "running premise"
+                    if (tmp_path / "ready").exists():
+                        break
+                    time.sleep(0.1)
+                assert (tmp_path / "ready").exists()
+                db = mine[pathway]
+                with s.LOCK:
+                    bd.Database(db).register()
+                    bd.Database(db).write(_proc(db, "wp", "Waermepumpe", "heat", "CH", "megajoule"))
+                (tmp_path / "go").touch()
+                st = _wait(c, job)
+                assert st["state"] == state, st
+                listing = json.loads((Path(bd.projects.dir) / "databases.json").read_text())
+                assert db in listing and db in bd.databases, (pathway, sorted(listing))
+                assert len(bd.Database(db)) == 1
+                if state == "fertig":
+                    assert all(n in listing for n in names)
+            assert all(d in bd.databases for d in mine.values())
+    finally:
+        _drop(*names, *mine.values())
+        scenarios.forget_constants()
+
+
+def test_premise_environment_has_the_apps_brightway():
+    """What premise-requirements.txt pins and the app's lock has too is the same version: bw2data 4.7 there and 4.8
+    in the app brought deepdiff 7.0.1, with two security issues, into the premise environment."""
+    lock = {}
+    for line in (Path(__file__).resolve().parent.parent / "requirements-lock.txt").read_text(encoding="utf-8").splitlines():
+        if m := re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s\\;]+)", line):
+            lock[re.sub(r"[-_.]+", "-", m[1]).lower()] = m[2]
+    pins = scenarios.pins()
+    shared = sorted(set(pins) & set(lock))
+    assert {"bw2data", "bw2calc", "bw2io", "deepdiff"} <= set(shared)
+    assert {n: pins[n] for n in shared} == {n: lock[n] for n in shared}
+
+
+def test_outdated_premise_environment(tmp_path, monkeypatch):
+    """An environment set up by an earlier LCA Wrench keeps its packages (the setup runs only while its Python is
+    missing): outdated() lists what differs from premise-requirements.txt."""
+    monkeypatch.delenv("LCA_WRENCH_PREMISE_PYTHON", raising=False)
+    monkeypatch.setattr(scenarios, "ENV_DIR", tmp_path / ".premise-venv")
+    assert scenarios.outdated() == []  # not set up
+    py = scenarios.env_python()
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"")
+    site = scenarios.ENV_DIR / ("Lib/site-packages" if os.name == "nt" else "lib/python3.12/site-packages")
+    pins = scenarios.pins()
+
+    def install(versions):
+        shutil.rmtree(site, ignore_errors=True)
+        for name, version in versions.items():
+            info = site / f"{name.replace('-', '_')}-{version}.dist-info"
+            info.mkdir(parents=True)
+            (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding="utf-8")
+
+    install({**pins, "bw2data": "4.7", "deepdiff": "7.0.1"})
+    assert sorted(scenarios.outdated()) == [f"bw2data 4.7 → {pins['bw2data']}", f"deepdiff 7.0.1 → {pins['deepdiff']}"]
+    install({n: v for n, v in pins.items() if n != "premise"})
+    assert scenarios.outdated() == [f"premise – → {pins['premise']}"]
+    install(pins)
+    assert scenarios.outdated() == []
+    install({**pins, "bw2data": "4.7"})
+    monkeypatch.setenv("LCA_WRENCH_PREMISE_PYTHON", sys.executable)  # a Python of one's own: left as it is
+    assert scenarios.outdated() == []
+
+
+def test_premise_job_updates_an_outdated_environment_first(world, monkeypatch, tmp_path):
+    """The next scenario job brings an outdated premise environment up to date before premise runs. If that fails,
+    premise does not run and nothing is written."""
+    monkeypatch.setenv("LCA_WRENCH_PREMISE_PYTHON", sys.executable)
+    monkeypatch.setenv("LCA_WRENCH_PREMISE_PATH", str(Path(__file__).parent / "fake_premise"))
+    monkeypatch.setattr(scenarios, "outdated", lambda: ["bw2data 4.7 → 4.8"])
+    marker = tmp_path / "updated"
+    update = ("import pathlib, sys; pathlib.Path(sys.argv[1]).write_text(sys.argv[2]); "
+              "print('the update says ' + sys.argv[2]); sys.exit(int(sys.argv[2]))")
+    scenarios.forget_constants()
+    names = [scenarios.scenario_name(EI, "remind", "TEST-50", y) for y in (2030, 2050)]
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as c:
+            body = {"name": TEST_PROJECT, "source": "premise", "source_db": EI, "model": "remind", "pathway": "TEST-50",
+                    "years": [2050, 2030], "key": "x" * 44}
+            n0 = set(bd.databases)
+            monkeypatch.setattr(scenarios, "update_command", lambda: [sys.executable, "-c", update, str(marker), "1"])
+            st = _wait(c, c.post("/api/import/start", json=body).json())
+            assert st["state"] == "fehler" and "the update says 1" in st["error"], st
+            assert marker.read_text() == "1" and set(bd.databases) == n0
+            monkeypatch.setattr(scenarios, "update_command", lambda: [sys.executable, "-c", update, str(marker), "0"])
+            st = _wait(c, c.post("/api/import/start", json=body).json())
+            assert st["state"] == "fertig", st
+            assert marker.read_text() == "0" and all(n in bd.databases for n in names)
+    finally:
+        _drop(*names)
+        scenarios.forget_constants()
+
+
 def test_premise_offers_only_scenarios_in_its_archive(world, tmp_path, monkeypatch):
     """premise lists every pathway for every model, but its Zenodo archive has only some pairs (premise 2.5.2: no
     SSP2-Base at all, which failed with a 404). Offered are the pairs whose file is in the archive or on this computer."""
@@ -243,7 +432,7 @@ def test_premise_offers_only_scenarios_in_its_archive(world, tmp_path, monkeypat
         assert c["local"]["gcam"] == ["SSP2-Base"]
         assert scenarios.offered(c) == {"remind": ["SSP2-NPi", "SSP1-VLLO"], "image": ["SSP2-M", "SSP1-VLLO"],
                                         "gcam": ["SSP2-Base"]}
-        with TestClient(app, base_url="http://127.0.0.1") as cl:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as cl:
             o = cl.get("/api/import/options").json()
             assert o["premise_available"]["image"] == ["SSP2-M", "SSP1-VLLO"]
             body = {"name": TEST_PROJECT, "source": "premise", "source_db": EI, "model": "image", "pathway": "SSP2-Base",
@@ -288,7 +477,7 @@ def test_flow_mapping_fills_factors_across_flow_lists(world):
         assert models.system_for(ei).score({ei: 1}, GWP_EF) == pytest.approx(1.0)  # EF's factor on the ecoinvent flow
         assert models.system_for(ef).score({ef: 1}, WATER_EI) == 0.0  # water: never through the mapping
         assert models.system_for(ei).score({ei: 1}, GWP_EI) == pytest.approx(1.0)  # its own factors as they are
-        with TestClient(app, base_url="http://127.0.0.1") as c:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as c:
             items = [{"project": TEST_PROJECT, "id": str(ef), "amount": 1}, {"project": TEST_PROJECT, "id": str(ei), "amount": 1}]
             r = c.post("/api/compare", json={"items": items, "method": list(GWP_EI)}).json()
             assert [x["coverage"] for x in r] == ["mapped", "native"] and r[0]["score"] == pytest.approx(2.0)
@@ -335,8 +524,9 @@ def test_flow_mapping_missing_file_does_not_stop_calculations(world, monkeypatch
         flowmap._added.clear()
 
 
-def _exio_files(root: Path) -> Path:
-    """A 2-region, 2-sector EXIOBASE in its own file format (as on Zenodo, unpacked)."""
+def _exio_files(root: Path, extra: dict | None = None) -> Path:
+    """A 2-region, 2-sector EXIOBASE in its own file format (as on Zenodo, unpacked); `extra` adds stressors
+    {name: (unit, four values)}."""
     d = root / "IOT_2022_pxp"
     (d / "satellite").mkdir(parents=True)
     regions, sectors = ["AT", "AT", "DE", "DE"], ["Coal power (01)", "Services (02)", "Coal power (01)", "Services (02)"]
@@ -348,11 +538,13 @@ def _exio_files(root: Path) -> Path:
     (d / "x.txt").write_text("region\tsector\tindout\n" + "".join(f"{r}\t{n}\t1000\n" for r, n in zip(regions, sectors)))
     S = {"CO2 - combustion - air": [9e5, 1e4, 7e5, 2e4], "CH4 - combustion - air": [100, 10, 80, 5],
          "PFC - air": [0, 50, 0, 40], "Unknown stressor X": [1, 1, 1, 1]}
+    units = {k: "kg CO2-eq" if k == "PFC - air" else "kg" for k in S}
+    for k, (unit, vals) in (extra or {}).items():
+        S[k], units[k] = vals, unit
     lines = ["stressor\t" + "\t".join(regions), "stressor\t" + "\t".join(sectors)]
     lines += [f"{k}\t" + "\t".join(str(v) for v in vals) for k, vals in S.items()]
     (d / "satellite" / "S.txt").write_text("\n".join(lines) + "\n")
-    (d / "satellite" / "unit.txt").write_text("stressor\tunit\n" + "".join(
-        f"{k}\t{'kg CO2-eq' if k == 'PFC - air' else 'kg'}\n" for k in S))
+    (d / "satellite" / "unit.txt").write_text("stressor\tunit\n" + "".join(f"{k}\t{units[k]}\n" for k in S))
     return d, np.array(A), S
 
 
@@ -427,10 +619,7 @@ def test_exiobase_import_dense_solver_and_hybrid(world, tmp_path):
         x = np.linalg.solve(np.eye(4) - A, np.eye(4)[1])
         want = float(c @ Sm @ x)
         assert Sy.score({serv.id: 1}, GWP) == pytest.approx(want, rel=1e-6)
-        lca = bc.LCA({serv: 1}, GWP)
-        lca.lci()
-        lca.lcia()
-        assert lca.score == pytest.approx(want, rel=1e-6)
+        assert _bw2calc_score(serv, GWP) == pytest.approx(want, rel=1e-6)
         # before any model uses the table: search finds its sectors (also by "money"), and a sector outside the chosen
         # background is calculated on its table alone (data sheet, result)
         backgrounds.set_choice("auto", [], roles)
@@ -467,7 +656,7 @@ def test_exiobase_import_dense_solver_and_hybrid(world, tmp_path):
         assert not any(o["removable"] for o in st["background"]["options"] if o["name"] != SC)
         backgrounds.set_choice("auto", [], models.roles())
         # the same as a job in its own process
-        with TestClient(app, base_url="http://127.0.0.1") as cl:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as cl:
             body = {"name": TEST_PROJECT, "source": "exiobase", "path": str(folder), "biosphere": BIO, "db_name": "EXIOBASE job"}
             assert cl.post("/api/import/start", json={**body, "biosphere": "nope"}).status_code == 400
             st = _wait(cl, cl.post("/api/import/start", json=body).json())
@@ -478,6 +667,381 @@ def test_exiobase_import_dense_solver_and_hybrid(world, tmp_path):
         backgrounds.set_choice("auto", [], models.roles())
         _drop(name, name + " biosphere", "EXIOBASE job", "EXIOBASE job biosphere")
         os.environ.pop("LCA_WRENCH_PREMISE_PYTHON", None)
+
+
+def test_exiobase_linked_to_the_ef_flows(world, tmp_path):
+    """EXIOBASE linked to the EF 3.1 reference flows (BAFU 2026's ef-3.1-biosphere, other names than ecoinvent's):
+    through the flow mapping ecoinvent ↔ EF 3.1, found by UUID. A flow without an EF counterpart in the list stays on
+    EXIOBASE's own flow in its own unit (land in km², not scaled to m²). PFC and HFC count in the methods in "kg CO2 eq"
+    (EF's spelling), not in the biogenic part."""
+    bd.projects.set_current(TEST_PROJECT)
+    by, _ = flowmap._by_source()
+    co2 = by[("carbon dioxide, fossil", ("air", "unspecified"), "kg")]
+    ch4 = by[("methane, fossil", ("air", "unspecified"), "kg")]
+    ef, name = "Test ef-3.1-biosphere", "EXIOBASE EF test"
+    ctx = ("Emissions", "Emissions to air", "Emissions to air, unspecified")
+    _drop(ef, name, name + " biosphere")
+    b = bd.Database(ef)
+    b.register()
+    b.write({(ef, co2["uuid"]): {"name": "Carbon Dioxide (fossil)", "categories": ctx, "unit": "kg", "type": "emission"},
+             (ef, ch4["uuid"]): {"name": "Methane (fossil)", "categories": ctx, "unit": "kg", "type": "emission"}})
+    total, biogenic = ("Test EF", "Climate change"), ("Test EF", "Climate change-Biogenic")
+    for mt in (total, biogenic):
+        bd.Method(mt).register(unit="kg CO2 eq")
+    bd.Method(total).write([((ef, co2["uuid"]), 1.0), ((ef, ch4["uuid"]), 29.8)])
+    bd.Method(biogenic).write([])
+    folder, A, S = _exio_files(tmp_path, {"Cropland - Paddy rice": ("km2", [0.5, 0, 0.25, 0])})
+    gwp = bd.Method(GWP).load()
+    try:
+        info = exiobase.write(folder, name, ef)
+        # bw2io's table: every EXIOBASE flow of fossil CO2 or CH4 to air without sub-compartment (combustion, waste, …)
+        assert info["mapped"] == info["linked"] >= 2 and info["own"] > 1000 and info["left_out"] == ["Unknown stressor X"]
+        assert bd.Method(biogenic).load() == []
+        serv = next(a for a in bd.Database(name) if a["name"] == "Services" and a["location"] == "AT")
+        x = np.linalg.solve(np.eye(4) - A, np.eye(4)[1])
+        Sm = np.array([S["CO2 - combustion - air"], S["CH4 - combustion - air"], S["PFC - air"]])
+        want = float(np.array([1.0, 29.8, 1.0]) @ Sm @ x)
+        engine.bump_background(TEST_PROJECT)
+        assert models.system_for(serv.id).score({serv.id: 1}, total) == pytest.approx(want, rel=1e-6)
+        assert _bw2calc_score(serv, total) == pytest.approx(want, rel=1e-6)
+        rice = bd.get_node(database=name + " biosphere", code="Cropland - Paddy rice")
+        coal = next(a for a in bd.Database(name) if a["name"] == "Coal power" and a["location"] == "AT")
+        amounts = [e["amount"] for e in coal.biosphere() if e.input.id == rice.id]
+        assert rice["unit"] == "square kilometer" and amounts == [pytest.approx(0.5)]
+    finally:
+        bd.Method(GWP).write(gwp)
+        for mt in (total, biogenic):
+            bd.Method(mt).deregister()
+        _drop(name, name + " biosphere", ef)
+        engine.bump_background(TEST_PROJECT)
+
+
+def test_exiobase_from_a_file_chosen_in_the_browser(world, tmp_path):
+    """A page does not get the path of a chosen file: the zip is copied to the server and imported from that copy,
+    which goes once the import has worked. Year and table come from Zenodo's file name; a path with quotes (as
+    Windows copies it) is still the path."""
+    import shutil
+
+    from lca_wrench import imports
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, _, _ = _exio_files(tmp_path / "files")
+    archive = Path(shutil.make_archive(str(tmp_path / "IOT_2022_pxp"), "zip", folder.parent, folder.name))
+    name = "EXIOBASE 3 2022 products"
+    before = bd.Method(GWP).load()
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as cl:
+            up = lambda fname, data: cl.post("/api/import/upload", params={"name": fname}, content=data)
+            assert up("notes.txt", b"x").status_code == 400
+            assert up("IOT_2022_pxp.zip", b"not a zip").status_code == 400 and not imports._uploads
+            first = Path(up("IOT_2021_pxp.zip", archive.read_bytes()).json()["path"])
+            r = up("IOT_2022_pxp.zip", archive.read_bytes())
+            assert r.status_code == 200, r.text
+            copy = Path(r.json()["path"])
+            assert not first.parent.exists()  # another file chosen: the earlier copy goes
+            assert copy.is_file() and copy.name == "IOT_2022_pxp.zip" and r.json()["size"] == archive.stat().st_size
+            body = {"name": TEST_PROJECT, "source": "exiobase", "path": f'"{copy}"', "biosphere": BIO}
+            st = _wait(cl, cl.post("/api/import/start", json=body).json())
+            assert st["state"] == "fertig", st
+            assert st["result"]["sectors"] == 4 and name in bd.databases
+            assert not copy.parent.exists() and not imports._uploads  # imported: the copy is gone
+            # a file of the user's own stays where it is
+            _drop(name, name + " biosphere")
+            bd.Method(GWP).write(before)
+            st = _wait(cl, cl.post("/api/import/start", json={**body, "path": str(archive)}).json())
+            assert st["state"] == "fertig", st
+            assert archive.is_file() and name in bd.databases
+    finally:
+        bd.Method(GWP).write(before)
+        backgrounds.set_choice("auto", [], models.roles())
+        _drop(name, name + " biosphere")
+        for d in imports._uploads:
+            shutil.rmtree(d, ignore_errors=True)
+        imports._uploads.clear()
+
+
+
+def test_patching_leaves_a_method_naming_a_deleted_flow_as_it_was(world):
+    """A method that names a flow whose database was deleted cannot be written again (Brightway processes it). The
+    patch of EXIOBASE and REX leaves it as it was, rows and processed file, so it still calculates; a failed write
+    would have left an empty processed file behind and every calculation with the method failing."""
+    from lca_wrench import exiobase
+
+    bd.projects.set_current(TEST_PROJECT)
+    gone, mt, ok = "zz gone flows", ("zz Patch", "dangling", "kg CO2-eq"), ("zz Patch", "fine", "kg CO2-eq")
+    _drop(gone)
+    bd.Database(gone).write({(gone, "x"): {"name": "x", "unit": "kg", "type": "emission", "categories": ("air",)}})
+    node = bd.get_node(database=EI, code="elec")
+    try:
+        for m_ in (mt, ok):
+            bd.Method(m_).register(unit="kg CO2-eq")
+        bd.Method(mt).write([(CO2, 1.0), ((gone, "x"), 5.0)])
+        bd.Method(ok).write([(CO2, 1.0)])
+        score = _bw2calc_score(node, mt)
+        processed = Path(bd.Method(mt).filepath_processed())
+        before = processed.read_bytes()
+        del bd.databases[gone]  # the method names a flow that is gone now
+        rows = bd.Method(mt).load()
+        assert exiobase.add_factors(mt, [(CH4, 25.0)]) is None
+        assert bd.Method(mt).load() == rows and processed.read_bytes() == before
+        assert _bw2calc_score(node, mt) == pytest.approx(score)
+        ok_rows = bd.Method(ok).load()
+        assert exiobase.add_factors(ok, [(CH4, 25.0)]) == ok_rows  # the earlier rows
+        got = {(r[0] if isinstance(r[0], int) else bd.get_id(r[0])): r[1] for r in bd.Method(ok).load()}
+        assert got == {bd.get_id(CO2): 1.0, bd.get_id(CH4): 25.0}
+    finally:
+        _drop(gone)
+        for m_ in (mt, ok):
+            if m_ in bd.methods:
+                bd.Method(m_).deregister()
+
+def _rex_files(root: Path) -> tuple[Path, dict]:
+    """A small REX in its own file format (MATLAB 7.3: HDF5, sparse matrices as data/ir/jc) with REX's labels: six
+    sectors with output in Austria and Brazil, one without output but with inputs (bought by AT 0), and one without
+    either (bought by BR 1). Returns the folder and the sectors' numbers."""
+    import h5py
+    import scipy.sparse as sps
+
+    from lca_wrench import rex
+
+    lab = rex.labels()
+    k, n = len(lab["sectors"]), len(lab["countries"]) * len(lab["sectors"])
+    br = [c for c, _iso in lab["countries"]].index("Brazil")
+    num = {"AT0": 0, "AT1": 1, "AT2": 2, "BR0": br * k, "BR1": br * k + 1, "BR2": br * k + 2,
+           "AT5": 5, "AT6": 6}  # AT5: no output, inputs; AT6: neither
+    A = sps.lil_matrix((n, n))
+    coef = {("AT1", "AT0"): 0.2, ("BR0", "AT0"): 0.1, ("AT2", "AT0"): 0.0004, ("AT5", "AT0"): 0.05,
+            ("AT0", "AT1"): 0.05, ("BR2", "AT1"): 0.3, ("BR1", "BR0"): 0.25, ("AT6", "BR1"): 0.1,
+            ("BR0", "BR1"): 0.4, ("BR2", "BR2"): 0.1, ("AT0", "BR2"): 0.02, ("AT1", "AT5"): 0.3,
+            ("BR0", "AT2"): 0.9, ("BR1", "AT2"): 0.6}  # AT2: inputs worth 1.5 times its output
+    for (i, j), a in coef.items():
+        A[num[i], num[j]] = a
+    x = sps.lil_matrix((n, 1))
+    E = sps.lil_matrix((9, n))
+    for key, out in (("AT0", 100.0), ("AT1", 50.0), ("AT2", 1.0), ("BR0", 80.0), ("BR1", 60.0), ("BR2", 40.0)):
+        x[num[key], 0] = out
+        for q in range(9):
+            E[q, num[key]] = out * (q + 1) * (1 + num[key] % 7) * (10.0 if q == 1 else 1.0)
+    d = root / "Year_2015_RMRIO"
+    d.mkdir(parents=True)
+
+    def write(name, M):
+        M = sps.csc_matrix(M)
+        with h5py.File(d / f"{name}.mat", "w") as h:
+            g = h.create_group(name)
+            g.attrs["MATLAB_class"] = np.bytes_(b"double")
+            g.attrs["MATLAB_sparse"] = np.uint64(M.shape[0])
+            g.create_dataset("data", data=M.data.astype(np.float64), compression="gzip")
+            g.create_dataset("ir", data=M.indices.astype(np.uint64), compression="gzip")
+            g.create_dataset("jc", data=M.indptr.astype(np.uint64), compression="gzip")
+
+    write("A_RMRIO", A)
+    write("TotalOut_RMRIO", x)
+    write("Ext_RMRIO", E)
+    return d, {"num": num, "A": A.tocsc(), "x": x.toarray().ravel(), "E": E.toarray()}
+
+
+def test_rex_footprints_main_inputs_and_remainder(world, tmp_path):
+    """REX: every sector's footprint s (I - A)^-1; its main inputs (1 % of a footprint) and the remainder make
+    that footprint in the app's own calculation (to the 7 digits Brightway stores); climate counts in the other kg CO2-eq methods too; removing
+    REX takes its methods and those factors away again."""
+    pytest.importorskip("h5py")
+    from lca_wrench import rex, sectors
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, f = _rex_files(tmp_path)
+    num, A, x, E = f["num"], f["A"], f["x"], f["E"]
+    b = rex.build(folder)
+    used = list(b["used"])
+    assert sorted(used) == sorted(num[k] for k in ("AT0", "AT1", "AT2", "BR0", "BR1", "BR2", "AT5"))  # not AT6
+    Au = A[used][:, used].toarray()
+    s_ = np.where(x[used] > 0, E[:, used] / np.where(x[used] > 0, x[used], 1), 0)
+    want = s_ @ np.linalg.inv(np.eye(len(used)) - Au)
+    assert np.allclose(b["m"], want, rtol=1e-6)
+    at0 = used.index(num["AT0"])
+    kept = set(b["rows"][b["cols"] == at0])
+    assert used.index(num["AT1"]) in kept and used.index(num["BR0"]) in kept
+    assert used.index(num["AT2"]) not in kept  # 0.04 % of each footprint: in the remainder
+    assert used.index(num["AT5"]) not in kept  # no output, no process: in the remainder
+    assert b["inflated"][used.index(num["AT2"])] and not b["inflated"][at0]
+    name, gwp0 = "REX test", bd.Method(GWP).load()
+    climate = ("REX", "Climate change", "kg CO2-Eq")
+    try:
+        info = rex.write(folder, name, 2015, str(folder))
+        assert info["sectors"] == 6 and info["countries"] == 2 and info["methods"] == 9 and info["patched_methods"] >= 1
+        assert backgrounds.kind(name) == "mrio" and models.roles()[name] == "background"
+        engine.bump_background(TEST_PROJECT)
+        everything = list(bd.Database(name))
+        acts = {(a["location"], a["name"]): a for a in everything if a["unit"] == rex.UNIT}
+        sec = rex.labels()["sectors"]
+        assert set(acts) == {("AT", sec[0]), ("AT", sec[1]), ("AT", sec[2]), ("BR", sec[0]), ("BR", sec[1]),
+                             ("BR", sec[2])}
+        # the rest of blue water and land by origin country: processes of their own, not linked to the project's flows
+        origin = [a for a in everything if a["unit"] != rex.UNIT]
+        assert info["origin_processes"] == len(origin) > 0 and info["linked"] == {}
+        assert {a["name"] for a in origin} == {"Blue water consumption" + rex.REST, "Land use" + rex.REST}
+        assert {a["location"] for a in origin} <= {"AT", "BR", rex.OTHER}
+        assert all(a["unit"] == "M.EUR" for a in acts.values()) and "inflated" in acts[("AT", sec[2])]["comment"]
+        for (loc, nm), a in acts.items():
+            j = used.index(num[f"{loc}{sec.index(nm)}"])
+            for q, (_k, _f, _u, scale, _t, mt) in enumerate(rex.INDICATORS):
+                got = models.system_for(a.id).score({a.id: 1}, mt)
+                # Brightway stores its matrices in single precision: 7 digits
+                assert got == pytest.approx(b["m"][q, j] * scale, rel=1e-6), (loc, nm, mt)
+            assert models.system_for(a.id).score({a.id: 1}, GWP) == pytest.approx(b["m"][1, j], rel=1e-6)
+        # a model buying from REX: its climate result in the project's method; the main inputs show in the sheet
+        hyb = int(models.create_process(MODEL, "Hybrid REX", "unit", "CH"))
+        models.add_exchange(hyb, acts[("BR", sec[0])].id, 0.001)
+        backgrounds.set_choice("combined", [EI, name], models.roles())
+        assert models.system().score({hyb: 1}, climate) == pytest.approx(0.001 * b["m"][1, used.index(num["BR0"])],
+                                                                         rel=1e-6)
+        sheet = s.activity(acts[("AT", sec[0])].id, climate)
+        names = {e["name"] for e in sheet["technosphere"]}
+        assert names - {o["name"] for o in origin} == {sec[1], sec[0]}  # AT1 and BR0 (same industry name)
+        # "Other database": a Brazilian dataset finds the Brazilian sector, not a rest-of-world region; the processes
+        # by origin country are no sectors
+        rows = {a.id: {"name": a["name"], "location": a["location"], "volume": a.get("production volume")}
+                for a in everything}
+        S = sectors.Sectors(rows)
+        assert S.system == "ixi" and S._in_regions(S.by_code[next(iter(S.by_code))], ["BR"])
+        assert S.locations == {"AT", "BR"}
+        models.delete_process(hyb)
+        backgrounds.set_choice("auto", [], models.roles())
+        st = s.remove_background(name)
+        assert name not in bd.databases and name + " biosphere" not in bd.databases
+        assert climate not in bd.methods and sorted(bd.Method(GWP).load()) == sorted(gwp0)
+        assert name not in st["background"]["used"]
+    finally:
+        bd.Method(GWP).write(gwp0)
+        backgrounds.set_choice("auto", [], models.roles())
+        _drop(name, name + " biosphere")
+        for mt in [m for m in bd.methods if m[0] == "REX"]:
+            bd.Method(mt).deregister()
+
+
+
+REX_LINK = "zz REX linked flows"
+REX_REG = {"blue_water": ("zz REX regional", "Water"), "land": ("zz REX regional", "Land")}
+REX_CF = {"blue_water": (1.0, {"AT": 3.0, "BR": 7.0}), "land": (0.5, {"AT": 2.0, "BR": 5.0})}  # normal, by country
+
+
+def test_rex_water_and_land_by_origin_country(world, tmp_path, monkeypatch):
+    """REX linked to the project's water and land flows: each sector's own at its place, the rest of its supply chain
+    from processes by origin country. With every origin country on its own, a method with factors by location gives
+    the exact result, the sum over the countries c of CF_c M_c (M_c: the footprint of what arises in c, from
+    (I - A)^-1 here), and REX's own methods still give REX's footprints. With a high threshold the smaller countries
+    come from "other countries" (GLO), with the method's normal factor."""
+    pytest.importorskip("h5py")
+    from lca_wrench import rex, sectors
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, f = _rex_files(tmp_path)
+    num, A, x, E = f["num"], f["A"], f["x"], f["E"]
+    lab = rex.labels()
+    sec = lab["sectors"]
+    names = ("REX linked", "REX linked GLO")
+    _drop(*names, *(n + " biosphere" for n in names), REX_LINK)
+    bd.Database(REX_LINK).write({
+        (REX_LINK, "water"): {"name": rex.BY_ORIGIN["blue_water"][0], "categories": rex.BY_ORIGIN["blue_water"][1],
+                              "unit": "cubic meter", "type": "natural resource"},
+        (REX_LINK, "land"): {"name": rex.BY_ORIGIN["land"][0], "categories": rex.BY_ORIGIN["land"][1],
+                             "unit": "square meter-year", "type": "natural resource"},
+    })
+    flow = {"blue_water": bd.get_node(database=REX_LINK, code="water").id,
+            "land": bd.get_node(database=REX_LINK, code="land").id}
+    for key, mt in REX_REG.items():
+        normal, by = REX_CF[key]
+        m = bd.Method(mt)
+        m.register(unit="test")
+        m.write([(flow[key], normal)] + [(flow[key], v, loc) for loc, v in by.items()])
+    gwp0 = bd.Method(GWP).load()
+    q = {key: i for i, (key, *_r) in enumerate(rex.INDICATORS)}
+    scale = {key: rex.INDICATORS[q[key]][3] for key in REX_REG}
+
+    def sectors_of(name):
+        return [(a, used.index(num[f"{a['location']}{sec.index(a['name'])}"]))
+                for a in bd.Database(name) if a["unit"] == rex.UNIT]
+
+    try:
+        # exact: what arises in each country, through the whole table
+        b = rex.build(folder)
+        used = list(b["used"])
+        n = len(used)
+        L = np.linalg.inv(np.eye(n) - A[used][:, used].toarray())
+        xs = x[used]
+        s_ = np.where(xs > 0, E[:, used] / np.where(xs > 0, xs, 1), 0)
+        ctry = np.array([lab["countries"][u // len(sec)][1] for u in used])
+        exact = {key: scale[key] * sum(cf * ((s_[q[key]] * (ctry == iso)) @ L) for iso, cf in REX_CF[key][1].items())
+                 for key in REX_REG}
+        info = rex.write(folder, names[0], 2015, str(folder), biosphere=REX_LINK)
+        assert info["linked"] == {"blue_water": REX_LINK, "land": REX_LINK}
+        engine.bump_background(TEST_PROJECT)
+        for a, j in sectors_of(names[0]):
+            S = models.system_for(a.id)
+            for key, mt in REX_REG.items():
+                assert S.score({a.id: 1}, mt) == pytest.approx(exact[key][j], rel=1e-5), (a["location"], a["name"])
+                assert S.score({a.id: 1}, rex.INDICATORS[q[key]][5]) == pytest.approx(
+                    b["m"][q[key], j] * scale[key], rel=1e-6)  # REX's own: the rest counted once
+
+        # ORIGIN 90 %: a country below that comes from "other countries", with the normal factor
+        monkeypatch.setattr(rex, "ORIGIN", 0.9)
+        b2 = rex.build(folder)
+        rex.write(folder, names[1], 2015, str(folder), biosphere=REX_LINK)
+        engine.bump_background(TEST_PROJECT)
+        everything = list(bd.Database(names[1]))
+        glo = [a for a in everything if a["location"] == rex.OTHER]
+        assert glo and {a["REX country"] for a in glo} == {"other countries"}
+        rows = {a.id: {"name": a["name"], "location": a["location"], "volume": a.get("production volume")}
+                for a in everything}
+        assert sectors.Sectors(rows).locations == {"AT", "BR"}  # GLO is no place of the table's sectors
+        K = np.zeros((n, n))
+        K[b2["rows"], b2["cols"]] = b2["coef"]
+        mine = sectors_of(names[1])
+        for key, mt in REX_REG.items():
+            normal, by = REX_CF[key]
+            o = b2["origins"][key]
+            d = np.array([by[c] for c in ctry]) * s_[q[key]] + normal * o["other"]
+            np.add.at(d, o["sector"], o["amount"] * np.array([by[lab["countries"][c][1]] for c in o["country"]]))
+            z = scale[key] * np.linalg.solve(np.eye(n) - K.T, d)  # z_j = d_j + sum of the kept a_ij z_i
+            assert not np.allclose(z, exact[key], rtol=1e-3)  # some of it at the normal factor now
+            for a, j in mine:
+                S = models.system_for(a.id)
+                assert S.score({a.id: 1}, mt) == pytest.approx(z[j], rel=1e-5), (a["location"], a["name"], key)
+    finally:
+        bd.Method(GWP).write(gwp0)
+        backgrounds.set_choice("auto", [], models.roles())
+        _drop(*names, *(n + " biosphere" for n in names), REX_LINK)
+        for mt in [m for m in bd.methods if m[0] in ("REX", "zz REX regional")]:
+            bd.Method(mt).deregister()
+
+def test_rex_import_job_from_a_zip(world, tmp_path):
+    """REX as a job in its own process, from the zip as on Zenodo (unpacked into a temporary folder); refused when the
+    file is not there or the database exists."""
+    pytest.importorskip("h5py")
+    import shutil
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, _f = _rex_files(tmp_path / "src")
+    archive = Path(shutil.make_archive(str(tmp_path / "Year_2015_RMRIO"), "zip", folder.parent, folder.name))
+    gwp0 = bd.Method(GWP).load()
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as cl:
+            body = {"name": TEST_PROJECT, "source": "rex", "path": str(archive)}
+            assert cl.post("/api/import/start", json={**body, "path": str(tmp_path / "nope.zip")}).status_code == 400
+            assert cl.post("/api/import/start", json={**body, "biosphere": "no such flows"}).status_code == 400
+            st = _wait(cl, cl.post("/api/import/start", json={**body, "biosphere": BIO}).json())
+            assert st["state"] == "fertig", st
+            r = st["result"]
+            assert r["linked"] == {}  # the test's flow list has neither water nor land: nothing to link
+            assert r["database"] == "REX 2015" and r["sectors"] == 6 and r["countries"] == 2 and r["inflated"] == 1
+            assert "REX 2015" in bd.databases and "REX 2015 biosphere" in bd.databases
+            assert cl.post("/api/import/start", json=body).status_code == 400  # exists already
+            assert cl.get("/api/import/options").json()["rex"] is True
+    finally:
+        bd.Method(GWP).write(gwp0)
+        _drop("REX 2015", "REX 2015 biosphere")
+        for mt in [m for m in bd.methods if m[0] == "REX"]:
+            bd.Method(mt).deregister()
 
 
 def test_other_database_scores_a_scenario_not_in_the_calculation(world):
@@ -565,6 +1129,71 @@ def test_other_database_exiobase_proxy_sectors(world, tmp_path):
         reg.get("matches", {}).pop(cw._pair(src, exio), None)
         models.registry.save(reg)
         bd.projects.set_current(TEST_PROJECT)
+        _drop(src, exio, exio + " biosphere")
+        bd.Method(GWP).write(gwp)
+        engine.bump_background(TEST_PROJECT)
+
+
+def test_move_model_onto_exiobase_with_prices(world, tmp_path):
+    """A model moved onto EXIOBASE (relink.py): a proxy sector moves once confirmed, with the dataset's price or the
+    user's; one confirmed without any price stays; the copy in million euro gives what "Other database" gives."""
+    from lca_wrench import crosswalk as cw
+    from lca_wrench import relink
+
+    bd.projects.set_current(TEST_PROJECT)
+    folder, _, _ = _exio_files(tmp_path)
+    exio, src, model = "EXIOBASE move", "Test ISIC move", "Test EXIOBASE Modell"
+    copy = f"{model} [{exio}]"
+    gwp = bd.Method(GWP).load()
+    isic = [("ISIC rev.4 ecoinvent", "3510:Electric power generation, transmission and distribution")]
+
+    def coal(code, loc, price=None):
+        prod = {"input": (src, code), "amount": 1, "type": "production"}
+        if price:
+            prod["properties"] = {"price": {"amount": price, "unit": "EUR2005"}}
+        return {(src, code): {"name": "electricity production, hard coal", "reference product": "electricity, high voltage",
+                              "location": loc, "unit": "kilowatt hour", "type": "process", "classifications": isic,
+                              "exchanges": [prod, {"input": CO2, "amount": 1.0, "type": "biosphere"}]}}
+
+    try:
+        exiobase.write(folder, exio, BIO)
+        _drop(src)
+        db = bd.Database(src)
+        db.register()
+        db.write({**coal("coal-de", "DE", 0.08), **coal("coal-at", "AT")})
+        engine.bump_background(TEST_PROJECT)
+        backgrounds.set_choice("auto", [], models.roles())
+        models.create_database(model)
+        dev = int(models.create_process(model, "Server", "unit", "DE"))
+        models.add_exchange(dev, bd.get_node(database=src, code="coal-de").id, 1000.0)
+        models.add_exchange(dev, bd.get_node(database=src, code="coal-at").id, 500.0)
+        rows = {r["code"]: r for r in relink.plan(model, exio)["inputs"]}
+        assert {r["status"] for r in rows.values()} == {"stay"}  # proxy sectors are suggestions: confirmed first
+        assert rows["coal-de"]["reason"] == rows["coal-at"]["reason"] == "suggestion"
+        for code in ("coal-de", "coal-at"):
+            cw.choose(src, code, exio, rows[code]["match"]["code"])
+        rows = {r["code"]: r for r in relink.plan(model, exio)["inputs"]}
+        assert rows["coal-de"]["status"] == "move" and rows["coal-de"]["factor"] == pytest.approx(0.08e-6)
+        assert rows["coal-at"]["status"] == "stay" and rows["coal-at"]["reason"] == "price"
+        cw.choose(src, "coal-at", exio, rows["coal-at"]["match"]["code"], price=0.1)
+        res = cw.compare(dev, 1.0, GWP, TEST_PROJECT, exio)
+        r = relink.move(model, exio, node_id=dev, method=GWP)
+        assert r["database"] == copy and r["counts"]["move"] == 2 and r["stays"] == []
+        moved = next(iter(bd.Database(copy)))
+        assert sorted(e["amount"] for e in moved.technosphere()) == pytest.approx(sorted([1000 * 0.08e-6, 500 * 0.1e-6]))
+        assert {e.input["database"] for e in moved.technosphere()} == {exio}
+        c = r["check"]
+        assert c["ok"] and c["score"] == pytest.approx(res["b"]["score"], rel=1e-6) and c["stayed"] == 0
+        models.undo()
+        assert copy not in bd.databases
+    finally:
+        reg = models.registry.load()
+        reg.get("matches", {}).pop(cw._pair(src, exio), None)
+        models.registry.save(reg)
+        bd.projects.set_current(TEST_PROJECT)
+        for name in (copy, model):
+            if name in bd.databases:
+                models.delete_database(name)
         _drop(src, exio, exio + " biosphere")
         bd.Method(GWP).write(gwp)
         engine.bump_background(TEST_PROJECT)

@@ -279,7 +279,7 @@ def test_background_matches_independent_calculation(layer, unit_method, co2):
 
 def test_api(layer, unit_method):
     spatial.unload()
-    c = TestClient(app, base_url="http://127.0.0.1")
+    c = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
     r = c.post("/api/regional/layer?name=shapes.zip", content=shapefile_zip())
     assert r.status_code == 200 and r.json()["layer"]["shapes"]["units"] == len(UNITS) and not r.json()["layer"]["ready"]
     assert c.get("/api/regional/unit?lat=46.5&lon=7").status_code == 400  # the description is missing
@@ -463,7 +463,7 @@ def test_new_process_with_point(layer):  # noqa: F811
         models.delete_database(db)
     models.create_database(db)
     try:
-        c = TestClient(app, base_url="http://127.0.0.1")
+        c = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
         r = c.post("/api/models/process", json={"database": db, "name": "Trocknen", "unit": "kilogram", "location": "CH",
                                                  "lat": 46.5, "lon": 7.0})
         assert r.status_code == 200, r.text
@@ -478,3 +478,56 @@ def test_new_process_with_point(layer):  # noqa: F811
             models.create_process(db, "Falsch", lat="x", lon=7)
     finally:
         models.delete_database(db)
+
+
+def test_point_of_a_process_with_several_products(layer, unit_method, co2):  # noqa: F811
+    """A process with a co-product (stored as the Activity Browser 3 stores it): its products are the columns of the
+    calculation, and each bears its share of the process's CO2 at the factor of the process's point."""
+    db = "zz-spatial-several"
+    bd.projects.set_current(TEST_PROJECT)
+    if db in bd.databases:
+        models.delete_database(db)
+    models.create_database(db)
+    try:
+        p = int(models.create_process(db, "Pressen", "kilogram", "DE", product="Rapsöl"))
+        models.add_exchange(p, co2[0], 4.0)
+        cake = int(models.add_product(p, "Presskuchen", "kilogram", 1.0))
+        oil = next(q.id for q in bd.get_node(id=p).products() if q.get("product") == "Rapsöl")
+        models.set_allocation(p, "manual", {oil: 3.0, cake: 1.0})  # 75 % and 25 %
+        assert models.system().score({oil: 1.0}, unit_method) == pytest.approx(0.75 * 4.0 * 20.0, rel=1e-9)  # DE
+        models.update_process(p, {"lca_wrench_lat": 46.5, "lca_wrench_lon": 7.0})  # in watershed 100
+        S = models.system()
+        assert S.score({oil: 1.0}, unit_method) == pytest.approx(0.75 * 4.0 * 10.0, rel=1e-9)
+        assert S.score({cake: 1.0}, unit_method) == pytest.approx(0.25 * 4.0 * 10.0, rel=1e-9)
+        assert models.process_detail(cake, unit_method)["place"]["lat"] == 46.5  # a product shows its process's place
+        q = int(models.create_process(db, "Mahlen", "kilogram", "DE", lat=46.5, lon=7.0))  # a new one with its point
+        assert regional.point_of(bd.get_node(id=q)._data) == (46.5, 7.0)
+    finally:
+        models.delete_database(db)
+
+
+def test_points_on_the_result_map(layer, unit_method, co2):  # noqa: F811
+    """A model process with coordinates is a point on the map of its result, and counts for the country it lies in
+    (CH), not for its location code (DE)."""
+    from lca_wrench import analysis
+
+    db = "zz-spatial-map"
+    bd.projects.set_current(TEST_PROJECT)
+    if db in bd.databases:
+        models.delete_database(db)
+    models.create_database(db)
+    try:
+        p = int(models.create_process(db, "Trocknen", "kilogram", "DE", lat=46.5, lon=7.0))
+        models.add_exchange(p, co2[0], 1.0)
+        m = analysis.on_map(models.system(), p, 1.0, unit_method)
+        assert [(q["id"], q["lat"], q["lon"]) for q in m["points"]] == [(str(p), 46.5, 7.0)]
+        assert m["points"][0]["value"] == pytest.approx(m["score"], rel=1e-12)
+        assert list(m["own"]) == ["CH"] and m["own"]["CH"] == pytest.approx(m["score"], rel=1e-12)
+    finally:
+        models.delete_database(db)
+
+
+def test_resolution_by_unit(unit_method):
+    """A method with factors by watershed has the resolution of spatial units."""
+    r = regional.resolution(unit_method)
+    assert r["level"] == "units" and set(r["units"]) == {"watershed"}

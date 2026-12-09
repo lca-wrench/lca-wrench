@@ -364,6 +364,31 @@ def drop_unused_project_parameters(names) -> None:
         _write(st)
 
 
+def copy_parameters(old: str, new: str) -> None:
+    """The parameters of model `old` for its copy `new` (models.copy_database): the database's own, each process's in
+    a group named as LCA Wrench names it ("new:code"), and every exchange formula. `old` may be a model LCA Wrench only
+    reads (made in the Activity Browser), so they are read from Brightway's tables. Checked in memory first."""
+    db_params = _rows(DatabaseParameter.select().where(DatabaseParameter.database == old))
+    by_code: dict[str, dict] = {}
+    for ap in ActivityParameter.select().where(ActivityParameter.database == old):
+        by_code.setdefault(ap.code, {})[ap.name] = {"amount": ap.amount, "formula": ap.formula, "data": dict(ap.data or {})}
+    formulas = {}
+    for act in bd.Database(new):
+        for exc in act.exchanges():
+            if exc["type"] != "production" and exc.get("formula") not in (None, ""):
+                formulas[exc._document.id] = {"group": group_of(new, act["code"]), "formula": str(exc["formula"]).strip(),
+                                              "amount": exc["amount"], "original_amount": exc.get("original_amount")}
+    if not (db_params or by_code or formulas):
+        return
+    st = state()
+    st["database"][new] = db_params
+    for code, ps in by_code.items():
+        st["groups"][group_of(new, code)] = {"database": new, "code": code, "params": ps}
+    st["exchanges"].update(formulas)
+    _evaluate(st)  # raises before anything is written
+    _write(st)
+
+
 def forget_database(database: str, codes) -> None:
     """After an own model was deleted: its parameter groups go too (Brightway leaves the groups behind)."""
     names = [database] + [group_of(database, c) for c in codes]

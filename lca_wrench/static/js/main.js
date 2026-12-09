@@ -1,18 +1,20 @@
 // LCA Wrench UI: plain JS modules, talks to the local FastAPI service.
 'use strict';
-import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, api, toast, guard, renderBusy, icon, views, loadPrefs, savePref, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
+import { S, $, esc, nf, mKey, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, cautionMark, ensureResolution, api, request, toast, guard, renderBusy, icon, views, loadPrefs, savePref, noteUse, recentFirst, setupMeta, nMethods, csvDownload, download, isModelDb, langHeader, t, LANG } from './core.js';
 import { setLang } from './i18n.js';
 import { vStart } from './views/start.js';
 import { vDaten } from './views/daten.js';
 import { uncEditType, pedigreeHint } from './sheet.js';
 import { vModell } from './views/modell.js';
 import { vRechnen } from './views/rechnen.js';
-import { vErgebnis, loadErgebnis, resetErgebnis, invRows, loadTargets, fuFromSetup, setupIndex, loadCats } from './views/ergebnis.js';
-import { loadCw, traceSpec } from './views/crosswalk.js';
+import { vErgebnis, loadErgebnis, resetErgebnis, invRows, loadTargets, fuFromSetup, setupIndex, loadCats, repaintMap, setMapOpt } from './views/ergebnis.js';
+import { HOT_STEPS } from './mapscale.js';
+import { loadCw, traceSpec, movePreview, moveResult } from './views/crosswalk.js';
 import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
+import { vMethode, loadMethode, ME_LIMIT } from './views/methode.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { openPicker, openMethodPicker, openChooser, openConfirm, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, openNewProject, openPlacePicker, openOpenData } from './dialogs.js';
+import { rexYear, openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData, openLcia, exioPick } from './dialogs.js';
 import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
@@ -36,7 +38,7 @@ async function newProject({ source = 'empty', target = null, name = '', add = fa
   openNewProject({ opts, target, source, name, add, username: '', password: '', remember: false, versions: null, version: '',
     system_model: 'cutoff', lci_path: '', lcia_path: '', job: null,
     source_db: ps?.name || '', model: opts.premise?.models?.[0] || 'remind', pathway: (opts.premise?.pathways || []).includes('SSP2-NPi') ? 'SSP2-NPi' : opts.premise?.pathways?.[0] || '',
-    years: '2030, 2050', key: '', exio_mode: 'download', path: '', exio_version: opts.exiobase_versions?.[0] || '', exio_year: '2022', system: 'pxp',
+    years: '2030, 2050', key: '', exio_mode: 'download', path: '', upload: null, exio_version: opts.exiobase_versions?.[0] || '', exio_year: '2022', system: 'pxp',
     biosphere: opts.biospheres?.[0] || '', db_name: '' });
 }
 // a download of open data: its progress in the dialog while open; the new state and a note when done
@@ -65,10 +67,10 @@ async function followImport(job) {
     while (job.state === 'läuft') {
       if (S.newp) { S.newp.job = job; renderDialog(); }
       await new Promise(r => setTimeout(r, 1500));
-      job = (await (await fetch(`/api/import/status?id=${job.id}`, { headers: langHeader() })).json()).job || { ...job, state: 'fehler', error: '?' };
+      job = (await (await request(`/api/import/status?id=${job.id}`, { headers: langHeader() })).json()).job || { ...job, state: 'fehler', error: '?' };
     }
   } finally { S.importing = false; }
-  if (job.state === 'fehler') { if (S.newp) { S.newp.job = job; renderDialog(); } else toast(t('Fehlgeschlagen: {error}', { error: job.error })); await loadState(); render(); return; }
+  if (job.state === 'fehler') { if (S.newp) { S.newp.job = job; renderDialog(); } else toast(t('Fehlgeschlagen: {error}', { error: job.error }), null, true); await loadState(); render(); return; }
   if (job.source === 'premise-setup') {  // set up: on to the scenario itself
     toast(t('premise {v} ist eingerichtet.', { v: job.result?.premise || '' }));
     if (S.newp) { closeDialog(); await newProject({ source: 'premise', target: S.st.project, add: true }); }
@@ -79,6 +81,7 @@ async function followImport(job) {
   await afterProjectChange();
   if (job.source === 'premise') toast(t('Szenarien fertig: {list}. Unter Start als Hintergrund wählen.', { list: (job.result?.databases || []).join(', ') }));
   else if (job.source === 'exiobase') toast(t('EXIOBASE ist da: {n} Sektoren. Unter Start als Hintergrund wählen oder kombinieren.', { n: nf(job.result?.sectors ?? 0) }));
+  else if (job.source === 'rex') toast(t('REX ist da: {n} Sektoren in {c} Ländern, {m} Methoden (Familie REX). Unter Start als Hintergrund wählen oder kombinieren.', { n: nf(job.result?.sectors ?? 0), c: nf(job.result?.countries ?? 0), m: job.result?.methods ?? 0 }));
   else toast(t('«{name}» ist bereit: {n} Prozesse, {m} Wirkungsmethoden.', { name: job.project, n: nf(job.result?.processes ?? 0), m: job.result?.methods ?? 0 }));
 }
 // after a page reload during an import: show it until it is done
@@ -99,38 +102,68 @@ async function submitNewProject() {
     return;
   }
   const years = String(n.years || '').split(/[^0-9]+/).filter(Boolean).map(Number);
+  // EXIOBASE or REX from a file: the path typed in, else the copy of the file chosen with "Choose file …"
+  const table = n.source === 'exiobase' || n.source === 'rex';
+  let path = null;
+  if (table && n.exio_mode === 'file') {
+    if (n.upload?.busy && !n.path.trim()) throw new Error(t('Die Datei wird noch kopiert. Bitte warten, bis sie bereit ist.'));
+    path = n.path.trim() || n.upload?.path || null;
+    if (!path) throw new Error(t('Bitte die Datei wählen, oder ihren Pfad oder den des ausgepackten Ordners eingeben.'));
+  }
   const job = await api('/api/import/start', { name: n.target || n.name.trim(), source: n.source, version: n.source === 'exiobase' ? n.exio_version : n.version.trim(), system_model: n.system_model,
     username: n.username || null, password: n.password || null, remember: n.remember, lci_path: n.lci_path.trim() || null, lcia_path: n.lcia_path.trim() || null,
     add: !!n.add, source_db: n.source_db || null, model: n.model || null, pathway: n.pathway || null, years, key: n.key || null,
-    path: n.source === 'exiobase' && n.exio_mode === 'file' ? n.path.trim() || null : null, biosphere: n.biosphere || null, db_name: n.db_name.trim() || null,
-    system: n.system, year: n.source === 'exiobase' && n.exio_mode !== 'file' ? +n.exio_year : null });
+    // REX may be left unlinked (''); EXIOBASE's list then shows, and takes, the first flow list
+    path, biosphere: n.biosphere || (n.source === 'exiobase' ? n.opts?.biospheres?.[0] : null) || null, db_name: n.db_name.trim() || null,
+    system: n.system, year: !table || n.exio_mode === 'file' ? null : n.source === 'rex' ? rexYear(n, n.opts || {}) : +n.exio_year });
   n.password = ''; n.key = '';  // not kept in the page longer than needed
   await followImport(job);
+}
+// a large file as the body of a POST, with the share sent so far (fetch cannot tell it)
+function upload(url, file, progress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    for (const [k, v] of Object.entries(langHeader())) x.setRequestHeader(k, v);
+    x.upload.onprogress = e => { if (e.lengthComputable) progress(Math.floor(100 * e.loaded / e.total)); };
+    x.onload = () => {
+      let d = {}; try { d = JSON.parse(x.responseText); } catch (_) { /* not JSON: the status says it */ }
+      if (x.status >= 200 && x.status < 300) resolve(d);
+      else reject(new Error(typeof d.detail === 'string' ? d.detail : t('Die Anfrage ist fehlgeschlagen (Fehler {status}).', { status: x.status })));
+    };
+    x.onerror = () => reject(new Error(t('LCA Wrench antwortet nicht. Läuft das Programm noch? Sonst neu starten und die Seite neu laden.')));
+    x.send(file);
+  });
 }
 async function afterProjectChange() {
   S.sopts = null; S.move = null; S.bgForm = null; S.cats = { a: null, b: '', topic: '', res: null };
   resetErgebnis(); S.setup = null; S.setupRes = null; S.msel = null; S.mact = null; S.mc = { ...S.mc, job: null, res: null, error: null }; S.sens = { j: 0, job: null, res: null, error: null };
-  try { await loadView(); } catch (e) { S.act = S.sel = S.fu = null; toast(t('Der gewählte Prozess existiert in diesem Projekt nicht.')); }
+  try { await loadView(); } catch (e) { S.act = S.sel = S.fu = null; toast(t('Der gewählte Prozess existiert in diesem Projekt nicht.'), null, true); }
   render();
 }
 
 // ---------- data loading ----------
 async function loadState(st) {
   S.st = st || await api('/api/state');
+  // the methods' resolutions are asked again when the methods or the regional data change
+  const rk = JSON.stringify([S.st.project, S.st.methods.length, S.st.unit_tables, S.st.glam, S.st.regional]);
+  if (S.resKey !== rk) { S.res = {}; S.resKey = rk; }
   if (!S.method || !S.st.methods.some(m => mKey(m.id) === mKey(S.method))) S.method = S.st.default_method;
   const models = S.st.databases.filter(d => d.role === 'model');
   if (!models.some(d => d.name === S.mdb)) { S.mdb = models[0]?.name || null; S.msel = null; S.mact = null; }
 }
 async function sheetFor(id) {
-  try { return await api('/api/activity', { id, method: S.method }); }
-  catch (e) { toast(e.message); return null; }
+  try { const a = await api('/api/activity', { id, method: S.method }); noteUse('db', a.database); noteUse('m', S.method); return a; }
+  catch (e) { toast(e.message, null, true); return null; }
 }
 async function loadView() {
   if (['daten', 'modell', 'rechnen', 'ergebnis'].includes(S.view) && !S.sopts && S.st.databases.length) S.sopts = await api('/api/search/options');
   if (S.view === 'daten' && S.sel) { S.act = await sheetFor(S.sel); if (!S.act) S.sel = null; }
   if (S.view === 'modell') {
     S.mprocs = S.mdb ? await api(`/api/models/processes?db=${encodeURIComponent(S.mdb)}`) : [];
-    if (S.msel && !S.mprocs.some(p => p.id === S.msel)) { S.msel = null; S.mact = null; }
+    // a product of a process with several products (Activity Browser 3) opens next to its process
+    if (S.msel && !S.mprocs.some(p => p.id === S.msel || (p.products || []).includes(S.msel))) { S.msel = null; S.mact = null; }
     if (S.msel) S.mact = await sheetFor(S.msel);
   }
   if (S.view === 'rechnen' && S.setup) {
@@ -140,6 +173,7 @@ async function loadView() {
   if (S.view === 'ergebnis') await loadErgebnis();
   if (S.view === 'vergleich') await runCompare();
   if (S.view === 'parameter') S.par.data = await api(`/api/params${S.mdb ? '?db=' + encodeURIComponent(S.mdb) : ''}`);
+  if (S.view === 'methode') await loadMethode();
 }
 async function runCompare() {
   S.cmpRes = S.cmp.length ? await api('/api/compare', { items: S.cmp.map(({ project, id, amount, background }) => ({ project, id, amount, background: background || null })), method: S.method }) : [];
@@ -162,6 +196,7 @@ async function runSetup() {
   if (!cs.fus.length || !cs.methods.length) { S.setupRes = null; return; }
   S.setupVerify = null;
   S.setupRes = await api('/api/results', { fus: cs.fus.map(f => ({ id: f.id, amount: f.amount })), methods: cs.methods });
+  noteUse('m', ...cs.methods); noteUse('db', ...new Set(cs.fus.map(f => f.database)));
 }
 async function saveSetup(oldName) {
   const cs = S.setup;
@@ -196,6 +231,16 @@ async function afterModelChange(st) {
   if (a) S.prevScore = { id: a.id, v: a.score };
   await refreshSheet();
 }
+// an own method changed (views/methode.js): the new state, every result calculated again, the factor list read again
+async function methodChanged(st) {
+  if (st) await loadState(st);
+  resetErgebnis(); S.setupRes = null; S.cmpRes = null;
+  await loadView(); render();
+}
+// an undone step of an own method: show the method it left (a renamed one under its old name, a deleted one again)
+function afterUndo(r) {
+  if (r.method && S.st.methods.some(m => mKey(m.id) === mKey(r.method))) S.method = r.method;
+}
 
 // ---------- render ----------
 function renderTop() {
@@ -208,7 +253,7 @@ function renderTop() {
   text('methLabel', t('Wirkungskategorie'));
   $('railNav')?.setAttribute('aria-label', t('Ansichten'));
   text('tourBtn', t('Rundgang'));
-  text('undoBtn', '↶ ' + t('Rückgängig'));
+  text('undoBtn', '↶\u00a0' + t('Rückgängig'));  // the arrow stays with the word when the text wraps
   const lb = $('langBtn');
   if (lb) { lb.textContent = LANG === 'en' ? 'Deutsch' : 'English'; lb.lang = LANG === 'en' ? 'de' : 'en'; lb.title = LANG === 'en' ? 'Oberfläche auf Deutsch' : 'Switch the interface to English'; }
   $('projSel').innerHTML = (S.st.project ? '' : `<option value="" selected disabled>${t('– Projekt wählen –')}</option>`)
@@ -216,15 +261,17 @@ function renderTop() {
   // in Compare only the methods with factors for every product there (the open one stays, marked)
   const cover = S.view === 'vergleich' ? S.cmpCover : null;
   const listed = cover ? S.st.methods.filter(m => cover.has(mKey(m.id)) || mKey(m.id) === mKey(S.method)) : S.st.methods;
-  const mark = m => (!cover ? '' : !cover.has(mKey(m.id)) ? ' ⚠' : cover.get(mKey(m.id)) === 'mapped' ? ' ≈' : '')
-    + (m.caution ? ' · ' + (m.caution.level === 'not_recommended' ? t('nicht empfohlen') : t('mit Vorsicht')) : '');
+  const mark = m => (!cover ? '' : !cover.has(mKey(m.id)) ? ' ⚠' : cover.get(mKey(m.id)) === 'mapped' ? ' ≈' : '') + cautionMark(m);
   const fams = [...new Set(listed.map(m => m.family))].sort((a, b) => a === 'Werkbank' ? -1 : b === 'Werkbank' ? 1 : a.localeCompare(b));
   // two steps: the method (EF v3.1, ReCiPe …), then one of its categories, or all of them side by side
   const fam = methodInfo().family || fams[0];
   const allCats = S.view === 'ergebnis' && S.tab === 'kategorien' && S.cats.a === fam && !S.cats.b && !S.cats.topic;
-  $('famSel').innerHTML = fams.map(f => `<option value="${esc(f)}" ${f === fam ? 'selected' : ''}>${esc(familyLabel(f))}</option>`).join('');
-  $('methSel').innerHTML = `<option value="*" ${allCats ? 'selected' : ''}>${t('Alle Kategorien')}</option>` + listed.filter(m => m.family === fam).map(m =>
-    `<option value='${esc(mKey(m.id))}' ${!allCats && mKey(m.id) === mKey(S.method) ? 'selected' : ''}>${esc(methodLabel(m))} (${esc(m.unit)})${mark(m)}</option>`).join('');
+  $('famSel').innerHTML = familyOptions(fams, fam);
+  // each category with the symbol of its resolution (global, by country, by spatial unit), asked once per family
+  const fms = listed.filter(m => m.family === fam);
+  $('methSel').innerHTML = `<option value="*" ${allCats ? 'selected' : ''}>${t('Alle Kategorien')}</option>` + categoryOptions(fms, allCats ? null : S.method, mark);
+  $('methSel').title = t('Auflösung der Faktoren: 🌐 global · 🏳 nach Land · 🗺 nach räumlicher Einheit (Regionalisierungsschicht)');
+  if (S.st.project) ensureResolution(fms, render);
   const bg = S.st.background, bgBox = $('bgBox');
   if (bgBox) {
     bgBox.hidden = !bg || bg.options.length < 2;
@@ -244,7 +291,15 @@ function renderTop() {
   $('undoBtn').hidden = !j.length;
   $('undoBtn').title = j.length ? t('Rückgängig: {label} (⌘Z / Ctrl+Z)', { label: j[0].label }) : '';
   const eb = $('explainBtn'); eb.setAttribute('aria-pressed', S.explain); eb.textContent = S.explain ? t('Erklärungen an') : t('Erklärungen aus');
-  $('rail').innerHTML = views().map(([k, l]) => `<button class="nav" data-act="view" data-k="${k}" ${S.view === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span></button>`).join('');
+  const rail = $('rail');
+  rail.innerHTML = views().map(([k, l]) => `<button class="nav" data-act="view" data-k="${k}" ${S.view === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span></button>`).join('');
+  keepInSight(rail, '[aria-current]');
+}
+// on a narrow screen the views and the result tabs are rows that scroll sideways: keep the open one in sight
+// (only sideways: the page itself must not move)
+function keepInSight(row, sel) {
+  const cur = row?.querySelector(sel);
+  if (cur && row.scrollWidth > row.clientWidth) row.scrollLeft += cur.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - cur.offsetWidth) / 2;
 }
 function projectTag(p) {
   return p.copy ? ' ' + t('(Arbeitskopie)') : p.testcopy ? ' ' + t('(Testkopie)') : p.legacy ? ' ' + t('(Activity Browser 2, nur als Kopie)')
@@ -257,15 +312,21 @@ function render() {
   const active = document.activeElement;
   const typing = active && active.id && $('main').contains(active) && /^(text|search)$/.test(active.type)
     ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
-  $('main').innerHTML = ({ start: vStart, daten: vDaten, modell: vModell, parameter: vParameter, rechnen: vRechnen, ergebnis: vErgebnis, vergleich: vVergleich })[S.view]();
+  $('main').innerHTML = ({ start: vStart, daten: vDaten, modell: vModell, parameter: vParameter, rechnen: vRechnen, ergebnis: vErgebnis, vergleich: vVergleich, methode: vMethode })[S.view]();
   const el = typing && $(typing.id);
   if (el) { el.value = typing.value; el.focus(); el.setSelectionRange(typing.start, typing.end); }
   // the Sankey grows to the left; start at the product on the right
+  keepInSight(document.querySelector('.tabs'), '[aria-selected="true"]');
   const sk = document.querySelector('.gwrap.sankey');
   if (sk) sk.scrollLeft = sk.scrollWidth;
   const ph = $('pedHint');
   if (ph) ph.textContent = pedigreeHint();  // what the pedigree scores give, kept current while they change
   positionTour();
+}
+
+// on a narrow screen the list stands above the detail: after choosing, go down to it
+function showDetail() {
+  if (window.matchMedia('(max-width:760px)').matches) document.querySelector('.dataview > .detail')?.scrollIntoView({ block: 'start' });
 }
 
 // the tour moves through the views and makes sure each one shows something
@@ -291,7 +352,7 @@ async function followJob(store, job, onDone) {
   try {
     while (store.job === job && job.state === 'läuft') {
       await new Promise(r => setTimeout(r, 700));
-      const st = await (await fetch(`/api/mc/status?id=${job.id}`, { headers: langHeader() })).json();
+      const st = await (await request(`/api/mc/status?id=${job.id}`, { headers: langHeader() })).json();
       if (!st.state) throw new Error(typeof st.detail === 'string' ? st.detail : t('Der Hintergrundauftrag ist nicht mehr erreichbar.'));
       Object.assign(job, st);
       if (S.view === 'rechnen' && store.job === job) render();
@@ -325,9 +386,10 @@ const A = {
   },
   async tour() { if (!S.st.project || S.st.load_error) { toast(t('Bitte zuerst oben ein Projekt wählen.')); return; } await startTour(tourHooks); },
   async open(k, el) { await openNode(k, el.dataset.db); },
-  async 'open-here'(k) { S.sel = k; S.showAllTech = S.showAllBio = false; S.act = await sheetFor(k); render(); },
-  async 'open-proc'(k) { S.msel = k; S.uncFor = null; S.prevScore = null; S.showAllTech = S.showAllBio = false; S.mact = await sheetFor(k); render(); },
-  async 'open-db'(k) { S.mdb = k; S.msel = null; S.mact = null; await go('modell'); },
+  async 'open-here'(k) { S.sel = k; S.showAllTech = S.showAllBio = false; S.act = await sheetFor(k); render(); showDetail(); },
+  async 'open-proc'(k) { S.msel = k; S.uncFor = null; S.prevScore = null; S.showAllTech = S.showAllBio = false; S.mact = await sheetFor(k); render(); showDetail(); },
+  async 'open-db'(k) { S.mdb = k; S.msel = null; S.mact = null; noteUse('db', k); await go('modell'); },
+  more(k) { S.more[k] = !S.more[k]; render(); },  // a long list on Start in full, or short again
   'all-tech'() { S.showAllTech = !S.showAllTech; render(); },
   'all-bio'() { S.showAllBio = !S.showAllBio; render(); },
   async 'calc-act'() { const a = currentSheet(); await setFu(a.id, 'beitraege'); },
@@ -335,6 +397,8 @@ const A = {
   async 'calc-node'(k) { await setFu(k, S.view === 'ergebnis' ? S.tab : 'beitraege'); },
   async tab(k) { S.tab = k; render(); await loadErgebnis(); render(); },
   contrib(k) { S.contrib = k; render(); },
+  // the result map's colour scale (mapscale.js): logarithmic, linear or by rank
+  mapscale(k) { setMapOpt('scale', k); render(); },
   gsel(k) { S.gsel = +k; render(); },
   sksel(k) { S.sksel = +k; render(); },
   async 'verify-fu'() {
@@ -365,10 +429,15 @@ const A = {
   },
   'np-point-clear'() { if (S.newProc) Object.assign(S.newProc, { lat: null, lon: null, spatial: null }); render(); },
   'new-proc-cancel'() { S.newProc = false; render(); },
-  async 'del-db'(k) {
-    if (!confirm(t('Modell «{name}» mit allen Prozessen löschen? Das lässt sich nicht rückgängig machen.', { name: k }))) return;
-    await loadState(await api('/api/models/db/delete', { name: k }));
-    S.msel = null; S.mact = null; await loadView(); render(); toast(t('«{name}» gelöscht.', { name: k }));
+  'del-db'(k) {
+    openConfirm({
+      title: t('Modell löschen'), ok: t('Löschen'), danger: true, busy: t('Wird gelöscht …'),
+      text: t('Modell «{name}» mit allen Prozessen löschen? Das lässt sich nicht rückgängig machen.', { name: esc(k) }),
+      run: async () => {
+        await loadState(await api('/api/models/db/delete', { name: k }));
+        S.msel = null; S.mact = null; await loadView(); render(); toast(t('«{name}» gelöscht.', { name: k }));
+      },
+    });
   },
   async 'copy-to-model'(k) {
     const dbs = S.st.databases.filter(d => d.role === 'model');
@@ -392,13 +461,50 @@ const A = {
     await loadState(); S.msel = null; S.mact = null; await loadView(); render();
     toast(t('Prozess gelöscht.'), { act: 'undo', label: t('Rückgängig') });
   },
+  // several products: compare every allocation (nothing saved), or take over shares typed in by hand
+  async 'alloc-cmp'() { const a = currentSheet(); S.allocCmp = await api('/api/allocation/compare', { id: a.id, method: S.method }); render(); },
+  async 'alloc-manual'() {
+    const a = currentSheet(), manual = {};
+    for (const el of document.querySelectorAll('[data-alloc]')) { const v = parseFloat(el.value); if (!isFinite(v) || v < 0) { toast(t('Bitte eine Zahl eingeben.')); return; } manual[el.dataset.alloc] = v; }
+    await api('/api/models/allocation', { id: a.allocation.process, strategy: 'manual', manual }); S.allocCmp = null; await afterModelChange(); render();
+  },
+  // products and their properties (Activity Browser 3 format)
+  'prod-add'() { const a = currentSheet(), id = a.allocation ? a.allocation.process : a.id; S.prodForm = S.prodForm === id ? null : id; S.propForm = null; render(); $('prodName')?.focus(); },
+  async 'prod-add-save'() {
+    const name = ($('prodName')?.value || '').trim(), amount = parseFloat($('prodAmt')?.value || '1');
+    if (!name) { toast(t('Bitte einen Namen eingeben.')); return; }
+    if (!isFinite(amount) || !amount) { toast(t('Bitte eine Zahl eingeben.')); return; }
+    await api('/api/models/product/add', { id: S.prodForm, name, unit: $('prodUnit').value, amount }); S.prodForm = null; S.allocCmp = null; await afterModelChange(); render();
+  },
+  async 'prod-del'(k) { await api('/api/models/product/delete', { id: k }); S.allocCmp = null; await afterModelChange(); render(); },
+  'prop-add'() { const a = currentSheet(); S.propForm = S.propForm === a.allocation.process ? null : a.allocation.process; S.prodForm = null; render(); $('propLabel')?.focus(); },
+  async 'prop-add-save'() {
+    const label = ($('propLabel')?.value || '').trim(); if (!label) { toast(t('Bitte einen Namen eingeben.')); return; }
+    await api('/api/models/property/add', { id: S.propForm, label, unit: ($('propUnit')?.value || '').trim() }); S.propForm = null; S.allocCmp = null; await afterModelChange(); render();
+  },
+  async 'prop-del'(k) { const a = currentSheet(); await api('/api/models/property/delete', { id: a.allocation.process, label: k }); S.allocCmp = null; await afterModelChange(); render(); },
   async 'ex-del'(k) { await api('/api/models/exchange/delete', { exchange: k }); await afterModelChange(); render(); },
   'pick-input'() {
     const a = currentSheet();
+    const add = async (item, amount) => { await api('/api/models/exchange/add', { id: a.id, input: item.id, amount }); closeDialog(); await afterModelChange(); render(); toast(t('«{name}» hinzugefügt.', { name: item.name })); };
     openPicker({
       kind: 'process', title: t('Input für «{name}»', { name: a.name }), hint: t('Menge pro {amount} {unit} {name}. Eigene Prozesse stehen zuoberst.', { amount: a.production, unit: esc(a.unit), name: esc(a.name) }),
-      pick: async (item, amount) => { await api('/api/models/exchange/add', { id: a.id, input: item.id, amount }); closeDialog(); await afterModelChange(); render(); toast(t('«{name}» hinzugefügt.', { name: item.name })); },
+      // a waste treatment as ecoinvent 3 stores it takes the waste in: waste that arises is entered negative. Asked,
+      // because a positive amount is a credit, which nobody sees in the number alone
+      pick: (item, amount) => !item.waste || amount <= 0 ? add(item, amount) : openConfirm({
+        title: t('Abfall eintragen'), busy: t('Wird eingetragen …'),
+        text: t('«{name}» behandelt Abfall und ist wie in ecoinvent 3 gespeichert: Sein Produkt ist der Abfall, mit negativer Menge. Abfall, der in deinem Prozess anfällt, wird deshalb negativ eingetragen. Positiv zählt er als Gutschrift, als ob die Behandlung vermieden würde.', { name: esc(item.name) }),
+        ok: t('Als Abfall eintragen: {amount}', { amount: nf(-amount) }), run: () => add(item, -amount),
+        alt: t('Positiv lassen (Gutschrift)'), altRun: () => add(item, amount),
+      }),
     });
+  },
+  // a model LCA Wrench only reads (made in the Activity Browser) as an own model that can be changed
+  async 'copy-db'(k) {
+    const r = await api('/api/models/db/copy', { name: k });
+    await loadState(r.state); S.mdb = r.database; S.msel = null; S.mact = null; noteUse('db', r.database);
+    await go('modell');
+    toast(t('Kopie «{name}» angelegt: ein eigenes Modell, das sich ändern lässt. Das Original bleibt, wie es ist.', { name: r.database }));
   },
   'pick-flow'() {
     const a = currentSheet();
@@ -409,14 +515,70 @@ const A = {
   },
   async undo() {
     const r = await api('/api/models/undo', {});
-    await afterModelChange(r.state); resetErgebnis(); await loadView(); render();
+    await afterModelChange(r.state); afterUndo(r); resetErgebnis(); S.setupRes = null; await loadView(); render();
     toast(t('Rückgängig: {label}', { label: r.undone }));
   },
   async 'undo-to'(k) {
     const r = await api('/api/models/undo', { n: +k });
-    await afterModelChange(r.state); resetErgebnis(); await loadView(); render();
+    await afterModelChange(r.state); afterUndo(r); resetErgebnis(); S.setupRes = null; await loadView(); render();
     toast(t('Zurück bis vor: {label}', { label: r.undone }));
   },
+
+  // impact methods: the factors of the method chosen at the top; an own method (a copy) is edited (views/methode.js)
+  async 'me-open'(k) {
+    if (k) { S.method = JSON.parse(k); noteUse('m', S.method); }
+    S.me = { q: '', limit: ME_LIMIT }; await go('methode');
+  },
+  async 'me-copy'() {
+    const r = await api('/api/methods/copy', { method: S.method });
+    await loadState(r.state); S.method = r.method; noteUse('m', S.method); S.me = { q: S.me?.q || '', limit: ME_LIMIT };
+    await methodChanged();
+    toast(t('Kopie «{name}» angelegt: eine eigene Methode, die sich hier bearbeiten lässt.', { name: r.method.join(' · ') }), { act: 'undo', label: t('Rückgängig') });
+  },
+  'me-add-flow'() {
+    const d = S.me.data;
+    openPicker({
+      kind: 'flow', title: t('Stofffluss für «{name}»', { name: d.name }), amountLabel: t('Faktor'),
+      hint: t('Der Faktor gilt pro Einheit des Flusses, in {unit}. Hat die Methode den Fluss schon, ändert sich sein Faktor.', { unit: esc(d.unit || '–') }),
+      pick: async (item, amount) => {
+        const r = await api('/api/methods/factor', { method: S.method, flow: item.id, location: null, factor: amount });
+        closeDialog(); await methodChanged(r.state);
+        toast(r.added ? t('«{name}» hinzugefügt.', { name: item.name }) : t('Faktor von «{name}» geändert.', { name: item.name }), { act: 'undo', label: t('Rückgängig') });
+      },
+    });
+  },
+  async 'me-del-row'(k) {
+    const r = S.me.data.rows[+k];
+    const res = await api('/api/methods/factor/delete', { method: S.method, flow: r.flow, location: r.location, whole: r.location === null });
+    await methodChanged(res.state);
+    toast(r.location === null ? t('«{name}» entfernt.', { name: r.name }) : t('Faktor für {loc} entfernt.', { loc: r.location_label }), { act: 'undo', label: t('Rückgängig') });
+  },
+  'me-loc'(k) { S.me.addLoc = +k; render(); $('meLocCode')?.focus(); },
+  'me-loc-cancel'() { S.me.addLoc = null; render(); },
+  async 'me-loc-save'() {
+    const r = S.me.data.rows[S.me.addLoc], code = ($('meLocCode')?.value || '').trim(), v = parseFloat($('meLocVal')?.value);
+    if (!code) { toast(t('Bitte einen Ort eingeben, z.B. CH.'), null, true); return; }
+    if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.'), null, true); return; }
+    const res = await api('/api/methods/factor', { method: S.method, flow: r.flow, location: code, factor: v });
+    S.me.addLoc = null; await methodChanged(res.state);
+  },
+  'me-rename'() { S.me.renaming = !S.me.renaming; render(); document.querySelector('[data-mname="1"]')?.focus(); },
+  'me-rename-cancel'() { S.me.renaming = false; render(); },
+  'me-delete'() {
+    const d = S.me.data, name = d.method.join(' · ');
+    openConfirm({
+      title: t('Methode löschen'), ok: t('Löschen'), danger: true, busy: t('Wird gelöscht …'),
+      text: t('Die eigene Methode «{name}» löschen?', { name: esc(name) }) + (d.setups.length ? ' ' + t('Die Rechnungen {list} verlieren sie.', { list: esc(d.setups.join(', ')) }) : '') + ' ' + t('«Rückgängig» bringt sie zurück.'),
+      run: async () => {
+        const r = await api('/api/methods/delete', { method: d.method });
+        await loadState(r.state); resetErgebnis(); S.setupRes = null; S.me = null; await go('start');
+        toast(t('Methode «{name}» gelöscht.', { name }) + (r.setups.length ? ' ' + t('Aus den Rechnungen entfernt: {list}.', { list: r.setups.join(', ') }) : ''), { act: 'undo', label: t('Rückgängig') });
+      },
+    });
+  },
+  async 'me-export'(k) { await download('/api/methods/export', { method: S.method, format: k }); },
+  async 'me-more'() { S.me.limit += ME_LIMIT; await loadMethode(); render(); },
+  'me-report-close'() { S.me.report = null; render(); },
 
   // calculation setups
   'new-setup'() { S.newSetup = true; render(); $('newSetupName')?.focus(); },
@@ -425,11 +587,15 @@ const A = {
     if (!S.setup || S.setup.name !== k) { S.mc = { ...S.mc, job: null, res: null, error: null }; S.sens = { j: 0, job: null, res: null, error: null }; }
     const same = S.setup && S.setup.name === k;  // the same setup again: keep its numbers until the new ones are there
     S.setup = await api(`/api/setups/get?name=${encodeURIComponent(k)}`); if (!same) S.setupRes = null; S.setupVerify = null;
-    S.view = 'rechnen'; render(); if (S.setup.fus.length && S.setup.methods.length) { await runSetup(); render(); } else { S.setupRes = null; render(); }
+    S.view = 'rechnen'; render(); showDetail(); if (S.setup.fus.length && S.setup.methods.length) { await runSetup(); render(); } else { S.setupRes = null; render(); }
   },
-  async 'del-setup'() {
-    if (!confirm(t('Rechnung «{name}» löschen?', { name: S.setup.name }))) return;
-    await loadState(await api('/api/setups/delete', { name: S.setup.name })); S.setup = null; S.setupRes = null; render();
+  'del-setup'() {
+    const name = S.setup.name;
+    openConfirm({
+      title: t('Rechnung löschen'), ok: t('Löschen'), danger: true, busy: t('Wird gelöscht …'),
+      text: t('Rechnung «{name}» löschen?', { name: esc(name) }),
+      run: async () => { await loadState(await api('/api/setups/delete', { name })); S.setup = null; S.setupRes = null; render(); },
+    });
   },
   async 'run-setup'() { await runSetup(); render(); },
   async 'mc-start'() {
@@ -459,6 +625,9 @@ const A = {
     const c = S.cats, cats = S.tab === 'kategorien';
     const fams = cats ? (c.a === '*' ? ['*'] : [c.a, c.b].filter(Boolean)) : null;
     await download('/api/export/result', { id: S.fu.id, amount: S.fu.amount, method: S.method, families: fams, topic: cats ? c.topic || null : null, format: k });
+  },
+  async 'ss-open'(k) {
+    S.method = S.ss.res.rows[+k].method; S.tab = 'beitraege'; render(); await loadView(); render();
   },
   async 'cat-open'(k) {
     const [f, i] = k.split(':').map(Number);
@@ -505,7 +674,7 @@ const A = {
   },
   async 'add-setup'(k) {
     openChooser({
-      title: t('Zu welcher Rechnung hinzufügen?'), options: S.st.setups.map(c => ({ value: c.name, label: c.name, meta: t('{f} Produkte · {m} Methoden', { f: c.fus, m: c.methods }) })),
+      title: t('Zu welcher Rechnung hinzufügen?'), options: S.st.setups.map(c => ({ value: c.name, label: c.name, meta: setupMeta(c) })),
       newLabel: t('Neue Rechnung'), newPlaceholder: t('Name der neuen Rechnung'),
       choose: async (name, isNew) => {
         if (isNew) S.setup = { name, fus: [], methods: [S.method] };
@@ -552,6 +721,30 @@ const A = {
     await loadState(d.state); render();
     toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
   },
+  // the common methods of ecoinvent's LCIA implementation, written into the open project (lcia_methods.py)
+  async 'lcia-open'() { openLcia(await api('/api/lcia-methods')); },
+  async 'lcia-write'() {
+    const c = S.lcia;
+    if (!c?.sel.size) return;
+    c.busy = true; renderDialog();
+    try {
+      const d = await api('/api/lcia-methods/write', { families: [...c.sel] });
+      await loadState(d.state); resetErgebnis(); S.setupRes = null;
+      const cat = await api('/api/lcia-methods');
+      if (S.lcia) Object.assign(S.lcia, cat, { sel: new Set(), result: d.written });
+      render();
+      const n = Object.values(d.written.families).reduce((a, f) => a + f.methods, 0);
+      toast(t('{methods} in dieses Projekt geschrieben.', { methods: nMethods(n) }));
+    } finally { if (S.lcia) { S.lcia.busy = false; renderDialog(); } }
+  },
+  async 'lcia-remove'(k) {
+    const d = await api('/api/lcia-methods/remove', { families: [k] });
+    await loadState(d.state); resetErgebnis(); S.setupRes = null;
+    if (S.lcia) { Object.assign(S.lcia, await api('/api/lcia-methods'), { result: null }); S.lcia.sel.delete(k); renderDialog(); }
+    render();
+    toast(t('{methods} entfernt.', { methods: nMethods(d.removed.removed) })
+      + (d.removed.setups.length ? ' ' + t('Nicht mehr in den Rechnungen: {list}.', { list: d.removed.setups.join(', ') }) : ''));
+  },
   // open data for regionalized assessment: the catalogue, a download with its progress (opendata.py)
   async 'odata-open'() {
     openOpenData(await api('/api/opendata'));
@@ -559,6 +752,12 @@ const A = {
   },
   async 'odata-download'(k) {
     const r = await api('/api/opendata/download', { name: k });
+    if (S.odata) { S.odata.job = r.job; renderDialog(); }
+    followOpenData(r.job);
+  },
+  // every source not loaded yet, one after the other (the layer first), as one job
+  async 'odata-download-all'() {
+    const r = await api('/api/opendata/download-all', {});
     if (S.odata) { S.odata.job = r.job; renderDialog(); }
     followOpenData(r.job);
   },
@@ -619,15 +818,22 @@ const A = {
   },
   async 'bg-apply'() {
     const f = S.bgForm, dbs = f.mode === 'single' ? [f.single] : f.mode === 'combined' ? [...f.multi] : [];
-    await loadState(await api('/api/background', { mode: f.mode, databases: dbs })); S.bgForm = null;
+    await loadState(await api('/api/background', { mode: f.mode, databases: dbs })); S.bgForm = null; noteUse('db', ...dbs);
     S.sopts = null; resetErgebnis(); S.setupRes = null; await loadView(); render();
     toast(t('Hintergrund: {list}', { list: S.st.background.used.join(', ') }));
   },
-  async 'bg-remove'(k) {
-    if (!confirm(t('Datenbank «{name}» aus dem Projekt entfernen? Das lässt sich nicht rückgängig machen; sie lässt sich aber neu importieren.', { name: k }))) return;
-    await loadState(await api('/api/background/remove', { name: k })); S.bgForm = null;
-    S.cmp = S.cmp.filter(c => !(c.background || []).includes(k));
-    S.sopts = null; resetErgebnis(); S.setupRes = null; await loadView(); render(); toast(t('«{name}» entfernt.', { name: k }));
+  'bg-remove'(k) {
+    k = k || $('bgRemoveSel')?.value;  // Start: the one chosen in the list of added databases
+    if (!k) return;
+    openConfirm({
+      title: t('Datenbank entfernen'), ok: t('Entfernen'), danger: true, busy: t('Wird entfernt …'),
+      text: t('Datenbank «{name}» aus dem Projekt entfernen? Das lässt sich nicht rückgängig machen; sie lässt sich aber neu importieren.', { name: esc(k) }),
+      run: async () => {
+        await loadState(await api('/api/background/remove', { name: k })); S.bgForm = null;
+        S.cmp = S.cmp.filter(c => !(c.background || []).includes(k));
+        S.sopts = null; resetErgebnis(); S.setupRes = null; await loadView(); render(); toast(t('«{name}» entfernt.', { name: k }));
+      },
+    });
   },
   async 'cmp-each-bg'() {  // the last product in the comparison, once with every process or scenario database
     const last = S.cmp[S.cmp.length - 1]; if (!last) return;
@@ -732,6 +938,24 @@ const A = {
     await api('/api/crosswalk/choose', { source_database: r.database, source_code: r.code, target_database: S.cw.database, target_code: r.match.code });
     await A['cw-run']();
   },
+  // the product's model (with the models it uses) to the other database for good: a copy, after a preview
+  async 'cw-move'() {
+    const c = S.cw, w = c.res; if (!w) return;
+    const body = { model: w.product.database, target: w.b.database, project: w.b.project, together: true };
+    const p = await api('/api/crosswalk/move/plan', body);
+    const pv = movePreview(p), title = t('«{name}» auf «{db}» verschieben', { name: p.databases[0], db: p.target });
+    if (pv.nothing) { openInfo({ title, text: t('Kein Input hat in «{db}» ein sicheres oder bestätigtes Gegenstück: es gibt nichts zu verschieben. Bestätige zuerst die Vorschläge in der Tabelle.', { db: esc(p.target) }), body: pv.body }); return; }
+    openConfirm({
+      title, text: pv.text, body: pv.body, ok: t('Kopie anlegen und verschieben'), busy: t('Verschiebe und rechne die Kopie …'),
+      run: async () => {
+        const r = await api('/api/crosswalk/move', { ...body, id: S.fu.id, amount: S.fu.amount, method: S.method, target_method: c.method ? JSON.parse(c.method) : null });
+        await loadState(r.state); S.mdb = r.database; S.msel = null; S.mact = null; noteUse('db', r.database);
+        await go('modell');  // the new model, with the result of the move over it
+        const res = moveResult(r);
+        return () => openInfo({ title: t('Modell verschoben'), text: res.text, body: res.body });
+      },
+    });
+  },
   async 'cw-ok-all'() {
     const c = S.cw, by = {};
     c.res.rows.filter(r => r.origin === 'auto' && r.quality === 'good' && r.match)
@@ -744,6 +968,7 @@ const A = {
 
   // dialogs
   'dlg-close'() { closeDialog(); },
+  'toast-close'() { /* the click on the toast hides it */ },
   // a process's place on the map of the regionalization layer
   'place-pick'() { const a = currentSheet(); if (a) openPlacePicker(a); },
   'move-map'() {
@@ -800,11 +1025,18 @@ function addCmp(src) {
 }
 
 // ---------- events ----------
+// an action runs once at a time: a second click while it runs (impatient, or a double click) is ignored,
+// and a button that takes a while says so
+const running = new Set();
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
   const fn = A[b.dataset.act]; if (!fn) return;
   if (b.closest('#toast')) $('toast').hidden = true;
-  guard(() => fn(b.dataset.k, b, ev));
+  const key = b.dataset.act + '|' + (b.dataset.k ?? '');
+  if (running.has(key)) return;
+  running.add(key);
+  const slow = setTimeout(() => b.setAttribute('aria-busy', 'true'), 300);
+  guard(() => fn(b.dataset.k, b, ev)).finally(() => { running.delete(key); clearTimeout(slow); b.removeAttribute('aria-busy'); });
 });
 document.addEventListener('keydown', ev => {
   if (tourKey(ev)) { ev.preventDefault(); return; }
@@ -815,6 +1047,10 @@ document.addEventListener('keydown', ev => {
   }
   if (ev.key === 'Escape' && ev.target.dataset?.exf && S.formulaFor === ev.target.dataset.exf) { S.formulaFor = null; render(); return; }
   if ((ev.target.id === 'cwQ' || ev.target.id === 'cwLoc') && ev.key === 'Enter') { ev.preventDefault(); guard(() => A['cw-search']()); return; }
+  // the factor for a location of an own method: Enter adds it, Escape closes the line
+  if ((ev.target.id === 'meLocCode' || ev.target.id === 'meLocVal') && (ev.key === 'Enter' || ev.key === 'Escape')) {
+    ev.preventDefault(); guard(() => ev.key === 'Enter' ? A['me-loc-save']() : A['me-loc-cancel']()); return;
+  }
   const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);
   if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !editing && (S.st?.journal || []).length) {
     ev.preventDefault(); guard(() => A.undo());
@@ -826,7 +1062,7 @@ document.addEventListener('submit', ev => {
     if (f.id === 'moveForm') await A['move-preview']();
     if (f.id === 'plSearch' && S.place) await placeSearch($('plQ').value);
     else if (f.id === 'searchForm') {
-      S.q = $('q').value; S.loc = $('loc').value.trim(); S.dbf = $('dbf').value; S.unit = $('unit').value;
+      S.q = $('q').value; S.loc = $('loc').value.trim(); S.dbf = $('dbf').value; S.unit = $('unit').value; noteUse('db', S.dbf);
       S.results = await api(`/api/search?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&db=${encodeURIComponent(S.dbf)}&unit=${encodeURIComponent(S.unit)}`); render(); $('q').focus();
     } else if (f.id === 'pkForm') {
       const p = S.picker; p.q = $('pkQ').value; p.loc = ($('pkLoc')?.value || '').trim(); p.amount = parseFloat($('pkAmt')?.value ?? '1') || 1;
@@ -834,7 +1070,7 @@ document.addEventListener('submit', ev => {
       p.results = await api(`/api/search?q=${encodeURIComponent(p.q)}&loc=${encodeURIComponent(p.loc)}&kind=${p.kind}&unit=${encodeURIComponent(p.unit)}&comp=${encodeURIComponent(p.comp)}&limit=80`); renderDialog(); $('pkQ').focus();
     } else if (f.id === 'newDbForm') {
       const name = $('newDbName').value.trim();
-      await loadState(await api('/api/models/db', { name })); S.newDb = false; S.mdb = name; S.msel = null; S.mact = null; await loadView(); render();
+      await loadState(await api('/api/models/db', { name })); S.newDb = false; S.mdb = name; S.msel = null; S.mact = null; noteUse('db', name); await loadView(); render();
       toast(t('Modell «{name}» angelegt. Jetzt den ersten Prozess anlegen.', { name }));
     } else if (f.id === 'newProcForm') {
       const n = S.newProc || {};
@@ -852,6 +1088,11 @@ document.addEventListener('submit', ev => {
       const a = currentSheet(); if (a) S.prevScore = { id: a.id, v: a.score };
       await api('/api/models/exchange/uncertainty', { exchange: f.dataset.k, spec }); S.uncFor = null;
       await afterModelChange(); render(); toast(t('Unsicherheit gespeichert. Sie gilt in der Unsicherheitsrechnung.'));
+    } else if (f.id === 'meRenameForm') {
+      const name = [...f.querySelectorAll('[data-mname]')].map(x => x.value);
+      const r = await api('/api/methods/update', { method: S.method, name, unit: $('meUnit').value });
+      await loadState(r.state); S.method = r.method; noteUse('m', S.method); S.me.renaming = false; await methodChanged();
+      toast(r.setups.length ? t('Gespeichert; die Rechnungen {list} verwenden den neuen Namen.', { list: r.setups.join(', ') }) : t('Gespeichert.'), { act: 'undo', label: t('Rückgängig') });
     } else if (f.id === 'chNewForm') {
       await chosen($('chNew').value.trim(), true);
     } else if (f.id === 'nprjForm') {
@@ -868,13 +1109,17 @@ async function showAllCategories(fam) {
 document.addEventListener('change', ev => {
   const el = ev.target;
   guard(async () => {
-    if (el.id === 'methSel' && el.value === '*') { await showAllCategories(methodInfo().family); }
-    else if (el.id === 'methSel') { S.method = JSON.parse(el.value); render(); await loadView(); render(); }
-    else if (el.id === 'famSel') {
-      // the same kind of impact in the new method if it has one (climate change → climate change), else its first category
+    // the method and impact category: in the head, and in the result (resFam, resMeth) to run it again with another
+    if (el.dataset.lcia !== undefined && S.lcia) { el.checked ? S.lcia.sel.add(el.dataset.lcia) : S.lcia.sel.delete(el.dataset.lcia); renderDialog(); }
+    else if (el.id === 'lciaNoLt' && S.lcia) { S.lcia.noLt = el.checked; renderDialog(); }
+    else if (el.id === 'methSel' && el.value === '*') { await showAllCategories(methodInfo().family); }
+    else if (el.id === 'methSel' || el.id === 'resMeth') { S.method = JSON.parse(el.value); noteUse('m', S.method); render(); await loadView(); render(); }
+    else if (el.id === 'famSel' || el.id === 'resFam') {
+      // the same kind of impact in the new method if it has one (climate change → climate change), else the category
+      // of it used last, else its first
       const pool = S.view === 'vergleich' && S.cmpCover ? S.st.methods.filter(m => S.cmpCover.has(mKey(m.id))) : S.st.methods;
       const ms = pool.filter(m => m.family === el.value), tp = methodInfo().topic;
-      S.method = (ms.find(m => m.topic === tp && tp !== 'other') || ms[0]).id; render(); await loadView(); render();
+      S.method = (ms.find(m => m.topic === tp && tp !== 'other') || recentFirst(ms, 'm', m => m.id)[0]).id; noteUse('m', S.method); render(); await loadView(); render();
     }
     else if (el.id === 'complChk') {
       S.st.completion = await api('/api/completion', { enabled: el.checked });
@@ -909,6 +1154,17 @@ document.addEventListener('change', ev => {
       toast(d.entry.kind !== 'aware' ? t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(count) })
         : count ? t('AWARE geladen: Methode «AWARE 1.2 · Water scarcity» geschrieben, gilt auch für die Wassernutzung von EF 3.1.')
           : t('AWARE geladen.') + ' ' + t('AWARE findet in diesem Projekt keine Wasserflüsse (Entnahmen oder Rückgaben von Süsswasser).'));
+    }
+    else if (el.id === 'exioFile' && S.newp) {
+      // EXIOBASE from a file chosen here: copied to the server (a page does not get its path), with progress
+      const f = el.files[0], n = S.newp; el.value = ''; if (!f) return;
+      n.path = ''; n.upload = { name: f.name, size: f.size, p: 0, busy: true };
+      renderDialog();
+      const show = () => { const box = $('exioPick'); if (box && S.newp === n) box.innerHTML = exioPick(n); };
+      try {
+        const d = await upload(`/api/import/upload?name=${encodeURIComponent(f.name)}`, f, p => { n.upload.p = p; show(); });
+        n.upload = { name: d.name, size: d.size, path: d.path, busy: false };
+      } catch (e) { n.upload = null; throw e; } finally { show(); }
     }
     else if (el.id === 'glamFile') {
       const files = [...el.files]; el.value = ''; if (!files.length) return;
@@ -948,8 +1204,23 @@ document.addEventListener('change', ev => {
       el.value = S.st.project || '';  // the select shows the open project until the new one is really open
       await A['open-project'](name);
     }
+    else if (el.dataset.mf !== undefined && S.me?.data) {
+      const r = S.me.data.rows[+el.dataset.mf], v = parseFloat(el.value);
+      if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.'), null, true); render(); return; }
+      await methodChanged((await api('/api/methods/factor', { method: S.method, flow: r.flow, location: r.location, factor: v })).state);
+    }
+    else if (el.id === 'meMode' && S.me) { S.me.mode = el.value; }
+    else if (el.id === 'meFile') {
+      const f = el.files[0]; el.value = ''; if (!f) return;
+      const q = new URLSearchParams({ method: JSON.stringify(S.method), mode: $('meMode')?.value || 'replace', name: f.name });
+      const r = await request(`/api/methods/import?${q}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
+      S.me.report = d; await methodChanged(d.state);
+      toast(t('{n} Faktoren aus «{name}» übernommen.', { n: nf(d.matched), name: f.name }), { act: 'undo', label: t('Rückgängig') });
+    }
     else if (el.dataset.ex) {
-      const v = parseFloat(el.value); if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.')); render(); return; }
+      const v = parseFloat(el.value); if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.'), null, true); render(); return; }
       const a = currentSheet(); if (a) S.prevScore = { id: a.id, v: a.score };
       await loadState(await api('/api/edit', { exchange: el.dataset.ex, amount: v }));
       await refreshSheet(); render();
@@ -958,11 +1229,23 @@ document.addEventListener('change', ev => {
     else if (el.dataset.extype) {
       await api('/api/models/exchange/update', { exchange: el.dataset.extype, kind: el.value }); await afterModelChange(); render();
     }
+    else if (el.dataset.prop) {
+      const v = parseFloat(el.value); if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.')); render(); return; }
+      await api('/api/models/property/set', { id: el.dataset.k, label: el.dataset.prop, amount: v }); S.allocCmp = null; await afterModelChange(); render();
+    }
+    else if (el.dataset.pp) {
+      await api('/api/models/process/update', { id: el.dataset.k, fields: { [el.dataset.pp]: el.value } }); await afterModelChange(); render();
+    }
+    else if (el.id === 'allocSel') {
+      const a = currentSheet();
+      await api('/api/models/allocation', { id: a.allocation.process, strategy: el.value }); S.allocCmp = null; await afterModelChange(); render();
+    }
     else if ((el.id === 'plLat' || el.id === 'plLon') && S.place) {
       const lat = parseFloat($('plLat').value), lon = parseFloat($('plLon').value);
       if (Number.isFinite(lat) && Number.isFinite(lon)) await setPoint(lat, lon);
     }
     else if (el.id === 'plSetLoc' && S.place) S.place.setLoc = el.checked;
+    else if (el.id === 'mapSpread') { S.mapSpread = el.checked; render(); }
     else if (el.dataset.pf) {
       const a = currentSheet();
       const r = await api('/api/models/process/update', { id: a.id, fields: { [el.dataset.pf]: el.value } }); await afterModelChange(); render();
@@ -972,7 +1255,7 @@ document.addEventListener('change', ev => {
     else if (el.id === 'xlsxIn') {
       const f = el.files[0]; el.value = ''; if (!f) return;
       toast(t('Lese «{name}» …', { name: f.name }));
-      const r = await fetch('/api/models/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+      const r = await request('/api/models/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
       await loadState(d.state); S.mdb = d.database; S.msel = null; S.mact = null; S.view = 'modell'; await loadView(); render();
@@ -996,7 +1279,7 @@ document.addEventListener('change', ev => {
       try { await afterModelChange(await api('/api/models/exchange/formula', { exchange: el.dataset.exf, formula: el.value })); }
       finally { render(); }
     }
-    else if (el.id === 'parDb') { S.mdb = el.value; S.msel = null; S.mact = null; S.par.adding = null; await loadView(); render(); }
+    else if (el.id === 'parDb') { S.mdb = el.value; S.msel = null; S.mact = null; S.par.adding = null; noteUse('db', S.mdb); await loadView(); render(); }
     else if (el.id === 'verProj') { S.ver.project = el.value; S.ver.targets = null; S.ver.res = S.ver.detail = null; await loadTargets(); render(); }
     else if (el.id === 'verDb') { S.ver.database = el.value; S.ver.res = S.ver.detail = null; render(); }
     else if (el.id === 'cwProj') { S.cw.project = el.value; S.cw.targets = null; S.cw.res = null; S.cw.open = null; await loadCw(); render(); }
@@ -1005,7 +1288,7 @@ document.addEventListener('change', ev => {
     else if (el.id === 'cwFile') {
       const f = el.files[0]; el.value = ''; if (!f || !S.cw.res) return;
       const src = S.cw.res.rows[0]?.database || S.fu.database;
-      const r = await fetch(`/api/crosswalk/import?source_database=${encodeURIComponent(src)}&target_database=${encodeURIComponent(S.cw.database)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+      const r = await request(`/api/crosswalk/import?source_database=${encodeURIComponent(src)}&target_database=${encodeURIComponent(S.cw.database)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
       toast(t('{n} Zuordnungen aus «{name}» geladen.', { n: d.saved, name: f.name }));
@@ -1029,9 +1312,11 @@ document.addEventListener('change', ev => {
     else if (el.name === 'bgMode' && S.bgForm) { S.bgForm.mode = el.value; render(); }
     else if (el.id === 'bgSingle' && S.bgForm) { S.bgForm.single = el.value; }
     else if (el.dataset.bgdb !== undefined && S.bgForm) { el.checked ? S.bgForm.multi.add(el.dataset.bgdb) : S.bgForm.multi.delete(el.dataset.bgdb); }
-    else if (el.id === 'mdbSel') { S.mdb = el.value; S.msel = null; S.mact = null; await loadView(); render(); }
-    else if (el.id === 'fuSetup') { fuFromSetup(+el.value); render(); await loadErgebnis(); render(); }
+    else if (el.id === 'mdbSel') { S.mdb = el.value; S.msel = null; S.mact = null; noteUse('db', S.mdb); await loadView(); render(); }
+    else if (el.id === 'fuSetup') { fuFromSetup(+el.value, undefined, true); render(); await loadErgebnis(); render(); }
     else if (el.id === 'fuAmt') { const v = parseFloat(el.value); if (isFinite(v) && v > 0) { S.fu.amount = v; resetErgebnis(); await loadErgebnis(); } render(); }
+    else if (el.id === 'ssSel') { S.ss.set = el.value; S.ss.picked = true; S.ss.w = null; S.ss.res = null; render(); await loadErgebnis(); render(); }
+    else if (el.id === 'ssW') { S.ss.w = el.value; S.ss.res = null; render(); await loadErgebnis(); render(); }
     else if (el.id === 'cutSel') { S.cutoff = +el.value; await loadErgebnis(); render(); }
     else if (el.id === 'depSel') { S.depth = +el.value; await loadErgebnis(); render(); }
     else if (el.id === 'skMode') { S.skMode = el.value; render(); }
@@ -1050,17 +1335,22 @@ document.addEventListener('change', ev => {
     }
   });
 });
-let invT;
+let invT, meT;
 document.addEventListener('input', ev => {
   const el = ev.target;
   if (el.id === 'invQ') { clearTimeout(invT); invT = setTimeout(() => { S.invQ = el.value; render(); }, 160); }
+  else if (el.id === 'meQ' && S.me) { clearTimeout(meT); meT = setTimeout(() => guard(async () => { S.me.q = el.value; S.me.limit = ME_LIMIT; S.me.addLoc = null; await loadMethode(); render(); }), 250); }
   else if (el.dataset.np && S.newp && el.type !== 'radio' && el.type !== 'checkbox') S.newp[el.dataset.np] = el.value;
   else if (el.dataset.npf && S.newProc) S.newProc[el.dataset.npf] = el.value;
   else if (el.id === 'mpQ') { S.mpicker.q = el.value; const pos = el.selectionStart; renderDialog(); const box = $('mpQ'); box.focus(); box.setSelectionRange(pos, pos); }
   else if (el.dataset.ped || el.id === 'uncBasic') { const h = $('pedHint'); if (h) h.textContent = pedigreeHint(); }
+  // the result map's sliders recolour the countries in place, while dragging
+  else if (el.id === 'mapDec') { setMapOpt('decades', Number(el.value)); repaintMap(); }
+  else if (el.id === 'mapHot') { setMapOpt('hot', HOT_STEPS[Number(el.value)] ?? 0); repaintMap(); }
 });
 document.addEventListener('toggle', ev => {
   const d = ev.target; if (d.classList?.contains('mfam') && S.mpicker) { d.open ? S.mpicker.open.add(d.dataset.fam) : S.mpicker.open.delete(d.dataset.fam); }
+  if (d.classList?.contains('mfam') && S.mpicker && d.open) ensureResolution(S.st.methods.filter(m => m.family === d.dataset.fam), refreshPicker);
 }, true);
 $('dlg').addEventListener('close', () => { S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = null; });
 // Esc must not hide a running copy or import
@@ -1083,7 +1373,7 @@ async function pollExternal() {
   try { p = await (await fetch('/api/poll', { headers: langHeader() })).json(); } catch (_) { return; }
   if (typeof p.external !== 'number' || p.external === S.st.external) return;
   await loadState();
-  resetErgebnis();
+  resetErgebnis(); S.cw.targets = null;  // a database added from outside is offered under «Other database» too
   try { await loadView(); } catch (_) { S.act = S.sel = S.fu = null; }
   render();
   toast(p.what?.length ? t('Ein anderes Programm hat das Projekt geändert. Die Ansicht ist neu geladen ({what}).', { what: p.what.join(', ') })

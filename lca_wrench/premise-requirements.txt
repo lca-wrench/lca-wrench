@@ -1,8 +1,11 @@
 # premise (future scenarios of ecoinvent, lca_wrench/scenarios.py) in an environment of its own: it needs older numpy,
-# pandas and scipy than LCA Wrench. Brightway on the same versions as the app, so both read and write the projects alike.
+# pandas and scipy than LCA Wrench. Brightway and deepdiff on the same versions as the app (requirements-lock.txt, checked
+# by tests/test_backgrounds.py), so both read and write the projects alike. An environment set up from an earlier version
+# of this file is brought up to date at the start of the next scenario job (scenarios.outdated).
 premise==2.5.2
 pyarrow<20
-bw2data==4.7
+bw2data==4.8
+deepdiff==8.6.2
 bw2calc==2.5.0
 bw2io==0.9.17
 bw2parameters==1.1.0

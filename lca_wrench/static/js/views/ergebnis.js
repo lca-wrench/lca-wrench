@@ -1,34 +1,54 @@
 // Ergebnis: one product in depth. Contributions, Sankey, tree, inventory, profile.
 'use strict';
-import { S, esc, nf, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, mKey, api, topicNames, t } from '../core.js';
+import { S, esc, nf, sci, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, RES_SYMBOL, resolutionShort, resolutionText, resolutionOfSummary, mKey, api, noteUse, topicNames, t } from '../core.js';
 import { treeSvg, sankeySvg } from '../charts.js';
 import { loadCw, tCw } from './crosswalk.js';
+import { locale } from '../i18n.js';
+import { makeScale, isHot, fill as mapFill, mix, clean, bbox, needsRing, HOT_STEPS, DECADES } from '../mapscale.js';
 
-export const tabs = () => [['beitraege', t('Beiträge')], ['kategorien', t('Alle Kategorien')], ['sankey', t('Sankey')], ['lieferkette', t('Lieferkette')], ['inventar', t('Inventar')], ['profil', t('Umweltprofil')], ['warum', t('Warum anders?')], ['versionen', t('Versionen')], ['crosswalk', t('Andere Datenbank')]];
+// the map of a result: the world in the 2:1 frame of the layer's map (place.js draws it the same way)
+const MAP_W = 960, MAP_H = 480;
+
+export const tabs = () => [['beitraege', t('Beiträge')], ['karte', t('Karte')], ['kategorien', t('Alle Kategorien')], ['einzelwert', t('Einzelwert')], ['sankey', t('Sankey')], ['lieferkette', t('Lieferkette')], ['inventar', t('Inventar')], ['profil', t('Umweltprofil')], ['warum', t('Warum anders?')], ['versionen', t('Versionen')], ['crosswalk', t('Andere Datenbank')]];
 
 export async function loadErgebnis() {
   if (!S.fu) return;
-  const base = { id: S.fu.id, amount: S.fu.amount, method: S.method };
-  if (!S.calc || S.calc._key !== key()) { S.calc = await api('/api/calc', base); S.calc._key = key(); S.fuVerify = null; }
-  if (S.tab === 'sankey' && (!S.sankey || S.sankey._key !== key() + S.skCut + S.skMax)) {
-    S.sankey = await api('/api/sankey', { ...base, cutoff: S.skCut, max_nodes: S.skMax }); S.sankey._key = key() + S.skCut + S.skMax;
+  // an answer counts only for the choice it was asked for: while a slow category is calculated another one may be
+  // chosen, and the slow one's numbers must not appear under it (the call for the new choice loads those)
+  const now = key(), base = { id: S.fu.id, amount: S.fu.amount, method: S.method };
+  const ask = async (path, body) => { const r = await api(path, body); return now === key() ? r : null; };
+  if (!S.calc || S.calc._key !== now) {
+    const r = await ask('/api/calc', base); if (!r) return;
+    S.calc = r; S.calc._key = now; S.fuVerify = null; noteUse('m', S.method); noteUse('db', r.database);
   }
-  if (S.tab === 'lieferkette' && (!S.graph || S.graph._key !== key() + S.cutoff + S.depth)) {
-    S.graph = await api('/api/graph', { ...base, cutoff: S.cutoff, depth: S.depth }); S.graph._key = key() + S.cutoff + S.depth;
+  if (S.tab === 'sankey' && (!S.sankey || S.sankey._key !== now + S.skCut + S.skMax)) {
+    const r = await ask('/api/sankey', { ...base, cutoff: S.skCut, max_nodes: S.skMax }); if (!r) return; S.sankey = r; S.sankey._key = now + S.skCut + S.skMax;
   }
-  if (S.tab === 'warum' && (!S.why || S.why._key !== key())) { S.why = await api('/api/why', base); S.why._key = key(); }
+  if (S.tab === 'lieferkette' && (!S.graph || S.graph._key !== now + S.cutoff + S.depth)) {
+    const r = await ask('/api/graph', { ...base, cutoff: S.cutoff, depth: S.depth }); if (!r) return; S.graph = r; S.graph._key = now + S.cutoff + S.depth;
+  }
+  if (S.tab === 'karte') {
+    if (!S.rmap || S.rmap._key !== now) { const r = await ask('/api/map', base); if (!r) return; S.rmap = r; S.rmap._key = now; }
+    const k = JSON.stringify(S.st.regional?.layer || null);  // the countries' shapes, once per layer
+    if (S.st.regional?.layer?.ready && (!S.worldMap || S.worldMap._key !== k)) {
+      S.worldMap = await api(`/api/regional/map?west=-180&south=-90&east=180&north=90&width=${MAP_W}&height=${MAP_H}`); S.worldMap._key = k;
+    }
+  }
+  if (S.tab === 'warum' && (!S.why || S.why._key !== now)) { const r = await ask('/api/why', base); if (!r) return; S.why = r; S.why._key = now; }
   if (S.tab === 'kategorien') await loadCats();
+  if (S.tab === 'einzelwert') await loadSS();
   if (S.tab === 'versionen') await loadTargets();
   if (S.tab === 'crosswalk') await loadCw();
-  if (S.tab === 'inventar' && (!S.inv || S.inv._key !== key())) {
-    S.inv = await api('/api/inventory', { ...base }); S.inv._key = key();
+  if (S.tab === 'inventar' && (!S.inv || S.inv._key !== now)) {
+    const r = await ask('/api/inventory', { ...base }); if (!r) return; S.inv = r; S.inv._key = now;
   }
 }
-// product i of the last calculation; method j of it, else the current method if the calculation has it, else its first
-export function fuFromSetup(i, j) {
+// product i of the last calculation; method j of it, else the current method if the calculation has it, else its first.
+// Another product chosen in the result (keep) keeps the category chosen there, in the calculation or not.
+export function fuFromSetup(i, j, keep = false) {
   const res = S.setupRes, f = res.fus[i];
   if (j !== undefined) S.method = res.methods[j].id;
-  else if (!res.methods.some(m => mKey(m.id) === mKey(S.method))) S.method = res.methods[0].id;
+  else if (!keep && !res.methods.some(m => mKey(m.id) === mKey(S.method))) S.method = res.methods[0].id;
   S.fu = { id: f.id, amount: f.amount, name: f.name, location: f.location, unit: f.unit, database: f.database };
   resetErgebnis();
 }
@@ -49,7 +69,7 @@ export async function loadCats() {
 }
 
 const key = () => JSON.stringify([S.fu.id, S.fu.amount, S.method, S.st.journal.length, S.st.changes.length, S.st.completion?.enabled, S.st.flowmap?.enabled, S.st.regional?.enabled]);
-export function resetErgebnis() { S.cats.res = null; S.calc = S.sankey = S.graph = S.inv = S.why = null; S.gsel = S.sksel = null; S.fuVerify = null; S.ver = { ...S.ver, res: null, detail: null, k: null, error: null }; S.cw = { ...S.cw, res: null, error: null, open: null, hits: null, trace: {} }; }
+export function resetErgebnis() { S.cats.res = null; S.calc = S.sankey = S.graph = S.inv = S.why = null; S.gsel = S.sksel = null; S.fuVerify = null; S.ver = { ...S.ver, res: null, detail: null, k: null, error: null }; S.cw = { ...S.cw, res: null, error: null, open: null, hits: null, trace: {} }; S.ss = { ...S.ss, res: null, error: null }; }
 
 // a method its source marks (GLAM's beta, regional species loss …): said where its result is shown
 function cautionNotice() {
@@ -69,7 +89,7 @@ function factorNotice(r) {
   // loud only where it matters: the namesakes would add more than 0.1 % of the result. Most flows of an inventory
   // have no factor in any one method (a climate method assesses a few dozen of some thousand), which is normal.
   const loud = f.namesakes > 0 && Math.abs(f.estimate) > 1e-3 * Math.abs(r.score || 0);
-  const est = loud ? ' ' + t('Würden sie gleich bewertet, kämen etwa {v} {u} dazu (Schätzung).', { v: nf(f.estimate), u: esc(r.method_unit) }) : '';
+  const est = loud ? ' ' + t('Würden sie gleich bewertet, kämen etwa {v} {u} dazu (Schätzung).', { v: sci(f.estimate), u: esc(r.method_unit) }) : '';
   const txt = !f.uncharacterized ? ''
     : loud ? `<b>${t('{k} von {n} Flüssen haben keinen Faktor; {s} tragen denselben Namen wie ein bewerteter Fluss.', { k: nf(f.uncharacterized), n: nf(f.flows), s: nf(f.namesakes) })}</b>${est}`
       : t('{k} von {n} Flüssen des Inventars haben in dieser Methode keinen Faktor.', { k: nf(f.uncharacterized), n: nf(f.flows) });
@@ -117,7 +137,6 @@ function locTable(r) {
   const withReg = g.available && g.enabled;
   const max = Math.max(...rows.map(x => Math.abs(x.value)), 1e-300);
   const sign = v => v > 0 ? '+' : v < 0 ? '−' : '';
-  const num = v => Math.abs(v) >= 1e-4 || !v ? nf(v) : v.toExponential(2).replace('e', ' e');  // tiny changes readable
   const weighting = { volume: t('nach Produktionsmenge'), exiobase: t('nach Produktion der Branche laut EXIOBASE'), gdp: t('nach BIP'), equal: t('gleich gewichtet'), mixed: t('je nach Datensatz anders gewichtet') };
   const how = x => x.how === 'unit' ? t('Faktor der Einheit am Punkt') : x.how === 'own' ? t('Faktor des Orts')
     : x.how === 'country' ? t('Faktor des Landes') : x.how === 'area' ? t('Flächenmittel der Einheiten')
@@ -126,11 +145,11 @@ function locTable(r) {
       : x.kind === 'rest' || x.kind === 'global' ? t('normaler Faktor (Weltmittel)') : t('normaler Faktor');
   if (!rows.length) return `<p class="empty">${t('Kein Prozess trägt direkt zum Ergebnis bei.')}</p>`;
   return `<div class="tblwrap"><table class="tbl" id="locTbl"><thead><tr><th>${t('Ort')}</th><th style="text-align:right">${t('Wirkung')} (${u})</th><th>${t('Anteil')}</th>
-    ${withReg ? `<th style="text-align:right" title="${t('Was die Faktoren nach Ort an diesem Ort gegenüber den normalen Faktoren ändern.')}">${t('davon Faktoren nach Ort')}</th><th>${t('Faktor')}</th>` : ''}<th style="text-align:right">${t('Anzahl Prozesse')}</th></tr></thead><tbody>
+    ${withReg ? `<th style="text-align:right" title="${t('Wirkung mit Faktoren nach Ort minus dieselben Flüsse mit den globalen Faktoren der Methode. Positiv: der Ort wiegt mehr als der Weltdurchschnitt; negativ: weniger.')}">${t('Effekt der Regionalisierung')}</th><th>${t('Faktor')}</th>` : ''}<th style="text-align:right">${t('Anzahl Prozesse')}</th></tr></thead><tbody>
     ${rows.map(x => `<tr><td><b>${esc(x.location || '–')}</b>${x.name ? ` <span class="muted">${esc(x.name)}</span>` : ''}</td>
-      <td class="num nw" style="text-align:right">${nf(x.value)}</td>
+      <td class="num nw" style="text-align:right">${sci(x.value)}</td>
       <td style="width:22%"><div class="share"><div class="t"><i class="${x.value < 0 ? 'neg' : r.score && x.value / r.score >= 0.25 ? 'hot' : ''}" style="width:${Math.abs(x.value) / max * 100}%"></i></div><span>${pct(r.score ? x.value / r.score : 0)}</span></div></td>
-      ${withReg ? `<td class="num nw" style="text-align:right">${x.regional ? sign(x.regional) + num(Math.abs(x.regional)) : ''}</td><td class="muted" style="font-size:13px">${how(x)}</td>` : ''}
+      ${withReg ? `<td class="num nw" style="text-align:right">${x.regional ? sign(x.regional) + sci(Math.abs(x.regional)) : ''}</td><td class="muted" style="font-size:13px">${how(x)}</td>` : ''}
       <td class="num" style="text-align:right">${nf(x.processes)}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
@@ -151,19 +170,27 @@ export function vErgebnis() {
   const head = `<section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="align-items:flex-end">
       <div style="flex:1 1 300px;min-width:0"><span class="eyebrow">${t('Ergebnis für')}</span><h2>${esc(S.fu.name)} <span class="muted" style="font-size:15px">${esc(S.fu.location || '')}</span></h2></div>
+      ${pickMethod()}
       <label class="f">${t('Menge')}<input type="number" id="fuAmt" step="any" min="0" value="${S.fu.amount}"></label><span class="muted" style="padding-bottom:7px">${esc(S.fu.unit)}</span>
     </div>
     ${r ? `<div class="row" style="justify-content:space-between;align-items:flex-end">
-      <div><span class="eyebrow">${esc(methodLabel(methodInfo()))}</span><div class="kpi"><span class="big">${nf(r.score)}</span><span class="u">${esc(r.method_unit)}</span></div></div>
-      <div class="row">${check}<span class="chip" title="${t('Zeit für Rechnung und Auswertung')}">${t('{ms} ms · {n} Produkte', { ms: nf(r.seconds * 1000), n: nf(r.matrix_size) })}</span>${r.factors.completed ? `<button class="chip acc" id="complChip" data-act="inv-filter" data-k="completed" title="${t('{n} Flüsse dieses Inventars haben keinen eigenen Faktor in der Methode und rechnen mit dem Faktor des gleichnamigen Flusses ohne Subkompartiment. Das sind {v} {u} des Ergebnisses. Klick zeigt die Liste.', { n: nf(r.factors.completed), v: nf(r.factors.completed_value), u: esc(r.method_unit) })}">${t('mit {n} ergänzten Faktoren', { n: nf(r.factors.completed) })}</button>` : ''}${r.regional?.enabled && r.regional.processes ? `<button class="chip acc" id="regChip" data-act="contrib-loc" title="${t('{n} Prozesse rechnen mit dem Faktor ihres Orts statt dem normalen Faktor. Das ändert das Ergebnis um {v} {u}. Klick zeigt das Ergebnis nach Ort.', { n: nf(r.regional.processes), v: (r.regional.effect > 0 ? '+' : '') + nf(r.regional.effect), u: esc(r.method_unit) })}">${t('mit Faktoren nach Ort')}</button>` : ''}${r.model ? `<span class="chip acc">${t('eigenes Modell, live')}</span>` : ''}${r.counterpart ? `<span class="chip hot" title="${esc(r.counterpart.name)} · ${esc(r.counterpart.location || '')}">${t('gerechnet als {db}', { db: esc(r.counterpart.database) })}</span>` : ''}${S.st.background && S.st.background.options.length > 1 ? `<span class="chip" title="${t('Hintergrunddaten dieser Rechnung (unter Start wählen)')}">${esc(r.background.join(' + '))}</span>` : ''}</div>
+      <div><span class="eyebrow">${esc(methodLabel(methodInfo(r.method)))}</span><div class="kpi"><span class="big">${sci(r.score)}</span><span class="u">${esc(r.method_unit)}</span></div></div>
+      <div class="row">${check}${resChip(r)}<span class="chip" title="${t('Zeit für Rechnung und Auswertung')}">${t('{ms} ms · {n} Produkte', { ms: nf(r.seconds * 1000), n: nf(r.matrix_size) })}</span>${r.factors.completed ? `<button class="chip acc" id="complChip" data-act="inv-filter" data-k="completed" title="${t('{n} Flüsse dieses Inventars haben keinen eigenen Faktor in der Methode und rechnen mit dem Faktor des gleichnamigen Flusses ohne Subkompartiment. Das sind {v} {u} des Ergebnisses. Klick zeigt die Liste.', { n: nf(r.factors.completed), v: sci(r.factors.completed_value), u: esc(r.method_unit) })}">${t('mit {n} ergänzten Faktoren', { n: nf(r.factors.completed) })}</button>` : ''}${r.regional?.enabled && r.regional.processes ? `<button class="chip acc" id="regChip" data-act="contrib-loc" title="${t('{n} Prozesse rechnen mit dem Faktor ihres Orts statt dem normalen Faktor. Das ändert das Ergebnis um {v} {u}. Klick zeigt das Ergebnis nach Ort.', { n: nf(r.regional.processes), v: (r.regional.effect > 0 ? '+' : '') + sci(r.regional.effect), u: esc(r.method_unit) })}">${t('mit Faktoren nach Ort')}</button>` : ''}${r.model ? `<span class="chip acc">${t('eigenes Modell, live')}</span>` : ''}${r.counterpart ? `<span class="chip hot" title="${esc(r.counterpart.name)} · ${esc(r.counterpart.location || '')}">${t('gerechnet als {db}', { db: esc(r.counterpart.database) })}</span>` : ''}${S.st.background && S.st.background.options.length > 1 ? `<span class="chip" title="${t('Hintergrunddaten dieser Rechnung (unter Start wählen)')}">${esc(r.background.join(' + '))}</span>` : ''}</div>
     </div>${cautionNotice()}${factorNotice(r)}` : busy()}
     ${setupIndex() >= 0 && S.setupRes.fus.length > 1 ? `<label class="f">${t('Produkt aus der Rechnung «{name}»', { name: esc(S.setup?.name || '') })}<select id="fuSetup">${S.setupRes.fus.map((f, i) => `<option value="${i}" ${i === setupIndex() ? 'selected' : ''}>${esc(f.name)} ${esc(f.location || '')} · ${nf(f.amount)} ${esc(f.unit || '')}</option>`).join('')}</select></label>` : ''}
-    <div class="row"><button class="btn small" data-act="add-setup" data-k="${S.fu.id}">${t('Zur Rechnung')}</button><button class="btn small" data-act="add-cmp-fu">${t('Zum Vergleich')}</button><button class="btn small" data-act="open" data-k="${S.fu.id}" data-db="${esc(S.fu.database || '')}">${t('Datenblatt')}</button>
+    <div class="row"><button class="btn small" data-act="add-setup" data-k="${S.fu.id}">${t('Zur Rechnung')}</button><button class="btn small" data-act="add-cmp-fu">${t('Zum Vergleich')}</button><button class="btn small" data-act="open" data-k="${S.fu.id}" data-db="${esc(S.fu.database || '')}">${t('Datenblatt')}</button><button class="btn small" data-act="me-open" title="${t('Die Faktoren der Methode ansehen; eine Kopie lässt sich bearbeiten')}">${methodInfo().own ? t('Methode bearbeiten') : t('Faktoren der Methode')}</button>
       <span class="row" style="margin-left:auto;gap:6px"><span class="muted" style="font-size:13px">${t('Exportieren')}</span><button class="btn small" data-act="export-result" data-k="xlsx" title="${t('Ergebnis, Beiträge, alle Kategorien und Inventar als Excel-Datei')}">Excel</button><button class="btn small" data-act="export-result" data-k="csv" title="${t('Dasselbe als eine CSV-Tabelle')}">CSV</button></span></div>
   </section>
   <nav class="tabs" role="tablist" aria-label="${t('Auswertungen')}">${tabs().filter(([k]) => (k !== 'profil' || S.st.profile_family) && (k !== 'warum' || (S.st.is_copy && S.st.changes.length)) && (k !== 'versionen' || !r?.model)).map(([k, l]) => `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-k="${k}">${l}</button>`).join('')}</nav>`;
   if (!r) return head;
-  return head + ({ beitraege: tBeitraege, kategorien: tKategorien, sankey: tSankey, lieferkette: tTree, inventar: tInventar, profil: tProfil, warum: tWarum, versionen: tVersionen, crosswalk: tCw })[S.tab]();
+  return head + ({ beitraege: tBeitraege, karte: tKarte, kategorien: tKategorien, einzelwert: tEinzelwert, sankey: tSankey, lieferkette: tTree, inventar: tInventar, profil: tProfil, warum: tWarum, versionen: tVersionen, crosswalk: tCw })[S.tab]();
+}
+
+// the method and its impact category, as in the head: another one runs the result again
+function pickMethod() {
+  const fams = families(), fam = methodInfo().family || fams[0];
+  return `<label class="f rpick">${t('Methode')}<select id="resFam">${familyOptions(fams, fam)}</select></label>
+      <label class="f rpick" title="${t('Auflösung der Faktoren: 🌐 global · 🏳 nach Land · 🗺 nach räumlicher Einheit (Regionalisierungsschicht)')}">${t('Wirkungskategorie')}<select id="resMeth">${categoryOptions(S.st.methods.filter(m => m.family === fam), S.method)}</select></label>`;
 }
 
 function tBeitraege() {
@@ -176,9 +203,98 @@ function tBeitraege() {
   </section>`;
 }
 
+// where the impact arises, on a map of the countries (the regionalization layer's): per country its activities and the
+// points in it; a region spread over its countries with the weights of its factors, or listed apart (switch); global
+// and rest of the world have no country and stand in the list (analysis.on_map)
+// the options of the colour scale, kept in this browser (mapscale.js)
+const mapOpts = () => S.mapOpts ||= clean((() => { try { return JSON.parse(localStorage.getItem('wb-map') || 'null'); } catch (_) { return null; } })());
+const mapValues = m => {
+  const val = { ...m.own };
+  if (S.mapSpread !== false) for (const [c, v] of Object.entries(m.spread)) val[c] = (val[c] || 0) + v;
+  return val;
+};
+const hotLabel = h => h ? t('ab {share} der Wirkung', { share: pct(h) }) : t('alle Länder');
+const decLabel = d => d === 1 ? t('1 Zehnerpotenz') : t('{n} Zehnerpotenzen', { n: d });
+// colour of each country, the legend and the hot spots, for the map as drawn and for repaintMap
+function mapPaint(m, val) {
+  const o = mapOpts(), sc = makeScale(Object.values(val), o), u = esc(S.calc.method_unit);
+  const hot = v => isHot(v, m.score, o.hot), fillOf = v => mapFill(v, sc, hot(v));
+  const ramp = sc.kind === 'rank'
+    ? `<span class="classes">${Array.from({ length: sc.bounds.length + 1 }, (_, k) => `<span style="background:${mix(false, (k + 1) / (sc.bounds.length + 1))}" title="${t('{a} bis {b}', { a: sci(k ? sc.bounds[k - 1] : sc.lo), b: sci(k < sc.bounds.length ? sc.bounds[k] : sc.hi) })} ${u}"></span>`).join('')}</span>`
+    : `<span class="ramp" style="background:linear-gradient(90deg,${mix(false, 0)},${mix(false, 1)})"></span>`;
+  const lo = sc.kind === 'log' ? '≤ ' + sci(sc.lo) : sci(sc.lo);
+  const vals = Object.values(val);
+  const legend = sc.hi ? `<span class="num">${lo}</span>${ramp}<span class="num">${sci(sc.hi)} ${u}</span>`
+    + (o.hot ? `<span class="swatch" style="background:${mapFill(1, sc, false)}"></span><span>${t('unter {share}', { share: pct(o.hot) })}</span>` : '')
+    + (m.points.length ? `<span class="muted">· ${t('Punkte: Prozesse mit Koordinaten')}</span>` : '')
+    + (vals.some(v => v < 0) ? `<span class="muted">· ${t('blau: Gutschrift')}</span>` : '') : '';
+  const hits = vals.filter(hot), sum = hits.reduce((a, v) => a + v, 0);
+  const note = o.hot && m.score ? (hits.length === 1 ? t('1 Land ab {share} der Wirkung, zusammen {total}.', { share: pct(o.hot), total: pct(sum / m.score) })
+    : t('{n} Länder ab {share} der Wirkung, zusammen {total}.', { n: nf(hits.length), share: pct(o.hot), total: pct(sum / m.score) })) : '';
+  // with a threshold, small hot spots get a ring: they would not be seen at this size
+  const shapes = S.worldMap?.countries || [];
+  const rings = o.hot ? shapes.filter(c => hot(val[c.code]) && needsRing(c._bb ??= bbox(c.d))).map(c => {
+    const [x0, y0, x1, y1] = c._bb, v = val[c.code];
+    return `<circle class="hotring${v < 0 ? ' neg' : ''}" cx="${(x0 + x1) / 2}" cy="${(y0 + y1) / 2}" r="${(Math.max(x1 - x0, y1 - y0) / 2 + 7).toFixed(1)}"><title>${esc(m.names[c.code] || c.code)}: ${sci(v)} ${u} (${pct(v / m.score)})</title></circle>`;
+  }).join('') : '';
+  return { fillOf, hot, legend, note, rings };
+}
+// the options changed by a slider: the countries recoloured in place, without drawing the map again
+export function repaintMap() {
+  const m = S.rmap; if (!m || !document.querySelector('.rmap')) return;
+  const val = mapValues(m), p = mapPaint(m, val), o = mapOpts();
+  document.querySelectorAll('.rmap path[data-c]').forEach(el => { const f = p.fillOf(val[el.dataset.c]); el.style.fill = f; el.style.stroke = f; });
+  document.querySelectorAll('.rmap circle[data-v]').forEach(el => el.classList.toggle('faint', !p.hot(Number(el.dataset.v))));
+  const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; };
+  set('mapLegend', p.legend); set('mapHotNote', p.note); set('mapRings', p.rings); set('mapDecOut', esc(decLabel(o.decades))); set('mapHotOut', esc(hotLabel(o.hot)));
+}
+export function setMapOpt(k, v) {
+  S.mapOpts = clean({ ...mapOpts(), [k]: v });
+  try { localStorage.setItem('wb-map', JSON.stringify(S.mapOpts)); } catch (_) { /* storage unavailable */ }
+}
+
+function tKarte() {
+  const m = S.rmap, u = esc(S.calc.method_unit);
+  if (!m) return `<p class="muted">${t('Lädt …')}</p>`;
+  const spread = S.mapSpread !== false, val = mapValues(m), o = mapOpts(), paint = mapPaint(m, val);
+  const share = v => m.score ? pct(v / m.score) : '';
+  const tip = (label, v) => `<title>${esc(label)}${v ? `: ${sci(v)} ${u} (${share(v)})` : ''}</title>`;
+  const pmax = Math.max(1e-300, ...m.points.map(p => Math.abs(p.value)));
+  const dot = p => `<circle data-v="${p.value}" class="${paint.hot(p.value) ? '' : 'faint'}" cx="${((p.lon + 180) * MAP_W / 360).toFixed(1)}" cy="${((90 - p.lat) * MAP_H / 180).toFixed(1)}" r="${(3 + 7 * Math.sqrt(Math.abs(p.value) / pmax)).toFixed(1)}" style="fill:var(${p.value < 0 ? '--neg' : '--fg'})">${tip(p.name, p.value)}</circle>`;
+  const ready = S.st.regional?.layer?.ready, shapes = ready && S.worldMap?.countries;
+  const ctl = `<div class="row mapctl">
+      <span>${t('Farbskala')}</span>
+      <div class="seg" role="group" aria-label="${t('Farbskala')}" title="${t('Wie stark ein Land gefärbt ist. Logarithmisch: jede Zehnerpotenz eine Stufe, so sind auch kleine Beiträge zu sehen. Linear: im Verhältnis zum grössten Land, nur die grossen fallen auf. Nach Rang: fünf Stufen mit je gleich vielen Ländern.')}">${[['log', t('logarithmisch')], ['lin', t('linear')], ['rank', t('nach Rang')]].map(([k, l]) => `<button data-act="mapscale" data-k="${k}" aria-pressed="${o.scale === k}">${l}</button>`).join('')}</div>
+      ${o.scale === 'log' ? `<label class="row" title="${t('Wie weit die Farbe unter das grösste Land reicht; was kleiner ist, bekommt die hellste Stufe. Weniger Zehnerpotenzen heben die grössten Länder hervor, mehr zeigen auch die kleinen.')}">${t('Spannweite')} <input type="range" id="mapDec" min="${DECADES.min}" max="${DECADES.max}" step="1" value="${o.decades}" aria-label="${t('Spannweite')}"> <output id="mapDecOut" class="nw">${esc(decLabel(o.decades))}</output></label>` : ''}
+      <label class="row" title="${t('Länder unter diesem Anteil an der Wirkung bleiben grau, so stechen die Hot Spots hervor; Punkte darunter werden blass.')}">${t('Hervorheben')} <input type="range" id="mapHot" min="0" max="${HOT_STEPS.length - 1}" step="1" value="${HOT_STEPS.indexOf(o.hot)}" aria-label="${t('Hervorheben')}"> <output id="mapHotOut" class="nw">${esc(hotLabel(o.hot))}</output></label>
+    </div>`;
+  const map = shapes ? `${ctl}<div class="rmap"><svg viewBox="0 0 ${MAP_W} ${MAP_H}" role="img" aria-label="${t('Karte der Wirkung nach Land')}">${shapes.map(c => { const f = paint.fillOf(val[c.code]); return `<path data-c="${esc(c.code)}" d="${c.d}" fill-rule="evenodd" style="fill:${f};stroke:${f}">${tip(m.names[c.code] || c.code, val[c.code])}</path>`; }).join('')}${m.points.map(dot).join('')}<g id="mapRings">${paint.rings}</g></svg></div>
+      <div class="maplegend" id="mapLegend">${paint.legend}</div><p class="muted" id="mapHotNote" style="margin:0;font-size:13px">${paint.note}</p>`
+    : ready ? `<p class="muted">${t('Lädt …')}</p>`
+      : `<div class="warnbox" style="align-items:center"><span>${t('Die Karte zeichnet die Länder der Regionalisierungsschicht; sie ist noch nicht geladen.')}</span><button class="btn small" data-act="odata-open">${t('Offene Daten herunterladen …')}</button></div>`;
+  const list = (rows, label) => rows.length ? `<h3>${label}</h3><div class="tblwrap"><table class="tbl"><tbody>${rows.map(x => `<tr><td class="nw">${esc(x.location || '–')}</td><td class="muted">${esc(x.name || '')}</td><td class="num nw">${sci(x.value)} ${u}</td><td class="num nw muted">${share(x.value)}</td></tr>`).join('')}</tbody></table></div>` : '';
+  const countries = Object.entries(val).filter(([, v]) => v).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([c, v]) => ({ location: c, name: m.names[c], value: v }));
+  const more = countries.length - 15;
+  return `${explain(t('<b>Wo</b> entsteht die Wirkung? Jedes Land ist nach der Wirkung der Prozesse dort gefärbt: ihre direkten Emissionen und Ressourcennutzungen in der ganzen Lieferkette, wie «nach Ort» bei den Beiträgen. Eine Region wie RER wird auf ihre Länder verteilt, mit den Gewichten, mit denen auch ihre Faktoren gemittelt werden; global (GLO) und Rest der Welt (RoW) haben kein Land und stehen in der Liste. Punkte sind Prozesse eigener Modelle mit Koordinaten.'))}
+  <section class="card" style="display:flex;flex-direction:column;gap:12px">
+    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h3>${t('Wo entsteht die Wirkung?')}</h3>
+      <label class="row" style="gap:6px;font-size:13.5px" title="${t('Eine Region (z.B. RER) wird mit den Gewichten auf ihre Länder verteilt, mit denen auch ihre Faktoren gemittelt werden: Produktionsmenge, Output ihrer Branche in EXIOBASE, BIP oder gleich. Ausgeschaltet zeigt die Karte nur Länder und Punkte; die Regionen stehen in der Liste.')}"><input type="checkbox" id="mapSpread" ${spread ? 'checked' : ''}> ${t('Regionen auf ihre Länder verteilen')}</label></div>
+    ${map}
+    ${list(countries.slice(0, 15), t('Länder'))}${more > 0 ? `<p class="muted" style="font-size:13px;margin:0">${t('{n} weitere Länder', { n: nf(more) })}</p>` : ''}
+    ${spread ? '' : list(m.regions, t('Regionen'))}
+    ${list(m.apart, t('Ohne Land (global, Rest der Welt)'))}
+  </section>`;
+}
+
+// the resolution of the method's factors: global, by country, by spatial unit
+function resChip(r) {
+  const x = resolutionOfSummary(r.regional);
+  return `<span class="chip" title="${esc(t('Räumliche Auflösung der Faktoren dieser Methode') + ': ' + resolutionText(x))}">${RES_SYMBOL[x.level]} ${esc(resolutionShort(x))}</span>`;
+}
+
 function tKategorien() {
   const c = S.cats, fams = families(), all = c.a === '*', names = topicNames();
-  const opt = (sel, none) => (none ? `<option value="">${t('— keine —')}</option>` : '') + fams.map(f => `<option value="${esc(f)}" ${f === sel ? 'selected' : ''}>${esc(familyLabel(f))}</option>`).join('');
+  const opt = (sel, none) => (none ? `<option value="">${t('— keine —')}</option>` : '') + familyOptions(fams, sel);
   // the impact categories the chosen methods have (all methods: every one in the project)
   const inFam = S.st.methods.filter(m => all || m.family === c.a || m.family === c.b);
   const topics = Object.keys(names).filter(k => inFam.some(m => m.topic === k));
@@ -196,7 +312,7 @@ function tKategorien() {
     list.forEach(r => { max[u(r)] = Math.max(max[u(r)] || 1e-300, Math.abs(r.value)); n[u(r)] = (n[u(r)] || 0) + 1; });
     const bars = Object.values(n).some(x => x > 1);
     return { bars, html: (r, fi, i, fam) => `<tr ${mKey(r.method) === cur ? 'class="sel"' : ''}>${fam !== undefined ? `<td class="muted">${esc(familyLabel(fam))}</td>` : ''}<td><button class="linkbtn" data-act="cat-open" data-k="${fi}:${i}" title="${t('Beiträge zu dieser Kategorie zeigen')}">${esc(methodLabel(methodInfo(r.method)))}</button></td>
-      <td class="num nw">${nf(r.value)}</td><td class="muted nw">${esc(r.unit)}</td>${bars ? `<td style="width:24%">${n[u(r)] > 1 ? `<span class="minibar"><i class="${r.value < 0 ? 'neg' : ''}" style="width:${Math.abs(r.value) / max[u(r)] * 100}%"></i></span>` : ''}</td>` : ''}</tr>` };
+      <td class="num nw">${sci(r.value)}</td><td class="muted nw">${esc(r.unit)}</td>${bars ? `<td style="width:24%">${n[u(r)] > 1 ? `<span class="minibar"><i class="${r.value < 0 ? 'neg' : ''}" style="width:${Math.abs(r.value) / max[u(r)] * 100}%"></i></span>` : ''}</td>` : ''}</tr>` };
   };
   const head = (withFam, bars) => `<thead><tr>${withFam ? `<th>${t('Methode')}</th>` : ''}<th>${t('Kategorie')}</th><th>${t('Wert')}</th><th>${t('Einheit')}</th>${bars ? '<th></th>' : ''}</tr></thead>`;
   if (all) {  // one table: every method's categories of this kind
@@ -212,6 +328,59 @@ function tKategorien() {
       ${f.rows.length ? `<div class="tblwrap"><table class="tbl">${head(false, R.bars)}<tbody>${f.rows.map((r, i) => R.html(r, fi, i)).join('')}</tbody></table></div>` : `<p class="muted">${t('Keine Kategorie dieser Art.')}</p>`}</section>`;
   };
   return `${controls}<div class="catgrid ${c.res.families.length > 1 ? 'two' : ''}">${c.res.families.map(card).join('')}</div>`;
+}
+
+// ---------- single score: EF 3.1, ReCiPe 2016 endpoint, total UBP of ecological scarcity 2021 ----------
+
+// the sets the project's methods allow (by project and number of methods); the score of the chosen set
+const ssKey = () => JSON.stringify([S.fu.id, S.fu.amount, S.st.journal.length, S.st.changes.length, S.st.completion?.enabled, S.st.flowmap?.enabled, S.ss.set, S.ss.w]);
+export async function loadSS() {
+  const s = S.ss, k = S.st.project + '|' + S.st.methods.length + '|' + S.fu.id;
+  if (s.setsKey !== k) { s.sets = (await api(`/api/singlescore/sets?id=${encodeURIComponent(S.fu.id)}`)).sets; s.setsKey = k; s.res = null; }
+  if (!s.sets.length) return;
+  const ok = x => x && x.coverage !== 'missing';
+  if (!s.sets.some(x => x.id === s.set) || (!s.picked && !ok(s.sets.find(x => x.id === s.set)))) { s.set = (s.sets.find(ok) || s.sets[0]).id; s.w = null; }
+  if (s.res && s.res._key === ssKey()) return;
+  s.error = null;
+  try { s.res = await api('/api/singlescore', { id: S.fu.id, amount: S.fu.amount, set: s.set, weighting: s.w }); s.res._key = ssKey(); }
+  catch (e) { s.res = null; s.error = e.message; }
+}
+
+function tEinzelwert() {
+  const s = S.ss, r = s.res;
+  const intro = explain(t('Ein <b>Einzelwert</b> fasst die Wirkungskategorien einer Methode in einer Zahl zusammen. <b>EF 3.1</b>: jede der 16 Kategorien geteilt durch die Jahreswirkung einer Person (Normalisierung), mal ihr Gewicht, in Millipunkten (mPt). <b>ReCiPe 2016 Endpoint</b>: menschliche Gesundheit, Ökosysteme und Ressourcen, normalisiert und gewichtet, in Punkten (1000 Pt sind die Jahreswirkung einer Person). <b>Ökologische Knappheit 2021</b>: die Ökofaktoren gewichten schon, der Einzelwert ist das Total in UBP. Gewichten ist eine Wertung: wer vergleicht, schaut auch auf die Kategorien.'));
+  if (!s.sets) return intro + busy();
+  if (!s.sets.length) return intro + `<p class="empty">${t('In diesem Projekt fehlen die Methoden für einen Einzelwert: EF 3.1, ReCiPe 2016 Endpoint oder ökologische Knappheit 2021.')}</p>`;
+  const cur = s.sets.find(x => x.id === s.set) || s.sets[0];
+  const w = s.w || cur.weighting;
+  const found = cur.kind === 'ef31' ? t('{n} von 16 Kategorien', { n: cur.found }) : cur.kind === 'recipe2016' ? t('{n} von 3 Schutzgütern', { n: cur.found }) : t('{n} Kategorien', { n: cur.found });
+  const controls = `<section class="card row" style="justify-content:space-between">
+    <span class="muted" style="font-size:13.5px">${found}</span>
+    <div class="row"><label class="f">${t('Einzelwert')}<select id="ssSel">${s.sets.map(x => `<option value="${esc(x.id)}" ${x.id === cur.id ? 'selected' : ''}>${esc(x.label)}${x.coverage === 'missing' ? ' · ' + t('unvollständig für dieses Produkt') : ''}</option>`).join('')}</select></label>
+      ${cur.kind === 'recipe2016' ? `<label class="f" title="${t('Gewichte der Schutzgüter (Panel von Eco-indicator 99): I/I individualistisch, H/A hierarchistisch mit Durchschnittsgewichten, H/H hierarchistisch, E/E egalitär')}">${t('Gewichtung')}<select id="ssW">${cur.weightings.map(x => `<option value="${esc(x)}" ${x === w ? 'selected' : ''}>${esc(x)}${x === cur.weighting ? ' · ' + t('Standard für {p}', { p: cur.perspective }) : ''}</option>`).join('')}</select></label>` : ''}</div></section>`;
+  if (s.error) return intro + controls + `<div class="warnbox"><b>${t('Hinweis')}</b><span>${esc(s.error)}</span></div>`;
+  if (!r) return intro + controls + busy();
+  const weighted = r.kind !== 'es2021', recipe = r.kind === 'recipe2016';
+  const num = (v, digits) => v === null || v === undefined ? '–' : v.toLocaleString(locale(), { maximumFractionDigits: digits });
+  // ReCiPe: the three areas of protection with their sums; the table by area, the largest first
+  const areas = recipe ? [...new Set(r.rows.map(x => x.group))].map(g => ({ g, v: r.rows.filter(x => x.group === g).reduce((a, x) => a + x.score, 0) })).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)) : [];
+  const rows = recipe ? areas.flatMap(a => r.rows.filter(x => x.group === a.g)) : r.rows;
+  const td = v => `<td class="num nw" style="text-align:right">${v}</td>`;
+  const head = `<tr>${recipe ? `<th>${t('Schutzgut')}</th>` : ''}<th>${t('Kategorie')}</th><th style="text-align:right">${t('Ergebnis')}</th><th>${t('Einheit')}</th>${weighted ? `<th style="text-align:right" title="${t('Die Jahreswirkung einer Person (Welt)')}">${t('Normalisierung pro Person')}</th><th style="text-align:right" title="${t('Ergebnis geteilt durch die Normalisierung: Personenjahre')}">${t('Normalisiert')}</th><th style="text-align:right">${r.kind === 'ef31' ? t('Gewicht (%)') : t('Gewicht (Pt)')}</th><th style="text-align:right">${esc(r.unit)}</th>` : ''}<th style="text-align:right">${t('Anteil')}</th></tr>`;
+  const body = rows.map(x => `<tr>${recipe ? `<td class="muted">${esc(x.group || '')}</td>` : ''}<td><button class="linkbtn" data-act="ss-open" data-k="${r.rows.indexOf(x)}" title="${t('Beiträge zu dieser Kategorie zeigen')}">${esc(x.label)}</button>${x.coverage === 'missing' ? ` <span class="chip hot">${t('nicht bewertet')}</span>` : x.coverage === 'mapped' ? ` <span class="chip acc">${t('bewertet (Flusszuordnung)')}</span>` : ''}</td>${td(sci(x.result))}<td class="muted nw">${esc(x.unit)}</td>${weighted ? td(sci(x.normalisation)) + td(sci(x.normalised)) + td(num(x.weight, 2)) + td(sci(x.score)) : ''}${td(x.share === null ? '–' : pct(x.share))}</tr>`).join('');
+  const shown = r.rows.filter(x => Math.abs(x.score) > 0);
+  return intro + controls + `<section class="card" style="display:flex;flex-direction:column;gap:12px">
+    ${r.warning ? `<div class="warnbox"><b>${t('Unvollständig')}</b><span>${esc(r.warning)}</span></div>` : ''}
+    <div class="row" style="justify-content:space-between;align-items:flex-end">
+      <div><span class="eyebrow">${esc(r.label)}${recipe ? ' · ' + t('Gewichtung {w}', { w: esc(r.weighting) }) : ''}</span><div class="kpi"><span class="big">${sci(r.total)}</span><span class="u">${esc(r.unit)}</span></div></div>
+      ${areas.length ? `<div class="row">${areas.map(a => `<span class="chip">${esc(a.g)}: <span class="num">${sci(a.v)}</span> ${esc(r.unit)}</span>`).join('')}</div>` : ''}
+    </div>
+    <div class="bars">${bars(shown.map(x => ({ name: x.label, categories: recipe && x.group !== x.label ? x.group : '', value: x.score })), 0, r.total, null)}</div>
+  </section>
+  <section class="card" style="display:flex;flex-direction:column;gap:10px"><h3>${t('Rechenweg')}</h3>
+    <div class="tblwrap"><table class="tbl"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+    ${r.notes.length ? `<ul class="muted" style="font-size:13px;margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+  </section>`;
 }
 
 function tSankey() {
@@ -232,7 +401,7 @@ function tSankey() {
   const { svg, loops } = sankeySvg(sk, S.skMode);
   const sel = S.sksel !== null ? sk.nodes.find(n => n.key === S.sksel) : null;
   const panel = sel ? `<section class="card" style="display:flex;flex-direction:column;gap:8px"><span class="eyebrow">${t('Ausgewählt')}</span><h3>${esc(sel.name)} <span class="muted">${esc(sel.location)}</span></h3>
-    <p style="font-size:14px">${t('In diesem Produktsystem gebraucht: <b class="num">{amount}</b>. Wirkung inklusive Lieferkette: <b class="num">{value}</b> ({share}), davon direkt: {direct}.', { amount: `${nf(sel.amount)} ${esc(sel.unit)}`, value: `${nf(sel.value)} ${esc(U())}`, share: pct(sel.value / sk.total), direct: `${nf(sel.direct)} ${esc(U())}` })}</p>
+    <p style="font-size:14px">${t('In diesem Produktsystem gebraucht: <b class="num">{amount}</b>. Wirkung inklusive Lieferkette: <b class="num">{value}</b> ({share}), davon direkt: {direct}.', { amount: `${sci(sel.amount)} ${esc(sel.unit)}`, value: `${sci(sel.value)} ${esc(U())}`, share: pct(sel.value / sk.total), direct: `${sci(sel.direct)} ${esc(U())}` })}</p>
     <div class="row"><button class="btn" data-act="open" data-k="${sel.id}" data-db="${esc(sel.database || '')}">${t('Datenblatt')}</button><button class="btn" data-act="calc-node" data-k="${sel.id}">${t('Als neues Ergebnis')}</button></div></section>`
     : `<p class="muted" style="font-size:14px">${t('Klick auf einen Balken, um Details zu sehen.')}</p>`;
   return `${controls}<section class="card" style="padding:10px"><div class="gwrap sankey">${svg}</div>${loops ? `<p class="muted" style="font-size:12.5px;padding:6px 8px 0">${t('{n} Rückkopplung(en) in der Lieferkette sind nicht gezeichnet.', { n: loops })}</p>` : ''}</section>${panel}`;
@@ -242,7 +411,7 @@ function tTree() {
   const g = S.graph;
   const controls = `${explain(t('Links steht dein Produkt, nach rechts geht es tiefer in die Lieferkette. Hier ist jeder Weg ein eigener Ast, darum kann derselbe Prozess mehrmals vorkommen. Die <b>Liniendicke</b> zeigt den Anteil an der Wirkung.'))}
   <section class="card row" style="justify-content:space-between">
-    <span class="muted num" style="font-size:13.5px">${g ? t('{v} gesamt', { v: `${nf(g.total)} ${esc(U())}` }) : ''}</span>
+    <span class="muted num" style="font-size:13.5px">${g ? t('{v} gesamt', { v: `${sci(g.total)} ${esc(U())}` }) : ''}</span>
     <div class="row">
       <label class="f">${t('Ausblenden unter')}<select id="cutSel">${[0.005, 0.01, 0.02, 0.05, 0.1].map(c => `<option value="${c}" ${c === S.cutoff ? 'selected' : ''}>${pct(c)}</option>`).join('')}</select></label>
       <label class="f">${t('Tiefe')}<select id="depSel">${[2, 3, 4, 5, 6].map(c => `<option value="${c}" ${c === S.depth ? 'selected' : ''}>${t('{n} Stufen', { n: c })}</option>`).join('')}</select></label>
@@ -250,7 +419,7 @@ function tTree() {
   if (!g) return controls + busy();
   const sn = S.gsel !== null ? g.nodes[S.gsel] : null;
   const panel = sn ? `<section class="card" style="display:flex;flex-direction:column;gap:8px"><span class="eyebrow">${t('Ausgewählt')}</span><h3>${esc(sn.name)} <span class="muted">${esc(sn.location)}</span></h3>
-    <p style="font-size:14px">${t('Auf diesem Ast braucht es <b class="num">{amount}</b> davon. Wirkung inklusive allem dahinter: <b class="num">{impact}</b> ({share}). Direkt in diesem Prozess: {direct}.', { amount: `${nf(sn.amount)} ${esc(sn.unit)}`, impact: `${nf(sn.impact)} ${esc(U())}`, share: pct(sn.share), direct: `${nf(sn.direct)} ${esc(U())}` })}</p>
+    <p style="font-size:14px">${t('Auf diesem Ast braucht es <b class="num">{amount}</b> davon. Wirkung inklusive allem dahinter: <b class="num">{impact}</b> ({share}). Direkt in diesem Prozess: {direct}.', { amount: `${sci(sn.amount)} ${esc(sn.unit)}`, impact: `${sci(sn.impact)} ${esc(U())}`, share: pct(sn.share), direct: `${sci(sn.direct)} ${esc(U())}` })}</p>
     <div class="row"><button class="btn" data-act="open" data-k="${sn.id}" data-db="${esc(sn.database || '')}">${t('Datenblatt')}</button><button class="btn" data-act="calc-node" data-k="${sn.id}">${t('Als neues Ergebnis')}</button></div></section>`
     : `<p class="muted" style="font-size:14px">${t('Klick auf einen Kasten, um Details zu sehen.')}</p>`;
   return `${controls}<section class="card" style="padding:10px"><div class="gwrap">${treeSvg(g)}</div></section>${panel}`;
@@ -270,12 +439,11 @@ function tInventar() {
   if (!inv) return busy();
   const rows = invRows(), u = esc(S.calc.method_unit), lab = cfLabel(), f = S.invF;
   const shown = rows.slice(0, 400);
-  const sci = v => v.toExponential(3).replace('e', ' e');
   const n = k => inv.filter(r => r.status === k).length;
   const extraHead = f === 'none' ? `<th>${t('Gleichnamiger Fluss mit Faktor')}</th><th style="text-align:right" title="${t('Menge mal Faktor des gleichnamigen Flusses. Eine Schätzung, kein Ergebnis: die Methode bewertet diesen Fluss nicht.')}">${t('Schätzung')} (${u})</th>`
     : f === 'completed' ? `<th style="text-align:right">${t('Faktor')}</th><th>${t('Übernommen von')}</th><th style="text-align:right">${t('Beitrag')} (${u})</th>` : '';
-  const extra = r => f === 'none' ? `<td class="muted">${r.namesake ? esc(r.namesake.categories) + ' · ' + nf(r.namesake.factor) : ''}</td><td class="num nw" style="text-align:right">${'estimate' in r ? '≈ ' + sci(r.estimate) : ''}</td>`
-    : f === 'completed' ? `<td class="num nw" style="text-align:right">${nf(r.factor)}</td><td class="muted">${esc(r.source)}</td><td class="num nw" style="text-align:right">${sci(r.amount * r.factor)}</td>` : '';
+  const extra = r => f === 'none' ? `<td class="muted">${r.namesake ? esc(r.namesake.categories) + ' · ' + sci(r.namesake.factor) : ''}</td><td class="num nw" style="text-align:right">${'estimate' in r ? '≈ ' + sci(r.estimate) : ''}</td>`
+    : f === 'completed' ? `<td class="num nw" style="text-align:right">${sci(r.factor)}</td><td class="muted">${esc(r.source)}</td><td class="num nw" style="text-align:right">${sci(r.amount * r.factor)}</td>` : '';
   return `${explain(t('Das <b>Sachbilanz-Inventar</b>: alle Stoffe, die über die ganze Lieferkette in die Umwelt gehen oder ihr entnommen werden, für die gewählte Menge. Die Spalte «Methode» zeigt, ob die gewählte Wirkungsmethode den Fluss bewertet: so sieht man, was in den Daten steht, aber nicht ins Ergebnis eingeht.'))}
   <section class="card" style="display:flex;flex-direction:column;gap:10px">
     <div class="row" style="justify-content:space-between"><h3>${t('Inventar · {n} Stoffflüsse', { n: nf(inv.length) })}</h3>
@@ -295,7 +463,7 @@ function tProfil() {
   const pTot = prof.reduce((a, p) => a + p.value, 0);
   return `${explain(t('Das Umweltprofil nach der Schweizer Methode der ökologischen Knappheit 2021: Alle Umweltbelastungen werden in Umweltbelastungspunkte (UBP) umgerechnet und lassen sich so vergleichen.'))}
   <section class="card" style="display:flex;flex-direction:column;gap:12px">
-    <div class="row" style="justify-content:space-between"><h3>${t('Umweltprofil · ökologische Knappheit 2021')}</h3><span class="num muted">${t('{v} UBP gesamt', { v: nf(pTot) })}</span></div>
+    <div class="row" style="justify-content:space-between"><h3>${t('Umweltprofil · ökologische Knappheit 2021')}</h3><span class="num muted">${t('{v} UBP gesamt', { v: sci(pTot) })}</span></div>
     <div class="bars">${bars(prof.map(p => ({ name: p.name, value: p.value })), 0, pTot, null)}</div>
   </section>`;
 }
@@ -306,23 +474,23 @@ function tWarum() {
   const max = Math.max(...w.parts.map(p => Math.abs(p.contribution || 0)), Math.abs(w.rest), 1e-300);
   const sign = v => v > 0 ? '+' : v < 0 ? '−' : '';
   const row = (label, sub, v, share) => `<tr><td>${label}${sub ? `<br><span class="muted" style="font-size:13px">${sub}</span>` : ''}</td>
-    <td class="num nw" style="text-align:right">${v === null ? '–' : sign(v) + nf(Math.abs(v))}</td>
+    <td class="num nw" style="text-align:right">${v === null ? '–' : sign(v) + sci(Math.abs(v))}</td>
     <td><div class="share"><div class="t"><i class="${v < 0 ? 'neg' : 'hot'}" style="width:${v === null ? 0 : Math.abs(v) / max * 100}%"></i></div><span>${share === null ? '' : pct(share)}</span></div></td></tr>`;
   const rows = w.parts.map(p => row(
     p.kind === 'input' ? t('<b>{input}</b> <span class="muted">als Input von</span> {activity} <span class="muted">{location}</span>', { input: esc(p.input), activity: esc(p.activity), location: esc(p.location || '') })
       : t('<b>{input}</b> <span class="muted">Emission von</span> {activity} <span class="muted">{location}</span>', { input: esc(p.input), activity: esc(p.activity), location: esc(p.location || '') }),
-    t('{old} → {new} {unit} pro Einheit; im Produktsystem gebraucht: {used}×', { old: nf(p.old), new: nf(p.new), unit: esc(p.unit || ''), used: nf(p.used) }), p.contribution, p.share)).join('');
+    t('{old} → {new} {unit} pro Einheit; im Produktsystem gebraucht: {used}×', { old: sci(p.old), new: sci(p.new), unit: esc(p.unit || ''), used: sci(p.used) }), p.contribution, p.share)).join('');
   const restRow = Math.abs(w.rest) > 1e-9 * Math.max(Math.abs(w.score_original), 1e-300)
     ? row(t('<b>Nicht erklärt</b> <span class="muted">(Änderungen, die nicht in dieser App gemacht wurden)</span>'), '', w.rest, w.difference ? w.rest / w.difference : null) : '';
   return `${explain(t('Die Arbeitskopie gibt ein anderes Ergebnis als das Original. Hier steht, <b>welche deiner Änderungen wie viel davon ausmacht</b>. Die Teile summieren sich <b>exakt</b> zur Differenz (kein Näherungswert). Jeder Teil gilt «mit allen anderen Änderungen schon eingerechnet».'))}
   <section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="justify-content:space-between;align-items:flex-end">
-      <div><span class="eyebrow">${t('Original ({name})', { name: esc(w.original) })}</span><div class="kpi"><span class="big">${nf(w.score_original)}</span><span class="u">${esc(w.unit)}</span></div></div>
-      <div><span class="eyebrow">${t('Arbeitskopie')}</span><div class="kpi"><span class="big">${nf(w.score_copy)}</span><span class="u">${esc(w.unit)}</span></div></div>
-      <div><span class="eyebrow">${t('Differenz')}</span><div class="kpi"><span class="big">${sign(w.difference)}${nf(Math.abs(w.difference))}</span><span class="u">${pct(w.score_original ? w.difference / Math.abs(w.score_original) : 0)}</span></div></div>
+      <div><span class="eyebrow">${t('Original ({name})', { name: esc(w.original) })}</span><div class="kpi"><span class="big">${sci(w.score_original)}</span><span class="u">${esc(w.unit)}</span></div></div>
+      <div><span class="eyebrow">${t('Arbeitskopie')}</span><div class="kpi"><span class="big">${sci(w.score_copy)}</span><span class="u">${esc(w.unit)}</span></div></div>
+      <div><span class="eyebrow">${t('Differenz')}</span><div class="kpi"><span class="big">${sign(w.difference)}${sci(Math.abs(w.difference))}</span><span class="u">${pct(w.score_original ? w.difference / Math.abs(w.score_original) : 0)}</span></div></div>
     </div>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Änderung')}</th><th style="text-align:right">${t('Beitrag ({unit})', { unit: esc(w.unit) })}</th><th>${t('Anteil an der Differenz')}</th></tr></thead><tbody>${rows}${restRow}</tbody></table></div>
-    <p class="muted" style="font-size:12.5px">${t('Summe der Teile: {sum}, Differenz: {diff}.', { sum: `<span class="num">${nf(w.explained)}</span> ${esc(w.unit)}`, diff: `<span class="num">${nf(w.difference)}</span> ${esc(w.unit)}` })}</p>
+    <p class="muted" style="font-size:12.5px">${t('Summe der Teile: {sum}, Differenz: {diff}.', { sum: `<span class="num">${sci(w.explained)}</span> ${esc(w.unit)}`, diff: `<span class="num">${sci(w.difference)}</span> ${esc(w.unit)}` })}</p>
   </section>`;
 }
 
@@ -361,33 +529,33 @@ function tVersionen() {
   if (!w) return intro + form;
   const max = Math.max(...w.parts.map(p => Math.abs(p.contribution)), Math.abs(w.parts_rest), Math.abs(w.flows_total), 1e-300);
   const bar = (x, share) => `<div class="share"><div class="t"><i class="${x < 0 ? 'neg' : 'hot'}" style="width:${Math.abs(x) / max * 100}%"></i></div><span>${share === null || share === undefined ? '' : pct(share)}</span></div>`;
-  const rows = w.parts.map(p => `<tr class="${v.k === p.k ? 'sel' : ''}"><td><button class="linkbtn" data-act="ver-detail" data-k="${p.k}">${esc(p.name)}</button> <span class="muted">${esc(p.location || '')}</span>${p.status === 'new' ? ` <span class="chip acc">${t('neu')}</span>` : ''}<br><span class="muted" style="font-size:12.5px">${t('{n} Änderung(en); gebraucht: {used} {unit}', { n: p.changes, used: nf(p.used), unit: esc(p.unit || '') })}</span></td>
-    <td class="num nw" style="text-align:right">${sign(p.contribution)}${nf(Math.abs(p.contribution))}</td><td>${bar(p.contribution, p.share)}</td></tr>`).join('');
+  const rows = w.parts.map(p => `<tr class="${v.k === p.k ? 'sel' : ''}"><td><button class="linkbtn" data-act="ver-detail" data-k="${p.k}">${esc(p.name)}</button> <span class="muted">${esc(p.location || '')}</span>${p.status === 'new' ? ` <span class="chip acc">${t('neu')}</span>` : ''}<br><span class="muted" style="font-size:12.5px">${t('{n} Änderung(en); gebraucht: {used} {unit}', { n: p.changes, used: sci(p.used), unit: esc(p.unit || '') })}</span></td>
+    <td class="num nw" style="text-align:right">${sign(p.contribution)}${sci(Math.abs(p.contribution))}</td><td>${bar(p.contribution, p.share)}</td></tr>`).join('');
   const extra = [
-    Math.abs(w.parts_rest) > 0 ? `<tr><td class="muted">${t('Übrige geänderte Datensätze')}</td><td class="num nw" style="text-align:right">${sign(w.parts_rest)}${nf(Math.abs(w.parts_rest))}</td><td>${bar(w.parts_rest, w.difference ? w.parts_rest / w.difference : null)}</td></tr>` : '',
-    Math.abs(w.flows_total) > 0 ? `<tr><td>${t('<b>Charakterisierungsfaktoren</b> der Methode geändert')}</td><td class="num nw" style="text-align:right">${sign(w.flows_total)}${nf(Math.abs(w.flows_total))}</td><td>${bar(w.flows_total, w.difference ? w.flows_total / w.difference : null)}</td></tr>` : '',
-    Math.abs(w.demand) > 0 ? `<tr><td>${t('Referenzfluss des Produkts zugeordnet zu einem anderen Datensatz')}</td><td class="num nw" style="text-align:right">${sign(w.demand)}${nf(Math.abs(w.demand))}</td><td>${bar(w.demand, w.difference ? w.demand / w.difference : null)}</td></tr>` : '',
+    Math.abs(w.parts_rest) > 0 ? `<tr><td class="muted">${t('Übrige geänderte Datensätze')}</td><td class="num nw" style="text-align:right">${sign(w.parts_rest)}${sci(Math.abs(w.parts_rest))}</td><td>${bar(w.parts_rest, w.difference ? w.parts_rest / w.difference : null)}</td></tr>` : '',
+    Math.abs(w.flows_total) > 0 ? `<tr><td>${t('<b>Charakterisierungsfaktoren</b> der Methode geändert')}</td><td class="num nw" style="text-align:right">${sign(w.flows_total)}${sci(Math.abs(w.flows_total))}</td><td>${bar(w.flows_total, w.difference ? w.flows_total / w.difference : null)}</td></tr>` : '',
+    Math.abs(w.demand) > 0 ? `<tr><td>${t('Referenzfluss des Produkts zugeordnet zu einem anderen Datensatz')}</td><td class="num nw" style="text-align:right">${sign(w.demand)}${sci(Math.abs(w.demand))}</td><td>${bar(w.demand, w.difference ? w.demand / w.difference : null)}</td></tr>` : '',
   ].join('');
   const d = v.detail;
   const detail = d ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><span class="eyebrow">${t('Geänderte Austausche')}</span>
     <h3>${esc(d.name)} <span class="muted">${esc(d.location || '')}</span></h3>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Austausch')}</th><th style="text-align:right">${t('alte Version')}</th><th style="text-align:right">${t('neue Version')}</th><th style="text-align:right">${t('Beitrag ({unit})', { unit: esc(w.unit) })}</th></tr></thead><tbody>
     ${d.rows.map(r => `<tr><td>${r.kind === 'emission' ? t('Emission') : r.kind === 'production' ? t('Referenzfluss') : t('Input')}: <b>${esc(r.name)}</b> <span class="muted">${esc(r.location || '')}</span></td>
-      <td class="num nw" style="text-align:right">${nf(r.old)} ${esc(r.unit || '')}</td><td class="num nw" style="text-align:right">${nf(r.new)} ${esc(r.unit || '')}</td><td class="num nw" style="text-align:right">${sign(r.contribution)}${nf(Math.abs(r.contribution))}</td></tr>`).join('')}
+      <td class="num nw" style="text-align:right">${sci(r.old)} ${esc(r.unit || '')}</td><td class="num nw" style="text-align:right">${sci(r.new)} ${esc(r.unit || '')}</td><td class="num nw" style="text-align:right">${sign(r.contribution)}${sci(Math.abs(r.contribution))}</td></tr>`).join('')}
     </tbody></table></div>${d.more ? `<p class="muted" style="font-size:12.5px">${t('{n} weitere kleinere Änderungen.', { n: nf(d.more) })}</p>` : ''}</section>` : '';
   const flows = w.flows.length ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h3>${t('Geänderte Charakterisierungsfaktoren')}</h3>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Stoff')}</th><th style="text-align:right">${t('alter Faktor')}</th><th style="text-align:right">${t('neuer Faktor')}</th><th style="text-align:right">${t('Beitrag ({unit})', { unit: esc(w.unit) })}</th></tr></thead><tbody>
-    ${w.flows.map(f => `<tr><td>${esc(f.name)} <span class="muted">${esc(f.categories)}</span></td><td class="num nw" style="text-align:right">${nf(f.old_cf)}</td><td class="num nw" style="text-align:right">${nf(f.new_cf)}</td><td class="num nw" style="text-align:right">${sign(f.contribution)}${nf(Math.abs(f.contribution))}</td></tr>`).join('')}
+    ${w.flows.map(f => `<tr><td>${esc(f.name)} <span class="muted">${esc(f.categories)}</span></td><td class="num nw" style="text-align:right">${sci(f.old_cf)}</td><td class="num nw" style="text-align:right">${sci(f.new_cf)}</td><td class="num nw" style="text-align:right">${sign(f.contribution)}${sci(Math.abs(f.contribution))}</td></tr>`).join('')}
     </tbody></table></div></section>` : '';
   const pctDiff = w.version0.score ? w.difference / Math.abs(w.version0.score) : 0;
   return intro + form + `<section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="justify-content:space-between;align-items:flex-end">
-      <div><span class="eyebrow">${t('Diese Version')} · ${esc(w.version0.database)}</span><div class="kpi"><span class="big">${nf(w.version0.score)}</span><span class="u">${esc(w.unit)}</span></div></div>
-      <div><span class="eyebrow">${t('Andere Version')} · ${esc(w.version1.database)}</span><div class="kpi"><span class="big">${nf(w.version1.score)}</span><span class="u">${esc(w.unit)}</span></div></div>
-      <div><span class="eyebrow">${t('Differenz')}</span><div class="kpi"><span class="big">${sign(w.difference)}${nf(Math.abs(w.difference))}</span><span class="u">${pct(pctDiff)}</span></div></div>
+      <div><span class="eyebrow">${t('Diese Version')} · ${esc(w.version0.database)}</span><div class="kpi"><span class="big">${sci(w.version0.score)}</span><span class="u">${esc(w.unit)}</span></div></div>
+      <div><span class="eyebrow">${t('Andere Version')} · ${esc(w.version1.database)}</span><div class="kpi"><span class="big">${sci(w.version1.score)}</span><span class="u">${esc(w.unit)}</span></div></div>
+      <div><span class="eyebrow">${t('Differenz')}</span><div class="kpi"><span class="big">${sign(w.difference)}${sci(Math.abs(w.difference))}</span><span class="u">${pct(pctDiff)}</span></div></div>
     </div>
     <p class="muted" style="font-size:13px">${t('{changed} Datensätze tragen zur Differenz bei (neu: {new}, nicht mehr vorhanden: {removed}). Lieferkette: {n0} gegen {n1} Datensätze.', { changed: nf(w.datasets_changed), new: nf(w.datasets_new), removed: nf(w.datasets_removed), n0: nf(w.version0.datasets), n1: nf(w.version1.datasets) })}</p>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>${t('Datensatz')}</th><th style="text-align:right">${t('Beitrag ({unit})', { unit: esc(w.unit) })}</th><th>${t('Anteil an der Differenz')}</th></tr></thead><tbody>${rows}${extra}</tbody></table></div>
-    <p class="muted" style="font-size:12.5px">${t('Summe der Teile: {sum}, Differenz: {diff}. Klick auf einen Datensatz zeigt seine geänderten Austausche.', { sum: `<span class="num">${nf(w.explained)}</span> ${esc(w.unit)}`, diff: `<span class="num">${nf(w.difference)}</span> ${esc(w.unit)}` })}</p>
+    <p class="muted" style="font-size:12.5px">${t('Summe der Teile: {sum}, Differenz: {diff}. Klick auf einen Datensatz zeigt seine geänderten Austausche.', { sum: `<span class="num">${sci(w.explained)}</span> ${esc(w.unit)}`, diff: `<span class="num">${sci(w.difference)}</span> ${esc(w.unit)}` })}</p>
   </section>${detail}${flows}`;
 }

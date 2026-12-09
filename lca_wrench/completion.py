@@ -17,7 +17,17 @@ compartment without sub-compartment:
   that count them list them. They stay without a factor and show up in the list of flows without a factor;
 - never for a method written from a table by spatial unit (unit_tables.py): its flows and compartments are chosen on
   purpose (PM by emission height, without the stratosphere; AWARE without water released to the sea), so a flow it
-  leaves out is not a gap, and the list of flows without a factor gives no estimate for it either.
+  leaves out is not a gap, and the list of flows without a factor gives no estimate for it either;
+- only in a method family that carries its factors on the flows without sub-compartment. For each method, take the
+  sub-compartment flows (not long-term) of the substances it has a top-level factor for, and the share of them with a
+  factor of its own. The BAFU template's methods give few of them one (median share 0.01); a family that gives most
+  of them a factor (median share 0.5 or more, as ecoinvent's LCIA methods) has chosen which sub-compartments count, and
+  a sub-compartment it leaves out (emissions to groundwater, for instance) stays out. Families as in
+  overview.method_family, with ecoinvent's version kept apart;
+- an own method (method_editor.py) is completed as the method it was copied from (its family decides, a copy of the
+  UBP total adds what the categories get), so a copy gives the original's result; with the original gone, its own
+  share decides. Own methods never count in a family's median or as a part of the UBP total, so editing one changes
+  no other method's result.
 
 Applied in the calculation (engine.cvec, the cross-check, Monte Carlo), not written into the project: the stored
 methods stay as they are. On by default, can be switched off (registry "completion"); the result names what was added.
@@ -29,15 +39,48 @@ import threading
 
 import numpy as np
 
+SPARSE = 0.5  # a family whose methods specify fewer of their sub-compartments (median share) gets completed factors
+
 _lock = threading.RLock()
 _flows_cache: dict = {}  # (project, stamp, database) -> {flow id: (name, categories, unit)}
 _added: dict = {}  # (project, stamp, method, num_cfs) -> {flow id: (factor, source flow id)}
+_needs: dict = {}  # (project, stamp, family, members with num_cfs) -> bool
 
 
 def enabled() -> bool:
     from . import registry
 
     return registry.load().get("completion", True) is not False
+
+
+def forget_method(method: tuple) -> None:
+    """Drop what is kept of one method (its factors changed: method_editor.py)."""
+    method = tuple(method)
+    with _lock:
+        for k in [k for k in _added if k[2] == method]:
+            del _added[k]
+        _needs.clear()
+
+
+def _own(method: tuple) -> bool:
+    import bw2data as bd
+
+    return isinstance((bd.methods.get(tuple(method)) or {}).get("lca_wrench_own"), dict)
+
+
+def _basis(method: tuple) -> tuple:
+    """The method whose family decides the completion: an own method follows the one it was copied from (also over
+    several copies), as long as that one exists."""
+    import bw2data as bd
+
+    m, seen = tuple(method), set()
+    while _own(m):
+        src = tuple((bd.methods[m]["lca_wrench_own"].get("from") or ()))
+        if not src or src in seen or src not in bd.methods:
+            break
+        seen.add(m)
+        m = src
+    return m
 
 
 def set_enabled(on: bool) -> None:
@@ -91,13 +134,23 @@ def candidates(method: tuple) -> dict[int, tuple[float, int]]:
         if k in _added:
             return _added[k]
     out: dict[int, tuple[float, int]] = {}
-    parts = _summed(tuple(method))
+    basis = _basis(tuple(method))
+    parts = _summed(basis)
     if parts:
         # a method that is the sum of others (UBP total): the sum of what each part gets, so the total stays the sum
         # of its categories. Added on top of the stored total, where a flow has a factor in another category.
         for m in parts:
             for i, (f, src) in candidates(m).items():
                 out[i] = (out[i][0] + f if i in out else f, src)
+        with _lock:
+            _added[k] = out
+        return out
+    if _own(basis):  # an own method without its original: its own share decides
+        share = sub_share(tuple(method))
+        needs = share is not None and share < SPARSE
+    else:
+        needs = needs_completion(basis)
+    if not needs:  # a family that specifies its sub-compartments: left as it is
         with _lock:
             _added[k] = out
         return out
@@ -120,6 +173,48 @@ def candidates(method: tuple) -> dict[int, tuple[float, int]]:
     return out
 
 
+def sub_share(method: tuple) -> float | None:
+    """Of the sub-compartment flows (not long-term) of the substances the method has a non-zero factor for on the flow
+    without sub-compartment, the share with a factor of their own (an explicit zero counts); None if there are none."""
+    from . import engine, flowmap
+
+    cf = engine.method_cfs(tuple(method))
+    covered = total = 0
+    for db in sorted(flowmap.method_dbs(method)):
+        fl = flows(db)
+        tops = {(name, cats[0], unit) for i, (name, cats, unit) in fl.items() if len(cats) == 1 and cf.get(i)}
+        if not tops:
+            continue
+        for i, (name, cats, unit) in fl.items():
+            if len(cats) > 1 and not long_term(cats) and (name, cats[0], unit) in tops:
+                total += 1
+                covered += i in cf
+    return covered / total if total else None
+
+
+def needs_completion(method: tuple) -> bool:
+    """Does the method's family carry its factors on the flows without sub-compartment? The median share (sub_share)
+    over the family's methods is below SPARSE. A derived total follows its parts (candidates)."""
+    import statistics
+
+    import bw2data as bd
+
+    from . import flowmap, overview
+
+    fam = overview.method_family(tuple(method), multi=True)
+    members = tuple(sorted((m, (bd.methods.get(m) or {}).get("num_cfs")) for m in bd.methods
+                           if overview.method_family(m, multi=True) == fam and not _summed(m) and not _own(m)))
+    k = (bd.projects.current, flowmap._stamp(), fam, members)
+    with _lock:
+        if k in _needs:
+            return _needs[k]
+    shares = [x for m, _n in members if (x := sub_share(m)) is not None]
+    out = bool(shares) and statistics.median(shares) < SPARSE
+    with _lock:
+        _needs[k] = out
+    return out
+
+
 def _summed(method: tuple) -> list[tuple]:
     """The methods a derived total is the sum of (setup_daten.py writes UBP total from the 21 UBP categories)."""
     import bw2data as bd
@@ -128,7 +223,7 @@ def _summed(method: tuple) -> list[tuple]:
 
     if method != service.UBP_TOTAL_METHOD:
         return []
-    return sorted(m for m in bd.methods if m[0] == service.PROFILE_FAMILY)
+    return sorted(m for m in bd.methods if m[0] == service.PROFILE_FAMILY and not _own(m))
 
 
 def added(method: tuple) -> dict[int, float]:

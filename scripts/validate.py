@@ -27,6 +27,7 @@ import json
 import os
 import pickle
 import platform
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -43,6 +44,7 @@ from scipy.sparse.linalg import splu
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 COPY = "lca-wrench-validation"
+STATE: dict = {"project": None}  # the project copied, for delete_copy
 FAMILY = "Ecological Scarcity 2021"
 CLIMATE = ("Werkbank", "Klimawandel", "kg CO2-eq, abgeleitet aus UBP 2021")
 UBP_TOTAL = ("Werkbank", "Umweltbelastungspunkte gesamt", "UBP 2021")
@@ -157,7 +159,7 @@ class App:
 
     def post(self, path: str, body: dict):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", json.dumps(body).encode(),
-                                     {"Content-Type": "application/json"})
+                                     {"Content-Type": "application/json", "X-LCA-Wrench": "1"})  # the UI header (api.local_only)
         with urllib.request.urlopen(req, timeout=600) as r:
             return json.loads(r.read())
 
@@ -182,8 +184,11 @@ def main() -> int:
 
     if args.project not in bd.projects:
         sys.exit(f"Project {args.project} is missing: run setup_daten.py first.")
+    STATE["project"] = args.project
     if COPY in bd.projects:
         bd.projects.delete_project(COPY, delete_dir=True)
+    for left in Path(bd.projects._base_data_dir).glob(f"{COPY}.*"):  # a copy whose deletion stopped half way
+        shutil.rmtree(left)
     bd.projects.set_current(args.project)
     bd.projects.copy_project(COPY, switch=True)
     tmp = Path(tempfile.mkdtemp(prefix="lca-wrench-validation-"))
@@ -346,12 +351,28 @@ def main() -> int:
     finally:
         if app:
             app.stop()
-        try:
-            bd.projects.set_current(args.project)
-            bd.projects.delete_project(COPY, delete_dir=True)
-        except Exception as e:  # noqa: BLE001
-            print(f"Could not delete the project copy {COPY}: {e}", file=sys.stderr)
+
+
+def delete_copy() -> None:
+    """The project copy goes once main() has returned: until then this script's own bw2calc objects keep Brightway's
+    processed files open, and on Windows the copy could not be deleted (WinError 32)."""
+    import gc
+
+    import bw2data as bd
+
+    if STATE["project"] is None or COPY not in bd.projects:
+        return
+    gc.collect()
+    try:
+        bd.projects.set_current(STATE["project"])
+        bd.projects.delete_project(COPY, delete_dir=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"Could not delete the project copy {COPY}: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+    finally:
+        delete_copy()
+    sys.exit(code)

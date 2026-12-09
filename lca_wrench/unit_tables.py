@@ -800,20 +800,30 @@ def _world(cf: float) -> bool:
     return bool(cf) and abs(abs(cf) - AWARE_WORLD) <= 1e-3 * AWARE_WORLD
 
 
-def _water_flows() -> tuple[tuple | None, dict[int, tuple[float, str | None]]]:
-    """The flows of AWARE's method and where they come from: (the method, {flow id: (number, the place the flow is of
-    or None)}). The number is +1 for water withdrawn, -1 for water released (or a method's own sign), per 1000 for a
-    flow in kilograms.
+def _water_flows() -> tuple[list[tuple], dict[int, tuple[float, str | None]]]:
+    """The flows of AWARE's method and where they come from: ([the methods they come from], {flow id: (number, the
+    place the flow is of or None)}). The number is +1 for water withdrawn, -1 for water released (or a method's own
+    sign), per 1000 for a flow in kilograms.
 
-    From the project's water use method with the most flows at AWARE's world factor (EF 3.1: withdrawals +42.95,
-    releases -42.95; ecoinvent's EF 3.1: water evaporated), with the country copies of those flows. One method only:
-    two water use methods may count consumption on different flows, and both together would count it twice. Without
-    such a method (BAFU 2025 has Ecological Scarcity only): by name and compartment, and the method is None."""
+    Per list of elementary flows (biosphere database): from the project's water use method with the most of the list's
+    flows at AWARE's world factor (EF 3.1: withdrawals +42.95, releases -42.95; ecoinvent's EF 3.1: water evaporated),
+    with the country copies of those flows. One method per list: two water use methods may count consumption on
+    different flows of a list, and both together would count it twice. A project with two ecoinvent versions has two
+    lists, each with its own method (ecoinvent 3.9.1's EF 3.1 on its flows, 3.13's on its own). A list without such a
+    method (BAFU 2025 has Ecological Scarcity only): by name and compartment."""
     import bw2data as bd
+    from bw2data.backends import ActivityDataset as AD
 
     from . import overview, regional
 
-    best, best_n = None, 0
+    db_of: dict[int, str] = {}
+
+    def databases(ids):
+        new = sorted({int(i) for i in ids} - db_of.keys())
+        for k in range(0, len(new), 900):
+            db_of.update(AD.select(AD.id, AD.database).where(AD.id << new[k:k + 900]).tuples())
+
+    best: dict[str, tuple[tuple, dict, int]] = {}  # list (database) -> (method, its flows of that list, generic flows)
     for m in sorted(bd.methods):
         if (bd.methods.get(m) or {}).get("lca_wrench_units") or overview.topic(m) != "water":
             continue
@@ -823,14 +833,29 @@ def _water_flows() -> tuple[tuple | None, dict[int, tuple[float, str | None]]]:
                 fid = regional._flow_id(row[0])
                 normal[fid] = normal.get(fid, 0.0) + regional._amount(row[1])
         signs = {fid: 1.0 if cf > 0 else -1.0 for fid, cf in normal.items() if _world(cf)}
+        if not signs:
+            continue
         flows: dict[int, tuple[float, str | None]] = {fid: (s, None) for fid, s in signs.items()}
+        databases(signs)
+        home = {fid: db_of.get(fid, "") for fid in signs}  # the list of each flow: a copy's is its generic flow's
         for generic, loc, _cf, copy in regional._copies(normal):
             if generic in signs:  # a country copy ("Water, AT"): that country's water
                 flows[copy] = (signs[generic], loc)
-        n = sum(1 for _s, home in flows.values() if home is None)
-        if n > best_n:
-            best, best_n = (m, flows), n
-    return best if best else (None, _water_by_name())
+                home[copy] = home[generic]
+        by_list: dict[str, dict] = {}
+        for fid, v in flows.items():
+            by_list.setdefault(home[fid], {})[fid] = v
+        for db, f in by_list.items():
+            n = sum(1 for _s, home in f.values() if home is None)
+            if n > (best[db][2] if db in best else 0):
+                best[db] = (m, f, n)
+    out: dict[int, tuple[float, str | None]] = {}
+    for _m, f, _n in best.values():
+        out.update(f)
+    named = _water_by_name()  # the lists without such a method
+    databases(named)
+    out.update({fid: v for fid, v in named.items() if fid not in out and db_of.get(fid) not in best})
+    return sorted({m for m, _f, _n in best.values()}), out
 
 
 def _water_by_name() -> dict[int, tuple[float, str | None]]:
@@ -917,7 +942,7 @@ def _write_aware(e: dict, table: dict) -> list[tuple]:
         link[str(i)] = k
         if home is not None:
             homes[str(i)] = home
-    how = (f"Flows and signs as in {' · '.join(source)}" if source else
+    how = (f"Flows and signs as in {'; '.join(' · '.join(m) for m in source)}" if source else
            "Flows by name and compartment: water withdrawn minus water released to freshwater (not sea or salt water, "
            "long-term releases or water to air; turbine water counts withdrawn and released), per m3 (kilograms and "
            "litres per 1000)")

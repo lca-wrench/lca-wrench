@@ -153,7 +153,7 @@ def _result_sections(activity_id: int | str, amount: float, method: tuple, fams:
         (_("Ergebnis"), head, summary),
         (_("Beiträge nach Prozess"), [_("Prozess"), _("Ort"), _("Datenbank"), _("Wert"), _("Einheit")], by_act),
         (_("Beiträge nach Stoff"), [_("Stofffluss"), _("Kompartiment"), _("Wert"), _("Einheit")], by_flow),
-        (_("Beiträge nach Ort"), [_("Ort"), _("Land"), _("Wert"), _("Einheit"), _("davon Faktoren nach Ort"), _("Faktor"),
+        (_("Beiträge nach Ort"), [_("Ort"), _("Land"), _("Wert"), _("Einheit"), _("Effekt der Regionalisierung"), _("Faktor"),
                                   _("Prozesse")], by_loc),
         (_("Alle Kategorien"), [_("Methode"), _("Kategorie"), _("Wert"), _("Einheit")], cats),
         (_("Inventar"), [_("Stofffluss"), _("Kompartiment"), _("Menge"), _("Einheit"), _("Charakterisiert"),

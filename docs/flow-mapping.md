@@ -58,12 +58,57 @@ data (the project above): a BAFU 2026 product is covered by 318 instead of 25 me
 and an ecoinvent product together by 305 instead of none. Ecoinvent's IPCC 2021 on BAFU's Portuguese low-voltage
 electricity gives 0.20238 kg CO₂-eq, sentier's EF 3.1 natively 0.20251.
 
+## Common methods written into a project
+
+A project gets ecoinvent's methods (ReCiPe 2016, Ecological Scarcity 2021, EPS 2020d, IMPACT 2002+, CML, USEtox …) only
+with an ecoinvent import; BAFU 2026 brings sentier's EF 3.1 and nothing else. Start → Impact methods → "Common methods
+(ReCiPe, UBP, EPS …) …" writes them into the open project from the file bw2io ships, `bw2io/data/lcia/lcia_39_ecoinvent.zip`
+(ecoinvent's LCIA implementation 3.9: 762 methods in 44 families on ecoinvent's flow UUIDs; `lca_wrench/lcia_methods.py`).
+Families with a single score come first; the variants without long-term emissions ("no LT") are hidden unless asked for.
+A family the project already has from another source (ecoinvent's import, BAFU 2025's Ecological Scarcity 2021) is not
+offered, as two implementations in one family would mix in its single score. Written again, a family is replaced;
+removed, its methods also leave the calculation setups that used them.
+
+Unlike the mapping in the calculation, which fills a method only where that holds, the methods are written onto each
+flow list with rules of their own:
+
+- **ecoinvent's list**: by UUID, as ecoinvent's import does.
+- **EF 3.1 list** (BAFU 2026): through the mapping above. An EF flow matched by several ecoinvent flows gets their mean.
+  Fossil fuels are in kg or m³ in ecoinvent and in MJ in EF 3.1, so the factor per MJ is the one per kg (m³) divided by
+  the fuel's net calorific value from the same file (hard coal 18.01 MJ/kg, natural gas 36 MJ/m³, crude oil 43.4 MJ/kg).
+  A metal ore goes to the EF flow the mapping gives the other ores of the same metal. EF flows in compartments the
+  mapping leaves out (the lower stratosphere, where ozone depletion happens) take the factor of the same substance in
+  the matching ecoinvent compartment, and EF's PM10 that of ecoinvent's coarse fraction, as ecoinvent's own EF 3.1 does.
+- **ecoinvent's names under codes of their own** (BAFU 2025): by name and compartment, as above, on lists the project's
+  other methods characterize. BAFU 2026's residual flows, which no method has a factor for, stay without: otherwise
+  every other method would count them as a list it lacks (Compare and the single scores would say "missing").
+
+**Checked with BAFU 2026.** ecoinvent's EF v3.1, written this way, against sentier's native EF 3.1 (60 random BAFU 2026
+products, median ratio written / native): climate change, acidification, the three eutrophications, ionising radiation,
+land use, ozone depletion, particulate matter, photochemical ozone, fossil and mineral resources 1.00 (within 0.2 %);
+freshwater ecotoxicity 0.97, human toxicity non-cancer 0.97 and cancer 0.90, all from factors without a flow (no factor
+differs); water use 0.13. Of the factors of a family 97–99 % find a flow of BAFU 2026 (Ecological Scarcity 2021 97 %, EPS
+2020d 98 %, ReCiPe 2016 endpoint (H) 98 %, EF v3.1 99 %); the dialog shows the share per family after writing.
+
+**Water.** ecoinvent's implementation counts consumed water as water emitted to air (evaporation), as ecoinvent's data
+record it. BAFU 2026 records withdrawals and releases and only part of the evaporation, so on its flows the water
+methods get only part of the consumption. Such methods carry a caution mark ("use with care") in the method choice,
+also a family total that includes water (Ecological Scarcity 2021's total UBP).
+
+Single scores of BAFU 2026's "Electricity, low voltage, residual mix CH" (1 kWh) with the methods written: EF 3.1
+(sentier) 0.0399 mPt, ReCiPe 2016 endpoint (H) 0.0042 Pt, Ecological Scarcity 2021 336 UBP, EPS 2020d 0.22 EUR 2018.
+
+API: `GET /api/lcia-methods` (the families and their state in the project), `POST /api/lcia-methods/write` and
+`POST /api/lcia-methods/remove` with `{"families": [...]}`.
+
 ## Tests
 
 `tests/test_backgrounds.py` uses two small flow lists carrying real UUIDs of the mapping: both directions, water not
 filled, Compare's coverage and method list, the switch, the cross-check and Monte Carlo. `tests/test_glam.py` and
 `tests/test_units.py` check BAFU 2025's flows by name (benzene to a river reaches EF's benzene to fresh water), by CAS
-number (xylene; not with two EF flows of one CAS number) and its land use flows by name.
+number (xylene; not with two EF flows of one CAS number) and its land use flows by name. `tests/test_lcia_methods.py`
+writes ecoinvent's methods onto an ecoinvent list, an EF 3.1 list and a BAFU 2025 list (fuels per MJ, stratosphere,
+PM10, ores, water with its caution, the residual list left out), the single scores, removal and the API.
 
 A related mechanism, which completes factors within one list for sub-compartments, is described in
 [completed-factors.md](completed-factors.md).

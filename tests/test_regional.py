@@ -269,6 +269,34 @@ def test_own_model_process(methods, co2):
         models.delete_database(MODEL_DB)
 
 
+def test_process_with_several_products(methods, co2, switch):
+    """A process in Germany with a co-product (the model is then stored in the Activity Browser 3 format): its products
+    keep its location, and each bears its share of the process's CO2 at the German factor; off, the normal factor."""
+    name = MODEL_DB + "-several"
+    bd.projects.set_current(TEST_PROJECT)
+    if name in bd.databases:
+        models.delete_database(name)
+    models.create_database(name)
+    try:
+        p = int(models.create_process(name, "Pressen", "kilogram", "DE", product="Rapsöl"))
+        models.add_exchange(p, co2[0], 4.0)
+        cake = int(models.add_product(p, "Presskuchen", "kilogram", 1.0))
+        oil = next(q.id for q in bd.get_node(id=p).products() if q.get("product") == "Rapsöl")
+        assert bd.get_node(id=oil)["location"] == bd.get_node(id=cake)["location"] == "DE"
+        models.set_allocation(p, "manual", {oil: 3.0, cake: 1.0})  # 75 % and 25 %
+        S = models.system()
+        assert S.score({oil: 1.0}, M_ROWS) == pytest.approx(0.75 * 4.0 * TABLE["DE"], rel=1e-9)
+        assert S.score({cake: 1.0}, M_ROWS) == pytest.approx(0.25 * 4.0 * TABLE["DE"], rel=1e-9)
+        switch(False)
+        S = models.system()
+        assert S.score({oil: 1.0}, M_ROWS) == pytest.approx(0.75 * 4.0, rel=1e-9)
+        assert S.score({cake: 1.0}, M_ROWS) == pytest.approx(0.25 * 4.0, rel=1e-9)
+    finally:
+        bd.projects.set_current(TEST_PROJECT)
+        if name in bd.databases:
+            models.delete_database(name)
+
+
 def test_other_database_values_model_emissions_by_location(methods, co2):
     """"Other database" against the same database: both sides value the model's own emissions with the factor of
     the model process's place (DE: 3), not the normal factor (1) on the other side."""
@@ -315,9 +343,7 @@ def test_monte_carlo_matches_bw2calc_same_seed(methods, co2):
     n, seed = 3, 11
     draws = mc.run_chunk(TEST_PROJECT, [(el, 1.0)], [M_ROWS], n, seed)
     bd.projects.set_current(TEST_PROJECT)
-    lca = bc.LCA({bd.get_node(id=el): 1.0}, M_ROWS, use_distributions=True, seed_override=seed)
-    lca.lci()
-    lca.lcia()
+    lca = mc.mc_lca({bd.get_node(id=el): 1.0}, M_ROWS, seed)  # bw2calc with the run's seeds (one per resource group)
     acts = {i: a for a, i in lca.dicts.activity.items()}
     flows = {i: f for f, i in lca.dicts.biosphere.items()}
     loc = dict(AD.select(AD.id, AD.location).where(AD.id << list(acts.values())).tuples())
@@ -395,7 +421,7 @@ def test_versions_split_a_move_to_another_place(methods, co2):
 
 def test_api(methods, co2, switch):
     el = bafu("Electricity, low voltage, at grid", "CH")
-    with TestClient(app, base_url="http://127.0.0.1") as client:
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as client:
         r = client.post("/api/calc", json={"id": str(el), "amount": 1, "method": list(M_ROWS)}).json()
         g = r["regional"]
         assert g["available"] and g["enabled"] and g["flows"] == len(co2) and g["locations"] == len(TABLE) and g["processes"]
@@ -495,7 +521,7 @@ def test_ef_workbook_read_matched_and_removed(methods, co2, file_methods):
 
 
 def test_ef_workbook_api(methods, co2, file_methods):
-    with TestClient(app, base_url="http://127.0.0.1") as client:
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as client:
         bad = client.post("/api/regional/load?name=x.xlsx", content=b"not a workbook",
                           headers={"Content-Type": "application/octet-stream"})
         assert bad.status_code == 400
@@ -716,3 +742,47 @@ def test_exiobase_rest_of_world_location(co2):
     finally:
         bd.Method(mt).deregister()
         del bd.databases[exio]
+
+
+def test_result_on_the_map(methods, co2):
+    """The map of a result: per country its own activities' impact; a region apart, and spread over its countries with
+    the weights of its factors (adding up to the region's); global without a country; all together the score."""
+    from lca_wrench import analysis
+
+    bd.projects.set_current(TEST_PROJECT)
+    if MODEL_DB in bd.databases:
+        models.delete_database(MODEL_DB)
+    models.create_database(MODEL_DB)
+    try:
+        de = int(models.create_process(MODEL_DB, "Trocknen", "kilogram", "DE"))
+        rer = int(models.create_process(MODEL_DB, "Mahlen", "kilogram", "RER"))
+        glo = int(models.create_process(MODEL_DB, "Transport", "kilogram", "GLO"))
+        top = int(models.create_process(MODEL_DB, "Mischen", "kilogram", "CH"))
+        for p, kg in ((de, 2.0), (rer, 1.0), (glo, 1.0), (top, 0.5)):
+            models.add_exchange(p, co2[0], kg)
+        for p in (de, rer, glo):
+            models.add_exchange(top, p, 1.0)
+        S = models.system()
+        m = analysis.on_map(S, top, 1.0, M_ROWS)
+        assert set(m["own"]) == {"CH", "DE"} and m["own"]["DE"] > 0
+        assert [r["location"] for r in m["regions"]] == ["RER"] and [r["location"] for r in m["apart"]] == ["GLO"]
+        rer_v = m["regions"][0]["value"]
+        assert len(m["spread"]) > 10 and sum(m["spread"].values()) == pytest.approx(rer_v, rel=1e-9)
+        assert sum(m["own"].values()) + rer_v + m["apart"][0]["value"] == pytest.approx(m["score"], rel=1e-9)
+        assert m["score"] == pytest.approx(analysis.contributions(S, top, 1.0, M_ROWS)["score"], rel=1e-12)
+        assert m["names"]["DE"] and not m["points"]
+    finally:
+        models.delete_database(MODEL_DB)
+
+
+def test_resolution_of_methods(methods):
+    """Each method's spatial resolution, for the symbol in the method selection: by country where it has factors by
+    location, else global; through the API in the order asked, None for a method the project does not have."""
+    bd.projects.set_current(TEST_PROJECT)
+    r = regional.resolution(M_ROWS)
+    assert r["level"] == "country" and r["places"] >= 1 and not r["units"]
+    plain = next(m for m in sorted(bd.methods) if m[0] == "Werkbank")  # derived from UBP: no factors by location
+    assert regional.resolution(plain)["level"] == "global"
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as client:
+        res = client.post("/api/methods/resolution", json={"methods": [list(M_ROWS), list(plain), ["no", "such"]]})
+    assert [x and x["level"] for x in res.json()["resolution"]] == ["country", "global", None]

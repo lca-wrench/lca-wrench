@@ -5,58 +5,76 @@ import { S, esc, savePref, t } from './core.js';
 const KEY = 'wb-tour';
 
 // target: CSS selectors, the first visible one is highlighted (several in a group are joined)
-const steps = () => [
-  {
-    title: t('Willkommen bei LCA Wrench'),
-    text: t('Eine neue Oberfläche für Brightway 2.5 mit eigenem Rechenkern. Sie läuft nur auf diesem Rechner und arbeitet mit normalen Brightway-Projekten. Der Rundgang zeigt in zehn kurzen Schritten, wo was ist.'),
-  },
-  {
-    target: [['label:has(#projSel)', 'label:has(#methSel)']],
-    title: t('Projekt und Wirkungsmethode'),
-    text: t('Gelten für alle Ansichten. Hier erscheint jedes Brightway-Projekt im Standardordner, auch eines mit ecoinvent. Dessen Datenbanken liest LCA Wrench nur, sie verändert sie nie.'),
-  },
-  {
-    target: ['#rail'],
-    title: t('Sieben Ansichten'),
-    text: t('Von oben nach unten im Arbeitsablauf: Daten durchsuchen, eigene Produkte modellieren, Parameter für Formeln festlegen, mehrere Produkte und Methoden rechnen, ein Ergebnis im Detail ansehen, Projekte vergleichen.'),
-  },
-  {
-    view: 'start', target: ['.hero .card:nth-child(2)'],
-    title: t('Datenbanken nach Rolle'),
-    text: t('<b>Hintergrunddaten</b> sind die selbständigen Datenbanken wie BAFU oder ecoinvent; sie bleiben schreibgeschützt. <b>Eigene Modelle</b> sind Vordergrund-Datenbanken, die direkt bearbeitet werden. Beides sind normale Brightway-Datenbanken; der Activity Browser sieht sie auch.'),
-  },
-  {
-    view: 'daten', prepare: 'sheet', target: ['.plist', '.dataview'],
-    title: t('Daten'),
-    text: t('Suche über alle Datenbanken. Das Datenblatt zeigt für jeden Input den Anteil an der Wirkung, inklusive der ganzen Lieferkette dahinter. Ein Hintergrundprozess lässt sich mit einem Klick in ein eigenes Modell kopieren und dort anpassen.'),
-  },
-  {
-    view: 'modell', prepare: 'editor', target: ['.sheethead .kpi', 'main .card'],
-    title: t('Modellieren, live gerechnet'),
-    text: t('Jede geänderte Menge ist in Millisekunden gerechnet; die grosse Zahl und die Anteile aktualisieren sich sofort. Vorder- und Hintergrund werden getrennt gelöst, die Zerlegung der Hintergrundmatrix wird wiederverwendet. Das Ergebnis ist exakt, nicht angenähert. Inputs lassen sich als Gutschrift markieren.'),
-  },
-  {
-    view: 'modell', target: ['#undoBtn', '.journal'],
-    title: t('Jeder Schritt lässt sich zurücknehmen'),
-    text: t('«Rückgängig» oder ⌘Z / Ctrl+Z nimmt den letzten Schritt zurück. Der Verlauf unter der Prozessliste springt auf Wunsch mehrere Schritte zurück.'),
-  },
-  {
-    view: 'rechnen', prepare: 'setup', target: ['.restbl', '.plist'],
-    title: t('Rechnen: Produkte × Methoden'),
-    text: t('Eine Rechnung fasst mehrere Produkte und Methoden zusammen. Sie wird im Projekt als <i>calculation setup</i> gespeichert, im Format des Activity Browsers. «Gegenprobe mit bw2calc» rechnet jede Zahl unabhängig nach.'),
-  },
-  {
-    view: 'ergebnis', prepare: 'result', target: ['.tabs', 'main .card'],
-    title: t('Ergebnis im Detail'),
-    text: t('Für ein Produkt: Beiträge nach Prozess oder Stoff, Sankey (jeder Prozess einmal, Rückkopplungen erkannt), Lieferkettenbaum, Inventar mit CSV-Export und das Umweltprofil nach ökologischer Knappheit.'),
-  },
-  {
-    view: 'start', target: [['#tourBtn', '#explainBtn']],
-    title: t('Hilfe bleibt erreichbar'),
-    text: t('Die grünen Erklärkästen lassen sich hier ausblenden. Diesen Rundgang startet «Rundgang» jederzeit wieder.'),
-    last: true,
-  },
-];
+const steps = () => {
+  const all = [
+    {
+      title: t('Willkommen bei LCA Wrench'),
+    },
+    {
+      target: [['label:has(#projSel)', 'label:has(#methSel)']],
+      title: t('Projekt und Wirkungsmethode'),
+      text: t('Gelten für alle Ansichten. Hier erscheint jedes Brightway-Projekt im Standardordner, auch eines mit ecoinvent. Dessen Datenbanken liest LCA Wrench nur, sie verändert sie nie.'),
+    },
+    {
+      target: ['#rail'],
+      title: t('Sieben Ansichten'),
+      text: t('Von oben nach unten im Arbeitsablauf: Daten durchsuchen, eigene Produkte modellieren, Parameter für Formeln festlegen, mehrere Produkte und Methoden rechnen, ein Ergebnis im Detail ansehen, Projekte vergleichen.'),
+    },
+    {
+      view: 'start', target: ['.hero .card:nth-child(2)'],
+      title: t('Datenbanken nach Rolle'),
+      text: t('<b>Hintergrunddaten</b> sind die selbständigen Datenbanken wie BAFU oder ecoinvent; sie bleiben schreibgeschützt. <b>Eigene Modelle</b> sind Vordergrund-Datenbanken, die direkt bearbeitet werden. Beides sind normale Brightway-Datenbanken; der Activity Browser sieht sie auch.'),
+    },
+    {
+      view: 'start', target: ['[data-act=odata-open]'],
+      title: t('Regionalisierte Methoden'),
+      text: t('Manche Faktoren hängen davon ab, wo ein Prozess liegt: Wasserknappheit, Landnutzung, Feinstaub, Versauerung, Eutrophierung, Toxizität. «Offene Daten herunterladen …» holt die Regionalisierungsschicht und die Faktoren von AWARE, LC-IMPACT, GLAM, Feinstaub und Landnutzung, einzeln oder alle auf einmal. Daraus werden Methoden in diesem Projekt; in der Auswahl der Methoden stehen sie unter «Regionalisierte Methoden». Ein Symbol bei jeder Methode zeigt ihre Auflösung: 🌐 global, 🏳 nach Land, 🗺 nach räumlicher Einheit.'),
+    },
+    {
+      view: 'daten', prepare: 'sheet', target: ['.plist', '.dataview'],
+      title: t('Daten'),
+      text: t('Suche über alle Datenbanken. Das Datenblatt zeigt für jeden Input den Anteil an der Wirkung, inklusive der ganzen Lieferkette dahinter. Ein Hintergrundprozess lässt sich mit einem Klick in ein eigenes Modell kopieren und dort anpassen.'),
+    },
+    {
+      view: 'modell', prepare: 'editor', target: ['.sheethead .kpi', 'main .card'],
+      title: t('Modellieren, live gerechnet'),
+      text: t('Jede geänderte Menge ist in Millisekunden gerechnet; die grosse Zahl und die Anteile aktualisieren sich sofort. Vorder- und Hintergrund werden getrennt gelöst, die Zerlegung der Hintergrundmatrix wird wiederverwendet. Das Ergebnis ist exakt, nicht angenähert. Inputs lassen sich als Gutschrift markieren.'),
+    },
+    {
+      view: 'modell', target: ['#undoBtn', '.journal'],
+      title: t('Jeder Schritt lässt sich zurücknehmen'),
+      text: t('«Rückgängig» oder ⌘Z / Ctrl+Z nimmt den letzten Schritt zurück. Der Verlauf unter der Prozessliste springt auf Wunsch mehrere Schritte zurück.'),
+    },
+    {
+      view: 'modell', prepare: 'editor', target: ['[data-act=place-pick]'],
+      title: t('Ort auf der Karte'),
+      text: t('Ein Prozess eines eigenen Modells bekommt hier seinen Ort: auf der Karte klicken oder, wenn erlaubt, bei OpenStreetMap einen Ort oder eine Postleitzahl suchen. Er erhält Koordinaten und die räumliche Einheit dort (Einzugsgebiet, Ökoregion …), auf Wunsch auch das Land als Ort. Faktoren nach räumlicher Einheit nehmen dann den Faktor dieser Einheit; ohne Punkt gilt das Mittel seines Lands. Die Karte braucht die Regionalisierungsschicht.'),
+    },
+    {
+      view: 'rechnen', prepare: 'setup', target: ['.restbl', '.plist'],
+      title: t('Rechnen: Produkte × Methoden'),
+      text: t('Eine Rechnung fasst mehrere Produkte und Methoden zusammen. Sie wird im Projekt als <i>calculation setup</i> gespeichert, im Format des Activity Browsers. «Gegenprobe mit bw2calc» rechnet jede Zahl unabhängig nach.'),
+    },
+    {
+      view: 'ergebnis', prepare: 'result', target: ['.tabs', 'main .card'],
+      title: t('Ergebnis im Detail'),
+      text: t('Für ein Produkt: Beiträge nach Prozess oder Stoff, Sankey (jeder Prozess einmal, Rückkopplungen erkannt), Lieferkettenbaum, Inventar mit CSV-Export und das Umweltprofil nach ökologischer Knappheit. Methode und Wirkungskategorie lassen sich oben im Ergebnis wechseln, das Produkt wird gleich damit gerechnet. Ergebnisse stehen in wissenschaftlicher Schreibweise: 1.23E-04 heisst 1.23 × 10⁻⁴.'),
+    },
+    {
+      view: 'ergebnis', prepare: 'result', target: ['[data-act=contrib][data-k=loc]', '.tabs'],
+      title: t('Ergebnis nach Ort'),
+      text: t('«nach Ort» zeigt, an welchen Orten die Prozesse liegen, die ausstossen oder Ressourcen nutzen; mit Faktoren nach Ort auch, was diese ändern und wie sie gefunden wurden. Eine Region bekommt das Mittel ihrer Länder, gewichtet nach Produktionsmenge oder nach dem Output ihrer Branche in EXIOBASE. Hat die Methode solche Faktoren, schaltet sie ein Schalter beim Ergebnis zum Vergleich aus. Der Reiter «Karte» zeigt es auf einer Karte der Länder.'),
+    },
+    {
+      view: 'start', target: [['#tourBtn', '#explainBtn']],
+      title: t('Hilfe bleibt erreichbar'),
+      text: t('Die grünen Erklärkästen lassen sich hier ausblenden. Diesen Rundgang startet «Rundgang» jederzeit wieder.'),
+      last: true,
+    },
+  ];
+  all[0].text = t('Eine neue Oberfläche für Brightway 2.5 mit eigenem Rechenkern. Sie läuft nur auf diesem Rechner und arbeitet mit normalen Brightway-Projekten. Der Rundgang zeigt in {n} kurzen Schritten, wo was ist.', { n: all.length });
+  return all;
+};
 
 let ctx = null;
 

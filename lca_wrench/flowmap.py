@@ -186,6 +186,15 @@ def _key(method: tuple) -> tuple:
     return (bd.projects.current, _stamp(), tuple(method), (bd.methods.get(tuple(method)) or {}).get("num_cfs"))
 
 
+def forget_method(method: tuple) -> None:
+    """Drop what is kept of one method (its factors changed: method_editor.py), and the flow lists all methods cover."""
+    method = tuple(method)
+    with _lock:
+        for d in (_added, _dbs):
+            for k in [k for k in d if k[2] == method or k[2] == "*"]:
+                del d[k]
+
+
 def method_dbs(method: tuple) -> frozenset[str]:
     """The databases (flow lists) the method has factors on."""
     from . import engine
@@ -315,6 +324,27 @@ def _by_source() -> tuple[dict, dict]:
     return _source
 
 
+def ei3_keys(name, data) -> tuple[tuple[str, ...], list[tuple], str | None] | None:
+    """A flow of a list with ecoinvent's names (BAFU 2025) in ecoinvent 3's words: its names in lower case (also
+    without a country at the end, "…, CH"), the compartments its own translate to (a land use flow in ecoinvent's
+    land; a top-level compartment as itself and as "unspecified", a resource there also in each kind of resource),
+    its unit as the mapping writes it. None without a name or compartment."""
+    cats = [str(c).strip().lower() for c in (data or {}).get("categories") or ()]
+    if not name or not cats:
+        return None
+    top = EI2_TOP.get(cats[0], cats[0])
+    if name.startswith(("Occupation, ", "Transformation, ")):
+        contexts = [("natural resource", "land")]
+    elif len(cats) > 1:
+        contexts = [(top, EI2_SUB.get((top, cats[1]), cats[1]))]
+    else:
+        contexts = [(top, "unspecified"), (top,)]
+        if top == "natural resource":
+            contexts += [(top, s) for s in ("in ground", "in water", "in air", "biotic")]
+    names = tuple(dict.fromkeys((name.strip().lower(), _COUNTRY.sub("", name.strip()).lower())))
+    return names, contexts, UNITS.get(str((data or {}).get("unit") or "").strip().lower())
+
+
 def named() -> dict[int, tuple[dict | None, tuple | None]]:
     """The flows of the project's lists whose codes are on neither side of the mapping (BAFU 2025): {flow id: (the EF
     3.1 flow the mapping's ecoinvent flow of the same name, unit and compartment leads to, else None; the EF context
@@ -341,24 +371,11 @@ def named() -> dict[int, tuple[dict | None, tuple | None]]:
     coded = {db for _i, code, db, _n, _d in rows if code in known}  # ecoinvent's or EF's list: by UUID, not here
     out: dict[int, tuple[dict | None, tuple | None]] = {}
     for i, _code, db, name, data in rows:
-        if db in coded or not name:
+        if db in coded or not (keys := ei3_keys(name, data)):
             continue
-        data = data or {}
-        cats = [str(c).strip().lower() for c in data.get("categories") or ()]
-        if not cats:
-            continue
-        top = EI2_TOP.get(cats[0], cats[0])
-        if name.startswith(("Occupation, ", "Transformation, ")):
-            contexts = [("natural resource", "land")]
-        elif len(cats) > 1:
-            contexts = [(top, EI2_SUB.get((top, cats[1]), cats[1]))]
-        else:
-            contexts = [(top, "unspecified"), (top,)]
-            if top == "natural resource":
-                contexts += [(top, s) for s in ("in ground", "in water", "in air", "biotic")]
-        unit = UNITS.get(str(data.get("unit") or "").strip().lower())
+        names, contexts, unit = keys
         hits: dict = {}
-        for n in dict.fromkeys((name.strip().lower(), _COUNTRY.sub("", name.strip()).lower())):
+        for n in names:
             for c in contexts:
                 t = by.get((n, c, unit))
                 if t:

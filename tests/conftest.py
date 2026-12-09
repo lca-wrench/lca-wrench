@@ -56,6 +56,8 @@ def _ensure_test_project() -> bool:
     for name in list(bd.databases):
         if name not in BACKGROUND_DBS:
             del bd.databases[name]
+    for name in list(bd.calculation_setups):  # those of an earlier session: their models are gone
+        del bd.calculation_setups[name]
     # parameters of earlier runs (Brightway keeps the groups of deleted databases)
     from bw2data.parameters import Group, GroupDependency, ProjectParameter
 

@@ -604,14 +604,14 @@ def write_methods(e: dict, table: dict) -> list[tuple]:
         family = name[0]
         how = ""
         if spec["rule"] == "water":
-            how = (f" Flows and signs as in {' · '.join(water_source)}." if water_source else
+            how = (f" Flows and signs as in {'; '.join(' · '.join(m) for m in water_source)}." if water_source else
                    " Flows by name and compartment, as for AWARE 1.2: water withdrawn minus water released to "
                    "freshwater, per m3.")
         if spec["rule"] == "tox":
             how = (" Toxicity (USEtox 2.1, all effects, long-term) by the sub-continental zones of Kounina et al. 2014 "
                    "(doi 10.1016/j.envint.2014.04.004); a unit takes its zone, a country its zone, an ecoinvent region "
                    "its continent.")
-        unit_tables._register(name, spec["unit"], {"table": e["id"], "flows": link, "homes": homes,
+        unit_tables._register(name, spec["unit"], {"table": e["id"], "flows": link, "homes": homes, "native": spec["native"],
                                                    **({"tox": spec["tox"]} if spec["rule"] == "tox" else {})},
                               f"{name[1]}, {name[2]}: {SOURCES[family]}, native resolution {spec['native']}, per unit "
                               f"of the universal regionalization layer (Sonderegger, Pfister, Oberschelp 2020), from "

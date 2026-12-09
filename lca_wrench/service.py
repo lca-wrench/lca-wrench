@@ -15,11 +15,13 @@ Rules:
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import pickle
 import re
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
@@ -31,10 +33,12 @@ from bw2data.backends.proxies import Exchange
 from bw2data.backends.schema import ActivityDataset as AD
 from bw2data.backends.schema import ExchangeDataset
 from bw2data.project import ProjectDataset
+from bw2data.serialization import JsonWrapper
 from bw_processing import safe_filename
 
-from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, geocode, glam, i18n,
-               models, montecarlo, overview, regional, regions, registry, repair, setups, spatial, unit_tables)
+from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, functional, geocode,
+               glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry, repair, setups,
+               spatial, unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -123,15 +127,29 @@ def _project_state(reg: dict, cur: str) -> dict:
     for n in sorted(bd.databases):
         try:
             count = len(bd.Database(n))
-        except Exception:  # e.g. a backend this Brightway does not know (multifunctional)
+            if functional.is_functional(n):  # Activity Browser 3 format: the processes, not also their product nodes
+                count = AD.select().where((AD.database == n) & (AD.type << list(engine.LISTED_PROCESS_TYPES))).count()
+        except Exception:  # e.g. a backend this Brightway does not know
             count = 0
         dbs.append({"name": n, "count": count, "role": roles.get(n, "empty"), "biosphere": roles.get(n) == "biosphere",
                     "writable": n in writable})
     # methods without any characterization factor (in BAFU: Noise, Biotic Resources) would always show 0
     ms = overview._method_list()
     multi = overview._multi_namespace(ms)
+    # own methods: copies the user edits (method_editor.py); a section of their own
+    own = {mt for mt in ms if isinstance(bd.methods[mt].get(method_editor.OWN), dict)}
+    # regionalized: written by LCA Wrench from data by place (tables by spatial unit, GLAM); a section of their own
+    regionalized = {mt for mt in ms if mt not in own and ("lca_wrench_units" in bd.methods[mt] or mt[0] == glam.FAMILY)}
+    from . import singlescore  # (it imports service)
+
+    single = singlescore.grouped_methods()  # methods of a single score (EF, ReCiPe endpoint, UBP, EPS): a section too
     methods = [{"id": list(mt), "family": overview.method_family(mt, multi), "name": overview.method_name(mt),
                 "topic": overview.topic(mt), "unit": short_unit(bd.methods[mt].get("unit")),
+                **({"regional": True} if mt in regionalized else {}),
+                **({"own": True} if mt in own else {}),
+                **({"single": True} if mt in single and mt not in own else {}),
+                # the table by spatial unit it was written from (unit_tables): Start lists the tables used last first
+                **({"table": tb} if isinstance(ln := bd.methods[mt].get("lca_wrench_units"), dict) and (tb := ln.get("table")) else {}),
                 # a mark from the method's source: not recommended, or use with care (glam.caution)
                 **({"caution": c} if isinstance(c := bd.methods[mt].get("lca_wrench_caution"), dict) else {})}
                for mt in ms]
@@ -145,7 +163,9 @@ def _project_state(reg: dict, cur: str) -> dict:
         "changes": [{**c, "exchange": str(c["exchange"])} for c in copy["changes"]] if copy else [],
         "databases": dbs,
         "methods": methods,
-        "default_method": default_method([tuple(m["id"]) for m in methods]),
+        # an own method (a copy) is never the one a project opens with
+        "default_method": default_method([tuple(m["id"]) for m in methods if not m.get("own")]
+                                         or [tuple(m["id"]) for m in methods]),
         "profile_family": PROFILE_FAMILY if any(mt[0] == PROFILE_FAMILY for mt in bd.methods) else None,
         "examples": examples(),
         "setups": setups.list_setups(),
@@ -191,13 +211,15 @@ def remove_background(name: str) -> dict:
     if imports.running():
         raise ValueError(_("Es läuft ein Import. Bitte warten, bis er fertig ist."))
     bio = name + " biosphere"
-    own_bio = backgrounds.kind(name) == "mrio" and str((bd.databases.get(bio) or {}).get("format", "")).startswith("EXIOBASE")
+    own_bio = backgrounds.kind(name) == "mrio" and str((bd.databases.get(bio) or {}).get("format", "")).startswith(
+        ("EXIOBASE", "REX"))
     users = set(models._external_users(name))
     if own_bio:
         users |= set(models._external_users(bio)) - {name}
     if users:
         raise ValueError(_("«{name}» wird noch von {n} Prozess(en) in anderen Datenbanken verwendet.", name=name, n=len(users)))
     project = bd.projects.current
+    engine.forget(project)  # the cached calculations keep its processed file open (Windows cannot delete it then)
     if own_bio:
         _strip_methods(bio)
     for db in ([name, bio] if own_bio else [name]):
@@ -209,14 +231,18 @@ def remove_background(name: str) -> dict:
         if db in bd.databases:
             raise ValueError(_("«{name}» liess sich nicht löschen. Einzelheiten in lca-wrench.log.", name=db))
         if processed:
-            Path(processed).unlink(missing_ok=True)  # Brightway leaves the matrix file (EXIOBASE: several hundred MB)
+            try:
+                remove_file(Path(processed))  # Brightway leaves the matrix file (EXIOBASE: several hundred MB)
+            except OSError as e:  # still open after the retries (another program): the database is gone all the same
+                log.warning("Matrix file of %s not deleted: %s", db, e)
     backgrounds.forget(name)
     engine.bump_background(project)
     return state()
 
 
 def _strip_methods(bio: str) -> int:
-    """Take the flows of database `bio` out of every method (the reverse of the EXIOBASE import's last step)."""
+    """Take the flows of database `bio` out of every method (the reverse of the EXIOBASE and REX imports' last step);
+    a method made of nothing else (REX's own) goes."""
     ids = {i for (i,) in AD.select(AD.id).where(AD.database == bio).tuples()}
     mine = lambda key: key in ids if isinstance(key, int) else tuple(key)[0] == bio  # noqa: E731
     n = 0
@@ -225,7 +251,10 @@ def _strip_methods(bio: str) -> int:
         data = m.load()
         keep = [row for row in data if not mine(row[0])]
         if len(keep) != len(data):
-            m.write(keep)
+            if keep:
+                m.write(keep)
+            else:
+                m.deregister()
             n += 1
     return n
 
@@ -271,12 +300,23 @@ def set_project(name: str, rebuild: bool = False) -> None:
         raise ValueError(_("Brightway baut «{name}» beim ersten Öffnen um (alle Rechendaten neu). Lege lieber eine "
                            "Testkopie an oder bestätige das Öffnen des Originals.", name=name))
     bd.projects.set_current(name)
+    release_files()  # of the project left
     OPEN["project"] = name
+    if sys.platform == "win32":
+        engine.forget_others(name)  # Windows: release the other projects' files (WinError 32 for other programs)
     reg = registry.load()
     if reg.get("last_project") != name:
         reg["last_project"] = name
         registry.save(reg)
     sync_external()  # the project may have been changed by another program while we were elsewhere
+
+
+def release_files() -> None:
+    """Close what other threads still have open of a project left. Brightway replaces its SQLite connections on a
+    switch, but the old parameters database sits in a reference cycle: until the cycle collector runs, the server's
+    request threads keep its file open, and on Windows the project cannot be deleted meanwhile (by LCA Wrench or by
+    another program). About 0.1 s."""
+    gc.collect()
 
 
 def pick_start_project(preferred: str | None = None) -> str | None:
@@ -364,6 +404,56 @@ def pending_updates(name: str) -> list[str]:
     return sorted(k for k, u in Updates.UPDATES.items() if u["automatic"] and not done.get(k))
 
 
+def remove_project(name: str) -> None:
+    """Delete a project with its folder, also on Windows.
+
+    The project's cached calculations keep its processed files open, and Windows cannot delete an open file
+    (WinError 32): they are dropped first (engine.forget). bw2data unregisters the project before it removes the
+    folder, so a folder that is still locked, e.g. by a virus scanner or the search indexer for a moment, is removed
+    afterwards with a few retries; a left-over folder would block a new project of the same name."""
+    if bd.projects.current == name:
+        # leave it first: deleting the current project would switch to "default" with its automatic updates
+        bd.projects.set_current("default", update=False)
+    engine.forget(name)
+    folder = bd.projects._project_dir(ProjectDataset.get(ProjectDataset.name == name)) if name in bd.projects else None
+    try:
+        if name in bd.projects:
+            bd.projects.delete_project(name, delete_dir=True)
+    except OSError:
+        log.warning("Project %s unregistered, its folder is removed again", name)
+    remove_folder(folder)
+
+
+def _folder_taken(name: str, full_hash: bool) -> bool:
+    """A folder of that name without a registered project: left over where a deletion failed (on Windows before
+    0.2.0). A new copy takes the next name instead of failing with "Project directory already exists"."""
+    return (Path(bd.projects._base_data_dir) / safe_filename(name, full=full_hash)).exists()
+
+
+def remove_folder(folder: Path | None) -> None:
+    """shutil.rmtree, retried while Windows still reports files of it as open."""
+    _retry(folder, shutil.rmtree)
+
+
+def remove_file(path: Path) -> None:
+    """Path.unlink, retried while Windows still reports the file as open."""
+    _retry(path, Path.unlink)
+
+
+def _retry(path: Path | None, remove) -> None:
+    for wait in (0.2, 0.5, 1.0, 2.0, None):
+        if path is None or not Path(path).exists():
+            return
+        try:
+            remove(Path(path))
+            return
+        except OSError:
+            if wait is None:
+                raise
+            gc.collect()  # packages nobody refers to any more close their files when freed
+            time.sleep(wait)
+
+
 def copy_project_files(name: str) -> str:
     """A test copy of any project: copied file by file without opening the original, then opened (and converted, if
     Brightway wants to) as the copy. Everything in a test copy may be changed; the original stays as it is."""
@@ -371,7 +461,7 @@ def copy_project_files(name: str) -> str:
         raise KeyError(_("Projekt «{name}» gibt es nicht.", name=name))
     src = ProjectDataset.get(ProjectDataset.name == name)
     n, new = 1, _("{base} (LCA Wrench)", base=name)
-    while new in bd.projects:
+    while new in bd.projects or _folder_taken(new, src.full_hash):
         n += 1
         new = _("{base} (LCA Wrench {n})", base=name, n=n)
     src_dir = bd.projects._project_dir(src)
@@ -390,9 +480,9 @@ def copy_project_files(name: str) -> str:
             # leave the copy first: deleting the current project would switch to "default" with its automatic updates
             bd.projects.set_current(before if before and before in bd.projects else "default", update=False)
         if new in bd.projects:
-            bd.projects.delete_project(new, delete_dir=True)
-        elif dst_dir.exists():
-            shutil.rmtree(dst_dir)
+            remove_project(new)
+        else:
+            remove_folder(dst_dir)
         raise
     reg = registry.load()
     reg.setdefault("testcopies", {})[new] = {"original": name, "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
@@ -634,10 +724,13 @@ def _search_once(q: str, dbs: list[str], roles: dict, location: str | None, limi
         hits = sorted(best.values(), key=lambda h: (h[0], rank[h[2].get("location")], h[1]))
     else:
         hits.sort(key=lambda h: (h[0], h[1]))
+    S = models.system() if kind != "flow" else None
     out = []
     for _l, _p, a in hits[:limit]:
         row = _act_summary(a)
         row["role"] = roles.get(a["database"])
+        if S is not None and models.takes_waste(a.id, S):
+            row["waste"] = True  # a waste treatment as ecoinvent 3 stores it: the waste that arises is entered negative
         if kind != "flow" and a.get("comment"):
             text = " ".join(str(a["comment"]).split())
             row["comment"] = text if len(text) <= 400 else text[:400].rsplit(" ", 1)[0] + " …"
@@ -709,7 +802,63 @@ def activity(activity_id: int | str, method: tuple) -> dict:
     return d
 
 
+def allocation_compare(activity_id: int | str, method: tuple) -> dict:
+    """The products of a process (or of the process of a product) under every way the process can be split, per unit
+    of each product: equally, by each property all products have, as stored by hand. Nothing is saved: the models are
+    rebuilt with those shares (engine.with_factors), the rest of the calculation stays as it is."""
+    method = tuple(method)
+    act = bd.get_node(id=int(activity_id))
+    proc = functional.process_of(act)
+    if proc is None or not proc.multifunctional:
+        raise ValueError(_("«{name}» hat nur ein Produkt: eine Allokation ist nicht nötig.", name=act["name"]))
+    if models.roles().get(proc["database"]) != "model":
+        raise ValueError(_("Allokationen vergleichen geht für eigene Modelle; Hintergrunddaten sind schon alloziert."))
+    S = models.system()
+    products = proc.products()
+    current = functional.strategy(proc)
+    rows = []
+    for label in functional.strategies(proc):
+        try:
+            factors = functional.factors(proc, label)
+        except (KeyError, ValueError):
+            continue  # a property that is zero for all products, or manual shares that add up to nothing
+        S2 = engine.with_factors(S, factors)
+        rows.append({"strategy": label, "current": label == current,
+                     "factors": {str(k): v for k, v in factors.items()},
+                     "scores": {str(p.id): S2.score({p.id: 1.0}, method) for p in products}})
+    return {"process": str(proc.id), "name": proc["name"], "unit": short_unit(bd.methods[method].get("unit")),
+            "products": [{"id": str(p.id), "name": p.get("product") or p["name"], "unit": short_unit(p.get("unit"))}
+                         for p in products],
+            "rows": rows}
+
+
 # ---------- results ----------
+
+def single_score_sets(activity_id: int | str | None = None, amount: float = 1.0) -> dict:
+    """The single scores this project's methods allow (singlescore.py): EF 3.1, ReCiPe 2016 endpoint, UBP. With a
+    product, each says whether its methods cover the product's elementary flows ("coverage": native, mapped, missing)."""
+    from . import singlescore
+
+    sets = singlescore.sets()
+    out = [singlescore.summary(x) for x in sets]
+    if activity_id is not None and sets:
+        S = models.system_for(activity_id)
+        lists = singlescore.flow_lists(S, S.inventory(S.supply({int(activity_id): float(amount)})))
+        for o, x in zip(out, sets):
+            o["coverage"] = singlescore.coverage(x, lists)
+    return {"sets": out}
+
+
+def single_score(activity_id: int | str, amount: float, set_id: str, weighting: str | None = None) -> dict:
+    """One product's single score with its parts by category; weighting: another ReCiPe set (e.g. "H/H")."""
+    from . import singlescore
+
+    s = singlescore.find(set_id)
+    S = models.system_for(activity_id)
+    out = singlescore.compute(S, {int(activity_id): float(amount)}, s, weighting)
+    a = bd.get_node(id=int(activity_id))
+    return {**out, "id": str(a.id), "name": a["name"], "amount": float(amount), "unit_product": short_unit(a.get("unit"))}
+
 
 def calculate(activity_id: int | str, amount: float, method: tuple, top: int = 12) -> dict:
     """Score, contributions and environmental profile for one product, from the engine."""
@@ -803,6 +952,17 @@ def sankey(activity_id: int | str, amount: float, method: tuple, cutoff: float =
     return analysis.sankey(models.system_for(activity_id), int(activity_id), amount, tuple(method), cutoff, max_nodes)
 
 
+def method_resolutions(methods: list[tuple]) -> dict:
+    """The spatial resolution of each method's factors (regional.resolution), in the order asked; None for a method
+    the project does not have."""
+    return {"resolution": [regional.resolution(m) if m in bd.methods else None for m in methods]}
+
+
+def result_map(activity_id: int | str, amount: float, method: tuple) -> dict:
+    """Where the impact of a product arises, by country (analysis.on_map)."""
+    return analysis.on_map(models.system_for(activity_id), int(activity_id), amount, tuple(method))
+
+
 def inventory(activity_id: int | str, amount: float, method: tuple | None = None) -> list[dict]:
     method = tuple(method) if method and tuple(method) in bd.methods else None
     return analysis.inventory(models.system_for(activity_id), int(activity_id), amount, method)
@@ -815,10 +975,13 @@ def make_working_copy() -> str:
     cur = bd.projects.current
     base = reg["copies"].get(cur, {}).get("original", cur)
     n, name = 1, _("{base} – Arbeitskopie", base=base)
-    while name in bd.projects:
+    while name in bd.projects or _folder_taken(name, bd.projects.dataset.full_hash):
         n += 1
         name = _("{base} – Arbeitskopie {n}", base=base, n=n)
     bd.projects.copy_project(name, switch=True)
+    # a reused name must not get the cached results of a deleted copy (the cache is keyed by name and versions)
+    engine.bump_background(name)
+    engine.bump_foreground(name)
     reg = registry.load()
     reg["copies"][name] = {"original": cur, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "changes": []}
     reg.get("journal", {}).pop(name, None)  # a reused name must not inherit the undo steps of a deleted copy
@@ -826,6 +989,12 @@ def make_working_copy() -> str:
     models_of = reg.get("models", {}).get(cur)
     if models_of:
         reg.setdefault("models", {})[name] = list(models_of)
+    # the copy calculates on the same background as its original (a reused name must not keep a deleted copy's)
+    bg_of = reg.get("backgrounds", {}).get(cur)
+    if bg_of:
+        reg.setdefault("backgrounds", {})[name] = dict(bg_of)
+    else:
+        reg.get("backgrounds", {}).pop(name, None)
     registry.save(reg)
     return name
 
@@ -848,11 +1017,16 @@ def edit_exchange(exchange_id: int, amount: float) -> dict:
     if old == amount:
         return {"changed": False}
     output, inp = exc.output, exc.input
-    models.rescale_uncertainty(exc, old, float(amount))
-    exc["amount"] = float(amount)
-    exc.save()
     changes = reg["copies"][cur]["changes"]
     prior = next((c for c in changes if c["exchange"] == exchange_id), None)
+    unc = ({k: models._plain(exc.get(k)) for k in models.UNC_FIELDS}
+           if int(exc.get("uncertainty type") or 0) > 1 else None)
+    if prior and prior.get("unc") and float(amount) == prior["old"]:
+        models._apply_fields(exc, prior["unc"])  # back to the original amount: the distribution exactly as before
+    else:
+        models.rescale_uncertainty(exc, old, float(amount))
+    exc["amount"] = float(amount)
+    exc.save()
     if prior:
         prior["new"] = float(amount)
         if prior["new"] == prior["old"]:
@@ -860,7 +1034,8 @@ def edit_exchange(exchange_id: int, amount: float) -> dict:
     else:
         changes.append({"exchange": exchange_id, "activity_id": str(output.id), "activity": output["name"],
                         "location": output.get("location"), "input": inp["name"], "unit": short_unit(inp.get("unit")),
-                        "old": old, "new": float(amount), "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
+                        "old": old, "new": float(amount), "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                        **({"unc": unc} if unc else {})})
     registry.save(reg)
     engine.bump_background(cur)
     return {"changed": True}
@@ -1234,15 +1409,38 @@ def _stamp() -> tuple:
     return tuple(out)
 
 
-def _snapshot() -> dict:
-    return {"stamp": _stamp(), "mods": {n: str(m.get("modified")) for n, m in bd.databases.items()},
-            "roles": dict(models.roles())}
+def _snapshot(stamp: tuple | None = None) -> dict:
+    """What this process holds of the project, with the stamp of the files it belongs to. The stamp is taken before
+    the files are read (sync_external) or our writes are counted (acknowledge): a write by another program after it
+    changes the files again, and the next check reloads. Taken after, such a write counted as known, and was never
+    read: Brightway writes a database in steps (the list, its rows, the list again when processed), and a model
+    written from outside stayed a background database until the app was restarted."""
+    return {"stamp": _stamp() if stamp is None else stamp,
+            "mods": {n: str(m.get("modified")) for n, m in bd.databases.items()}, "roles": dict(models.roles())}
+
+
+def _held(lst) -> bool:
+    """The list on disk (databases.json, methods.json) is what this process holds of it: the last write was ours.
+    A list another program is replacing at this moment may not be readable: not ours, the next check reads it."""
+    try:
+        return JsonWrapper.load(lst.filepath) == JsonWrapper.loads(JsonWrapper.dumps(lst.pack(lst.data)))
+    except FileNotFoundError:
+        return not lst.data  # never written (a project without methods): ours as long as we hold none either
+    except (OSError, ValueError):
+        return False
 
 
 def acknowledge() -> None:
-    """Remember the current state of the project files as our own (call after every request)."""
-    if project_open():
-        _known[bd.projects.current] = _snapshot()
+    """Remember the current state of the project files as our own (call after every request). A change another
+    program made while the request ran is not ours: Brightway writes the database list with each change, and that
+    list then differs from the one held here. It is left for sync_external, which reloads at the next request."""
+    if not project_open():
+        return
+    known = _known.get(bd.projects.current)
+    stamp = _stamp()  # before the lists are compared: a write after them is seen at the next check
+    if known is not None and stamp != known["stamp"] and not (_held(bd.databases) and _held(bd.methods)):
+        return
+    _known[bd.projects.current] = _snapshot(stamp)
 
 
 def sync_external() -> bool:
@@ -1254,7 +1452,8 @@ def sync_external() -> bool:
     if known is None:
         _known[project] = _snapshot()
         return False
-    if _stamp() == known["stamp"]:
+    stamp = _stamp()  # before the files are read (_snapshot)
+    if stamp == known["stamp"]:
         return False
     _require_readable(project)  # emptied by a failed write elsewhere (repair.py): say so, not a JSON error
     if project not in bd.projects:  # deleted by another program: set_current would create it again, empty
@@ -1265,7 +1464,7 @@ def sync_external() -> bool:
         return True
     bd.projects.set_current(project, update=False)  # re-reads databases, methods and setups from disk
     engine.bump_foreground(project)
-    snap = _snapshot()
+    snap = _snapshot(stamp)
     changed = sorted(n for n in set(known["mods"]) | set(snap["mods"]) if known["mods"].get(n) != snap["mods"].get(n))
     role = lambda n: snap["roles"].get(n) or known["roles"].get(n)  # noqa: E731
     in_use = engine.backgrounds_in_use(project)
@@ -1276,7 +1475,7 @@ def sync_external() -> bool:
         reg = registry.load()
         if reg.get("journal", {}).pop(project, None) is not None:  # old undo steps could overwrite the outside change
             registry.save(reg)
-    _known[project] = _snapshot()
+    _known[project] = _snapshot(stamp)
     EXTERNAL["count"] += 1
     EXTERNAL["what"] = changed
     return True

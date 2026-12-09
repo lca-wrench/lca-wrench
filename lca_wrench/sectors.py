@@ -387,6 +387,9 @@ class Sectors:
                     self.by_code.setdefault(code, {})[r["location"]] = r
             self.names.add(r["name"])
         self.system = "pxp" if n_prod > n_ind else "ixi" if n_ind else None
+        # the table's places: of its sectors (REX's processes by origin country, one of them GLO, are none)
+        self.locations = ({r["location"] for by_loc in self.by_code.values() for r in by_loc.values()} if self.system
+                          else {r["location"] for r in rows.values()})
         self._fallback: dict[str, str | None] = {}
         self._rows = rows
 
@@ -423,7 +426,9 @@ class Sectors:
         """Proxy datasets for a process dataset, best first, with a score; and how the sector was found."""
         cands, how, clear = industries(name, product, cat, isic_code)
         text = f"{name} {product}"
-        regs = regions_for(location)
+        # the table's own country (REX: 189 countries; "CA-QC" -> CA), else EXIOBASE's regions of the location
+        own = next((loc for loc in (location, (location or "").split("-")[0]) if loc in self.locations), None)
+        regs = [own] if own else regions_for(location)
         # one clear industry is a good suggestion; several close ones, a field alone or words alone are unsure
         base = {"isic": 0.9, "rule": 0.9, "category": 0.65, "name": 0.35}[how] - (0.0 if clear else 0.35)
         out = []
@@ -495,7 +500,7 @@ class OutputWeights:
                 if isinstance(v, (int, float)) and v > 0:
                     self.output[(ind, loc)] = self.output.get((ind, loc), 0.0) + float(v)
         # every region of the table, also one where this or that sector produces nothing
-        self.regions = {r["location"] for r in rows.values() if r.get("location")}
+        self.regions = {loc for loc in sec.locations if loc}
         self.rest = {r for r in REST.values() if r in self.regions}
         everyone = regions.all_countries() | {k for k in d["location_to_regions"] if regions.is_country(k)}
         self.members: dict[str, list[str]] = {}  # rest-of-world region -> its countries

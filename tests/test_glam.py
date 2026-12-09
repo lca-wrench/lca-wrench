@@ -176,7 +176,7 @@ def test_processes_by_freshwater_type(flows):
 
 
 def test_api(flows):
-    c = TestClient(app, base_url="http://127.0.0.1")
+    c = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
     r = c.post("/api/glam/load?name=GLAM_EQ_FW_Ecotoxicity.xlsx", content=public_xlsx())
     assert r.status_code == 200 and r.json()["written"]["methods"] == [list(METHOD)]
     assert r.json()["state"]["glam"]["methods"] == 1

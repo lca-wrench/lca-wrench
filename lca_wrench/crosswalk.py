@@ -9,10 +9,11 @@ What the product takes from its background is fixed by the model. With x the sup
     h_A = s_A . d + c_A . g                                   (the normal result, checked in the tests)
     h_B = sum_i d_i k_i s_B(m(i)) + sum_f g_f c_B(m(f))
 
-m maps each background dataset to its counterpart in the other database and k converts its unit. For a product of the
-background itself d is just that product. With factors by location (regional.py), c_A and c_B are those at each model
-process's place, on both sides: the other side's method at the same places (its factors, the model's locations and
-coordinates). Datasets are matched in this order:
+m maps each background dataset to its counterpart in the other database and k converts its unit; k changes its sign
+when one of the two is a waste treatment stored with -1 (ecoinvent 3) and the other with +1 (BAFU, ecoinvent 2). For
+a product of the background itself d is just that product. With factors by location (regional.py), c_A and c_B are
+those at each model process's place, on both sides: the other side's method at the same places (its factors, the
+model's locations and coordinates). Datasets are matched in this order:
 
 1. a choice the user made (or loaded from a mapping file), kept in the registry per pair of databases;
 2. the same code in the other database (the same database twice, or versions that keep their codes);
@@ -24,9 +25,11 @@ from a source code to a target {database, code}. sentier-mappings has bridges fr
 by sentier-brightway) and the convention for bridges into ecoinvent: the target by code only, never its name, amounts
 or flows, because ecoinvent is licensed. Exports follow the same rule, so a reviewed mapping can be shared there.
 
-Elementary flows (direct emissions of the model): same code, else the same name and compartment after normalising
-("Carbon dioxide, fossil" in "emissions to air" = "Carbon Dioxide (fossil)" in "Emissions / Emissions to air"). Methods: the same method, else the same EF 3.x category
-(sentier's "Climate change-Biogenic" = ecoinvent's "climate change: biogenic").
+Elementary flows (direct emissions of the model), in the flow list the other database links to: same code, else the
+same name and compartment after normalising ("Carbon dioxide, fossil" in "emissions to air" = "Carbon Dioxide
+(fossil)" in "Emissions / Emissions to air"), the unit converted; a pair whose units do not convert counts as without
+counterpart. relink.py moves a model with these counterparts for good. Methods: the same method, else the same EF 3.x
+category (sentier's "Climate change-Biogenic" = ecoinvent's "climate change: biogenic").
 
 The difference h_B - h_A splits exactly into one part per dataset, d_i (k_i s_B(m(i)) - s_A(i)), and one for the direct
 emissions; ranked by size these are the datasets the comparison is most sensitive to (`_drivers`).
@@ -42,6 +45,7 @@ from collections import defaultdict
 import bw2data as bd
 import numpy as np
 from bw2data.backends.schema import ActivityDataset as AD
+from bw2data.backends.schema import ExchangeDataset as ED
 from scipy import sparse
 
 from . import engine, models, regional, regions, registry, sectors
@@ -266,6 +270,27 @@ def _compartment(cats: tuple) -> str:
     return str(cats[0]).lower() if cats else ""
 
 
+def flow_lists(database: str) -> list[str]:
+    """The flow lists (biosphere databases) `database` links its emissions to, in the current project; all of the
+    project's if it names none (a database without dependencies written by hand)."""
+    roles = models.roles()
+    deps = [d for d in (bd.databases.get(database) or {}).get("depends") or () if roles.get(d) == "biosphere"]
+    return sorted(deps) or sorted(n for n, r in roles.items() if r == "biosphere")
+
+
+def flow_counterparts(src: dict[int, dict], biosphere_dbs: list[str]) -> dict[int, tuple[int, float]]:
+    """{flow id: (id of its counterpart in `biosphere_dbs`, factor from its unit to the counterpart's)}. A pair whose
+    units measure different things is left out (a flow in cubic meters valued as one in kilograms)."""
+    found = _match_flows(src, biosphere_dbs)
+    units = {nid: d["unit"] for nid, d in _node_attrs(list(set(found.values()))).items()}
+    out = {}
+    for fid, tid in found.items():
+        k = factor(src[fid].get("unit"), units.get(tid))
+        if k is not None:
+            out[fid] = (tid, k)
+    return out
+
+
 def _match_flows(src: dict[int, dict], biosphere_dbs: list[str]) -> dict[int, int]:
     rows = []
     for dbname in biosphere_dbs:
@@ -408,9 +433,93 @@ def targets(project: str) -> dict:
         service.leave(cur)
 
 
-def _demand(node_id: int, amount: float, method: tuple) -> dict:
-    """What the product takes from the background (d) and emits itself (g), in the current project."""
-    sysm = models.system()
+def production_signs(keys) -> dict[tuple, float]:
+    """-1.0 for the datasets (database, code) of the current project that produce their product in a negative amount:
+    a waste treatment as ecoinvent 3 stores it, which takes the waste in (models.takes_waste); else 1.0. A treatment
+    stored with +1 (BAFU, ecoinvent 2) has a counterpart with -1 in ecoinvent 3: the amount changes its sign there."""
+    by_db: dict[str, list[str]] = defaultdict(list)
+    for db, code in keys:
+        by_db[db].append(code)
+    found: dict[tuple, tuple[bool, float]] = {}  # (is the dataset's own product, amount)
+    for db, codes in by_db.items():
+        codes = sorted(set(codes))
+        for i in range(0, len(codes), 500):
+            for code, idb, icode, data in (ED.select(ED.output_code, ED.input_database, ED.input_code, ED.data)
+                                           .where((ED.output_database == db) & (ED.output_code << codes[i:i + 500])
+                                                  & (ED.type == "production")).tuples()):
+                own = (idb, icode) == (db, code)
+                if (db, code) not in found or own and not found[(db, code)][0]:
+                    found[(db, code)] = (own, float(data.get("amount") or 0))
+    return {key: -1.0 if found.get(key, (True, 1.0))[1] < 0 else 1.0 for key in keys}
+
+
+def counterpart(d: dict, database: str, index: TargetIndex, extra: dict | None = None,
+                choices: dict | None = None) -> dict:
+    """The counterpart in `database` of one background dataset `d` (its database, code, name, product, location and
+    unit), in the order of the module's docstring, and the factor k from its unit to the counterpart's.
+
+    Returns {"target": a row of the index or None, "origin", "quality", "k", "candidates"} and, where they apply, the
+    price of a sector in money, "proxy" (how an input-output sector was found) and "problem": "price" (the sector is
+    found but has no price, "pending" says which) or the counterpart's unit, which does not convert ("origin": "unit").
+    k is None unless the counterpart counts. The sign of a waste treatment is not in k (production_signs).
+    extra: sectors.source_info of the dataset by id; choices: the saved ones of the pair of databases."""
+    choice = (saved(d["database"], database) if choices is None else choices).get(d["code"])
+    out = {"target": None, "origin": None, "quality": None, "k": None, "candidates": []}
+    target, origin, quality = None, None, None
+    src = (extra or {}).get(d.get("id"), {})
+    if d["database"] == database and d["code"] in index.by_code:
+        target, origin = index.rows[index.by_code[d["code"]]], "same"
+    elif choice is not None:
+        origin = choice.get("origin", "user")
+        target = index.rows.get(index.by_code.get(choice.get("code"))) if choice.get("code") else None
+        if choice.get("code") and target is None:
+            origin = "missing"
+    elif d["code"] in index.by_code:
+        target, origin = index.rows[index.by_code[d["code"]]], "code"
+    elif (key := (d["name"], d.get("product") or "", d["location"] or "", d["unit"] or "")) in index.by_key:
+        # the same name, product, location and unit: e.g. a premise scenario, which gives new codes
+        target, origin = index.rows[index.by_key[key]], "exact"
+    elif index.sectors is not None:  # input-output table: the proxy sector in the region
+        sugg, how = index.sectors.propose(d["name"], d.get("product") or "", d["location"], src.get("isic"),
+                                          src.get("category") or "")
+        out["candidates"] = [{"code": c["code"], "name": c["name"], "product": c["product"], "location": c["location"],
+                              "unit": short_unit(c["unit"]), "score": sc} for sc, c in sugg]
+        out["proxy"] = how  # isic, rule, category or name
+        if sugg:
+            target, origin = sugg[0][1], "auto"
+            quality = "good" if sugg[0][0] >= 0.6 else "unsure"
+    else:
+        sugg = index.suggest(d["name"], d["unit"], d["location"])
+        out["candidates"] = [{"code": c["code"], "name": c["name"], "product": c["product"], "location": c["location"],
+                              "unit": short_unit(c["unit"]), "score": round(sc, 2)} for sc, c in sugg]
+        if sugg:
+            target, origin = sugg[0][1], "auto"
+            quality = "good" if sugg[0][0] >= 0.6 else "unsure"
+    out.update(target=target, origin=origin, quality=quality)
+    if target is None:
+        return out
+    k = (choice or {}).get("factor") if origin in ("user", "file") else None
+    k = k or factor(d["unit"], target["unit"])
+    per = sectors.money(target["unit"])
+    if k is None and per:  # physical amount into money: the price, the user's or the dataset's own
+        price = (choice or {}).get("price") if origin in ("user", "file") else None
+        price = price or src.get("price")
+        out["price"] = price
+        k = price / per if price else None
+    if k is None and per:  # the sector is found, but counts only once it has a price
+        out["problem"] = "price"
+        out["pending"] = {"code": target["code"], "name": target["name"], "location": target["location"],
+                          "unit": short_unit(target["unit"])}
+    elif k is None:
+        out["origin"], out["problem"] = "unit", target["unit"]
+    out["k"] = k
+    return out
+
+
+def _demand(node_id: int, amount: float, method: tuple, sysm: engine.System | None = None) -> dict:
+    """What the product takes from the background (d) and emits itself (g), in the current project; on `sysm`, else
+    on the system of the chosen background."""
+    sysm = sysm or models.system()
     nb = sysm.nb
     f = sysm.demand_vector({node_id: amount})
     x = sysm.supply({node_id: amount})
@@ -439,32 +548,38 @@ def _demand(node_id: int, amount: float, method: tuple) -> dict:
             "G": G, "places": places, "score": float(sysm.score({node_id: amount}, method))}
 
 
-def _direct_by_location(method: tuple, side_a: dict, fmatch: dict[int, int], cf: dict[int, float]) -> float | None:
+def _direct_by_location(method: tuple, side_a: dict, fmatch: dict[int, tuple[int, float]],
+                        cf: dict[int, float]) -> float | None:
     """The model's direct emissions valued with the factors by location of `method` (in the current project, the
-    other side) at each model process's place; None when that method has none there (the normal factors apply)."""
+    other side) at each model process's place; None when that method has none there (the normal factors apply).
+    fmatch: flow id -> (its counterpart there, unit factor)."""
     G, places = side_a.get("G"), side_a.get("places")
     T = regional.active(method) if G is not None and places is not None else None
     ks = [k for k, fid in enumerate(side_a["flow_ids"]) if fid in fmatch] if T is not None else []
     if not ks:
         return None
-    flows = [fmatch[side_a["flow_ids"][k]] for k in ks]
+    flows = [fmatch[side_a["flow_ids"][k]][0] for k in ks]
+    scale = np.array([fmatch[side_a["flow_ids"][k]][1] for k in ks])
     normal = np.array([cf.get(f, 0.0) for f in flows])
     val, _how = regional.resolve(T, flows, normal, places.places, getattr(places, "layer", None))
     sub = G[ks].tocoo()  # rows: the matched flows, columns: the model's processes
     v = val[places.index[sub.col], sub.row]
-    return float(np.where(np.isnan(v), normal[sub.row], v) @ sub.data)
+    return float((np.where(np.isnan(v), normal[sub.row], v) * scale[sub.row]) @ sub.data)
 
 
 def compare(node_id: int, amount: float, method: tuple, project: str, database: str,
-            target_method: list | None = None) -> dict:
+            target_method: list | None = None, system: engine.System | None = None) -> dict:
+    """system: calculate this side on it, not on the chosen background (relink.py: as the models are linked);
+    only with `database` in this project."""
     from . import service
 
     node_id, method = int(node_id), tuple(method)
     cur = bd.projects.current
-    side_a = _demand(node_id, amount, method)
+    side_a = _demand(node_id, amount, method, system)
     info = _node_attrs(side_a["ids"])
     finfo = _node_attrs(side_a["flow_ids"])
     extra = sectors.source_info(side_a["ids"])  # ISIC and price, for an input-output table on the other side
+    sign_a = production_signs([(d["database"], d["code"]) for d in info.values()])
     unit_a = bd.methods[method].get("unit")
     try:
         if project != cur:
@@ -475,75 +590,37 @@ def compare(node_id: int, amount: float, method: tuple, project: str, database: 
         if method_b is None or method_b not in bd.methods:
             raise ValueError(_("Im Projekt «{name}» gibt es keine passende Methode. Wähle sie bei «Methode dort».", name=project))
         index = _index(project, database)
-        bgb = _target_background(database)
+        bgb = system.bg if system is not None and database in system.bg.dbs else _target_background(database)
         s_b = bgb.unit_scores(method_b)
+        choices: dict[str, dict] = {}
+        found = []
+        for sid in side_a["ids"]:
+            d = info[sid]
+            if d["database"] not in choices:
+                choices[d["database"]] = saved(d["database"], database)
+            found.append(counterpart({**d, "id": sid}, database, index, extra, choices[d["database"]]))
+        sign_b = production_signs([(database, cp["target"]["code"]) for cp in found if cp["k"] is not None])
         rows = []
-        for k, sid in enumerate(side_a["ids"]):
+        for k, (sid, cp) in enumerate(zip(side_a["ids"], found)):
             d = info[sid]
             row = {"key": f"{d['database']}|{d['code']}", "id": str(sid), "database": d["database"], "code": d["code"],
                    "name": d["name"], "location": d["location"], "unit": short_unit(d["unit"]), "unit_long": d["unit"],
                    "amount": float(side_a["d"][k]), "score_a": float(side_a["d"][k] * side_a["s"][k]),
-                   "match": None, "origin": None, "quality": None, "candidates": []}
-            choice = saved(d["database"], database).get(d["code"])
-            target, origin, quality = None, None, None
-            if d["database"] == database and d["code"] in index.by_code:
-                target, origin = index.rows[index.by_code[d["code"]]], "same"
-            elif choice is not None:
-                origin = choice.get("origin", "user")
-                target = index.rows.get(index.by_code.get(choice.get("code"))) if choice.get("code") else None
-                if choice.get("code") and target is None:
-                    origin = "missing"
-            elif d["code"] in index.by_code:
-                target, origin = index.rows[index.by_code[d["code"]]], "code"
-            elif (key := (d["name"], d.get("product") or "", d["location"] or "", d["unit"] or "")) in index.by_key:
-                # the same name, product, location and unit: e.g. a premise scenario, which gives new codes
-                target, origin = index.rows[index.by_key[key]], "exact"
-            elif index.sectors is not None:  # input-output table: the proxy sector in the region
-                src = extra.get(sid, {})
-                sugg, how = index.sectors.propose(d["name"], d.get("product") or "", d["location"], src.get("isic"),
-                                                  src.get("category") or "")
-                row["candidates"] = [{"code": c["code"], "name": c["name"], "product": c["product"],
-                                      "location": c["location"], "unit": short_unit(c["unit"]), "score": sc}
-                                     for sc, c in sugg]
-                row["proxy"] = how  # isic, rule, category or name
-                if sugg:
-                    target, origin = sugg[0][1], "auto"
-                    quality = "good" if sugg[0][0] >= 0.6 else "unsure"
-            else:
-                sugg = index.suggest(d["name"], d["unit"], d["location"])
-                row["candidates"] = [{"code": c["code"], "name": c["name"], "product": c["product"],
-                                      "location": c["location"], "unit": short_unit(c["unit"]), "score": round(sc, 2)}
-                                     for sc, c in sugg]
-                if sugg:
-                    target, origin = sugg[0][1], "auto"
-                    quality = "good" if sugg[0][0] >= 0.6 else "unsure"
-            row["origin"], row["quality"] = origin, quality
-            if target is not None:
-                k_ = (choice or {}).get("factor") if origin in ("user", "file") else None
-                k_ = k_ or factor(d["unit"], target["unit"])
-                per = sectors.money(target["unit"])
-                if k_ is None and per:  # physical amount into money: the price, the user's or the dataset's own
-                    price = (choice or {}).get("price") if origin in ("user", "file") else None
-                    price = price or extra.get(sid, {}).get("price")
-                    row["price"] = price
-                    k_ = price / per if price else None
-                if k_ is None and per:  # the sector is found, but counts only once it has a price
-                    row["problem"] = "price"
-                    row["pending"] = {"code": target["code"], "name": target["name"], "location": target["location"],
-                                      "unit": short_unit(target["unit"])}
-                elif k_ is None:
-                    row["origin"], row["problem"] = "unit", target["unit"]
-                else:
-                    s1 = float(s_b[bgb.prod_row[target["id"]]]) if target["id"] in bgb.prod_row else 0.0
-                    amount_b = float(side_a["d"][k] * k_)
-                    row["match"] = {"code": target["code"], "name": target["name"], "product": target["product"],
-                                    "location": target["location"], "unit": short_unit(target["unit"]), "factor": k_,
-                                    "amount": amount_b, "unit_score": s1}
-                    row["score_b"] = amount_b * s1
+                   "match": None, "origin": cp["origin"], "quality": cp["quality"], "candidates": cp["candidates"]}
+            row.update({x: cp[x] for x in ("proxy", "price", "problem", "pending") if x in cp})
+            target = cp["target"]
+            if cp["k"] is not None:
+                # a waste treatment stored with +1 here and with -1 there: the amount changes its sign
+                k_ = cp["k"] * sign_a[(d["database"], d["code"])] * sign_b[(database, target["code"])]
+                s1 = float(s_b[bgb.prod_row[target["id"]]]) if target["id"] in bgb.prod_row else 0.0
+                amount_b = float(side_a["d"][k] * k_)
+                row["match"] = {"code": target["code"], "name": target["name"], "product": target["product"],
+                                "location": target["location"], "unit": short_unit(target["unit"]), "factor": k_,
+                                "amount": amount_b, "unit_score": s1}
+                row["score_b"] = amount_b * s1
             rows.append(row)
-        # direct emissions of the model's own processes
-        bio_dbs = [n for n, r in models.roles().items() if r == "biosphere"]
-        fmatch = _match_flows({fid: finfo[fid] for fid in side_a["flow_ids"]}, bio_dbs)
+        # direct emissions of the model's own processes, as the flows of the other database's flow list
+        fmatch = flow_counterparts({fid: finfo[fid] for fid in side_a["flow_ids"]}, flow_lists(database))
         cf_b = engine.method_cfs(method_b)
         unit_b = bd.methods[method_b].get("unit")
         direct_b = _direct_by_location(method_b, side_a, fmatch, cf_b)
@@ -552,7 +629,8 @@ def compare(node_id: int, amount: float, method: tuple, project: str, database: 
 
     direct_a = float(side_a["g"] @ side_a["c"]) if len(side_a["g"]) else 0.0
     if direct_b is None:
-        direct_b = sum(float(side_a["g"][k]) * cf_b.get(fmatch[fid], 0.0) for k, fid in enumerate(side_a["flow_ids"]) if fid in fmatch)
+        direct_b = sum(float(side_a["g"][k]) * fmatch[fid][1] * cf_b.get(fmatch[fid][0], 0.0)
+                       for k, fid in enumerate(side_a["flow_ids"]) if fid in fmatch)
     unmatched_flows = [{"name": finfo[fid]["name"], "categories": " / ".join(finfo[fid]["categories"]),
                         "score_a": float(side_a["g"][k] * side_a["c"][k])}
                        for k, fid in enumerate(side_a["flow_ids"]) if fid not in fmatch]

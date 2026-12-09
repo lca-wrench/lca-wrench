@@ -1,6 +1,6 @@
 // Supply chain charts: tree (each visit a node) and Sankey (each process once).
 'use strict';
-import { S, esc, nf, pct, U, t } from './core.js';
+import { S, esc, sci, pct, U, t } from './core.js';
 
 const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 
@@ -15,7 +15,7 @@ export function treeSvg(g) {
     const p = nodes[k.parent], x1 = X(p.depth) + W, y1 = Y(p.y) + H / 2, x2 = X(k.depth), y2 = Y(k.y) + H / 2, mx = (x1 + x2) / 2;
     return `<path class="gedge ${k.share >= 0.25 ? 'hot' : k.share < 0 ? 'neg' : ''}" d="M${x1} ${y1}C${mx} ${y1},${mx} ${y2},${x2} ${y2}" stroke-width="${Math.max(1.5, Math.min(30, Math.abs(k.share) * 30))}"/>`;
   }).join('');
-  const svgNodes = nodes.map(n => `<g class="gnode ${n.depth === 0 ? 'root' : ''} ${n.share >= 0.25 && n.depth > 0 ? 'hot' : ''} ${n.share < 0 ? 'neg' : ''} ${S.gsel === n.i ? 'sel' : ''}" data-act="gsel" data-k="${n.i}" tabindex="0" role="button" aria-label="${esc(n.name)}, ${pct(n.share)}"><title>${esc(n.name)} (${esc(n.location)})</title><rect x="${X(n.depth)}" y="${Y(n.y)}" width="${W}" height="${H}" rx="7"/><text x="${X(n.depth) + 10}" y="${Y(n.y) + 19}" font-size="12.5">${esc(trunc(n.name, 30))}</text><text class="m" x="${X(n.depth) + 10}" y="${Y(n.y) + 37}">${esc(n.location)} · ${nf(n.amount)} ${esc(n.unit)} · ${pct(n.share)}</text></g>`).join('');
+  const svgNodes = nodes.map(n => `<g class="gnode ${n.depth === 0 ? 'root' : ''} ${n.share >= 0.25 && n.depth > 0 ? 'hot' : ''} ${n.share < 0 ? 'neg' : ''} ${S.gsel === n.i ? 'sel' : ''}" data-act="gsel" data-k="${n.i}" tabindex="0" role="button" aria-label="${esc(n.name)}, ${pct(n.share)}"><title>${esc(n.name)} (${esc(n.location)})</title><rect x="${X(n.depth)}" y="${Y(n.y)}" width="${W}" height="${H}" rx="7"/><text x="${X(n.depth) + 10}" y="${Y(n.y) + 19}" font-size="12.5">${esc(trunc(n.name, 30))}</text><text class="m" x="${X(n.depth) + 10}" y="${Y(n.y) + 37}">${esc(n.location)} · ${sci(n.amount)} ${esc(n.unit)} · ${pct(n.share)}</text></g>`).join('');
   return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${t('Lieferketten-Baum')}">${edges}${svgNodes}</svg>`;
 }
 
@@ -54,12 +54,12 @@ export function sankeySvg(sk, mode = 'cum') {
   const paths = links.map(l => {
     const x0 = x(l.s) + NW, x1 = x(l.t), mx = (x0 + x1) / 2;
     const cls = own ? '' : l.value < 0 ? 'neg' : Math.abs(l.value) / tot >= 0.25 ? 'hot' : '';
-    return `<path class="sk-link ${cls}" d="M${x0} ${l.y0}C${mx} ${l.y0},${mx} ${l.y1},${x1} ${l.y1}" stroke-width="${l.w}"><title>${esc(l.s.name)} → ${esc(l.t.name)}: ${nf(l.value)} ${esc(U())} (${pct(l.value / tot)}), ${nf(l.amount)} ${esc(l.s.unit)}</title></path>`;
+    return `<path class="sk-link ${cls}" d="M${x0} ${l.y0}C${mx} ${l.y0},${mx} ${l.y1},${x1} ${l.y1}" stroke-width="${l.w}"><title>${esc(l.s.name)} → ${esc(l.t.name)}: ${sci(l.value)} ${esc(U())} (${pct(l.value / tot)}), ${sci(l.amount)} ${esc(l.s.unit)}</title></path>`;
   }).join('');
   const rects = nodes.map(n => {
     const share = n.v / tot, lx = x(n) + NW + 6, ty = n.y + Math.min(n.h / 2, 14);
     return `<g class="sk-node ${n.layer === 0 ? 'root' : ''} ${share >= 0.25 && n.layer ? 'hot' : ''} ${n.v < 0 ? 'neg' : ''} ${S.sksel === n.key ? 'sel' : ''}" data-act="sksel" data-k="${n.key}" tabindex="0" role="button" aria-label="${esc(n.name)}, ${pct(share)}">
-      <title>${esc(n.name)} (${esc(n.location)})\n${t('kumuliert {v} ({p})', { v: `${nf(n.value)} ${esc(U())}`, p: pct(n.value / tot) })}\n${t('direkt {v} ({p})', { v: `${nf(n.direct)} ${esc(U())}`, p: pct(n.direct / tot) })}</title>
+      <title>${esc(n.name)} (${esc(n.location)})\n${t('kumuliert {v} ({p})', { v: `${sci(n.value)} ${esc(U())}`, p: pct(n.value / tot) })}\n${t('direkt {v} ({p})', { v: `${sci(n.direct)} ${esc(U())}`, p: pct(n.direct / tot) })}</title>
       <rect x="${x(n)}" y="${n.y}" width="${NW}" height="${n.h}" rx="2"/>
       <text x="${lx}" y="${ty}" font-size="12">${esc(trunc(n.name, n.layer === 0 ? 34 : 28))}</text>
       <text class="m" x="${lx}" y="${ty + 14}">${esc(n.location || '')} · ${pct(share)}</text></g>`;

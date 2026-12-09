@@ -8,13 +8,15 @@ the background choice (backgrounds.py) the same model is then calculated on toda
 
 premise needs older numpy, pandas and scipy than LCA Wrench, so it gets an environment of its own next to the app's
 (`.premise-venv`, set up once with uv from `premise-requirements.txt`, with the same Brightway versions as the app,
-about 1 GB) and runs there as a separate process (premise_worker.py). The app stays usable meanwhile. The IAM data
+about 1 GB; brought up to date when that file changes, see outdated) and runs there as a separate process
+(premise_worker.py). The app stays usable meanwhile. The IAM data
 of premise are encrypted; the key is free and comes from the premise authors (see their README). It is passed to
 the worker only, and kept on this computer only when asked for.
 """
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import os
 import re
@@ -172,6 +174,51 @@ def setup_command() -> list[list[str]]:
     return [[tool, "venv", "--allow-existing", "--python", sys.executable, str(ENV_DIR)],
             [tool, "pip", "install", "--python", str(ENV_DIR / ("Scripts/python.exe" if os.name == "nt" else "bin/python")),
              "-r", str(REQUIREMENTS)]]
+
+
+def update_command() -> list[str]:
+    """The command that brings an existing premise environment to the versions of premise-requirements.txt."""
+    return setup_command()[1]
+
+
+def _name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def pins(path: Path | None = None) -> dict[str, str]:
+    """The exact versions premise-requirements.txt asks for: {name: version}, names normalized as pip does."""
+    out = {}
+    for line in (path or REQUIREMENTS).read_text(encoding="utf-8").splitlines():
+        if m := re.fullmatch(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;#]+)\s*(#.*)?", line):
+            out[_name(m[1])] = m[2]
+    return out
+
+
+def _same(have: str | None, want: str) -> bool:
+    if have is None:
+        return False
+    try:
+        from packaging.version import Version
+
+        return Version(have) == Version(want)
+    except Exception:  # noqa: BLE001 - no packaging, or a version it cannot read
+        return have == want
+
+
+def outdated() -> list[str]:
+    """What the premise environment has in other versions than premise-requirements.txt asks for, e.g.
+    ["bw2data 4.7 → 4.8"]. The setup runs only while the environment's Python is missing, so an environment set up by
+    an earlier version of LCA Wrench keeps its packages: the next scenario job brings it up to date first (imports.py).
+    Empty when it is up to date, not set up, or another Python is used (LCA_WRENCH_PREMISE_PYTHON)."""
+    if os.environ.get("LCA_WRENCH_PREMISE_PYTHON") or not env_python().is_file():
+        return []
+    have: dict[str, str] = {}
+    for sp in {p.resolve() for p in (ENV_DIR / "Lib" / "site-packages", *ENV_DIR.glob("lib/python*/site-packages"))
+               if p.is_dir()}:
+        for dist in importlib.metadata.distributions(path=[str(sp)]):
+            if name := dist.metadata.get("Name"):
+                have[_name(name)] = dist.version
+    return [f"{n} {have.get(n, '–')} → {v}" for n, v in pins().items() if not _same(have.get(n), v)]
 
 
 def forget_constants() -> None:

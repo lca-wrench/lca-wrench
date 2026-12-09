@@ -15,6 +15,7 @@ import os
 import re
 import threading
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -27,8 +28,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, opendata, overview, params,
-               reproject, spatial, unit_tables, versions)
+from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, lcia_methods, method_editor,
+               opendata, overview, params, relink, reproject, spatial, unit_tables, versions)
 from . import models as mdl
 from . import service as s
 from . import setups as cs
@@ -85,8 +86,15 @@ async def local_only(request: Request, call_next):
     if host not in ALLOWED_HOSTS:
         return JSONResponse({"detail": _("Nur lokal erreichbar.")}, status_code=403)
     origin = request.headers.get("origin")
-    if request.headers.get("sec-fetch-site") == "cross-site" or (
-            origin and origin != "null" and urlsplit(origin).hostname not in ALLOWED_HOSTS):
+    unsafe = request.method not in ("GET", "HEAD", "OPTIONS")
+    # Origin must be this server itself (scheme, host and port): another local port, e.g. a dev server or another
+    # tool on 127.0.0.1, is another site. "null" (sandboxed frames, file:// pages) may not change anything.
+    foreign = origin and (origin == "null" and unsafe or origin != "null" and (
+        urlsplit(origin).hostname not in ALLOWED_HOSTS or urlsplit(origin).netloc != request.headers.get("host")))
+    # Changes need the UI's own header: a page elsewhere cannot set it without a CORS preflight, which this server
+    # never answers. Covers browsers that send neither Origin nor Sec-Fetch-Site (e.g. Safari before 16.4).
+    if request.headers.get("sec-fetch-site") == "cross-site" or foreign or (
+            unsafe and request.headers.get("x-lca-wrench") != "1"):
         return JSONResponse({"detail": _("Nur lokal erreichbar.")}, status_code=403)
     return await call_next(request)
 
@@ -148,6 +156,13 @@ class CalcIn(ActIn):
     amount: float = Field(1.0, gt=0)
 
 
+class SingleScoreIn(BaseModel):
+    id: str
+    amount: float = Field(1.0, gt=0)
+    set: str  # an id from /api/singlescore/sets
+    weighting: str | None = None  # ReCiPe: another weighting set than the perspective's default
+
+
 class GraphIn(CalcIn):
     cutoff: float = Field(0.01, ge=0, le=0.5)
     depth: int = Field(4, ge=1, le=8)
@@ -207,8 +222,31 @@ class FlowmapIn(BaseModel):
     enabled: bool
 
 
+class ResolutionIn(BaseModel):
+    methods: list[list[str]] = Field(default_factory=list, max_length=5000)
+
+
 class NameIn(BaseModel):
     name: str
+
+
+class DbIn(NameIn):
+    several_products: bool = False  # stored as in the Activity Browser 3
+
+
+class ProductIn(BaseModel):
+    id: str  # the process
+    name: str
+    unit: str = "unit"
+    amount: float = 1.0
+
+
+class PropertyIn(BaseModel):
+    id: str  # a product (set) or the process (add, delete)
+    label: str
+    amount: float = 1.0
+    unit: str = ""
+    normalize: bool = True
 
 
 class ProcessIn(BaseModel):
@@ -234,6 +272,12 @@ class ProcessUpdateIn(BaseModel):
 
 class IdIn(BaseModel):
     id: str
+
+
+class AllocationIn(BaseModel):
+    id: str
+    strategy: str
+    manual: dict[str, float] | None = None  # {product id: share}, for "manual"
 
 
 class ExchangeAddIn(BaseModel):
@@ -310,6 +354,41 @@ class SetupIn(BaseModel):
     old_name: str | None = None
     fus: list[FuIn] = Field(default_factory=list, max_length=60)
     methods: list[list[str]] = Field(default_factory=list, max_length=200)
+
+
+class MethodIn(BaseModel):
+    method: list[str] = Field(..., min_length=1, max_length=12)
+
+
+class MethodFactorsIn(MethodIn):
+    q: str = Field("", max_length=200)
+    offset: int = Field(0, ge=0)
+    limit: int = Field(method_editor.LIMIT, ge=1, le=5000)
+    fu: FuIn | None = None  # a product: its score with this method comes along
+
+
+Location = str | list[str | int] | None  # a code, or a spatial unit [geocollection, id]; None: the normal factor
+
+
+class MethodFactorIn(MethodIn):
+    flow: str
+    location: Location = None
+    factor: float
+
+
+class MethodFactorDeleteIn(MethodIn):
+    flow: str
+    location: Location = None
+    whole: bool = False  # the flow with its factors by location
+
+
+class MethodUpdateIn(MethodIn):
+    name: list[str] | None = Field(None, max_length=12)
+    unit: str | None = Field(None, max_length=120)
+
+
+class MethodExportIn(MethodIn):
+    format: str = Field("csv", pattern="^(csv|xlsx)$")
 
 
 def _method(m: list[str]) -> tuple:
@@ -398,6 +477,36 @@ def post_import_start(body: ImportIn):
     return run(imports.start, body.name, body.source, body.model_dump(exclude={"name", "source"}))
 
 
+@app.post("/api/import/upload")
+async def post_import_upload(request: Request, name: str = ""):
+    """An EXIOBASE file IOT_….zip or a REX file Year_….zip chosen in the browser, as the body. A web page does not
+    get the file's path, so it is streamed into a temporary folder (EXIOBASE 0.6 to 1 GB, REX 4.9 GB) and imported
+    from there: the answer's path goes to /api/import/start (imports.upload_folder)."""
+    fname = Path(name.replace("\\", "/")).name
+    if not fname.lower().endswith(".zip"):
+        raise HTTPException(400, _("Bitte die zip-Datei wählen (EXIOBASE: IOT_….zip, REX: Year_….zip), oder den Pfad "
+                                   "des ausgepackten Ordners eingeben."))
+    try:
+        folder = imports.upload_folder()
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    target, size = folder / fname, 0
+    try:
+        with open(target, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > imports.MAX_UPLOAD:
+                    raise HTTPException(413, _("Die Datei ist zu gross (höchstens {n} MB).",
+                                               n=imports.MAX_UPLOAD // (1024 * 1024)))
+                f.write(chunk)
+        if not await run_in_threadpool(zipfile.is_zipfile, target):
+            raise HTTPException(400, _("«{name}» ist keine zip-Datei.", name=fname))
+    except BaseException:
+        imports.drop_upload(str(target))
+        raise
+    return {"path": str(target), "name": fname, "size": size}
+
+
 @app.get("/api/import/status")
 def get_import_status(id: str | None = None):
     """No lock: answers while the import holds it. Without id: the running import, if any (after a page reload)."""
@@ -482,6 +591,16 @@ def post_activity(body: ActIn):
 
 # ---------- results ----------
 
+@app.get("/api/singlescore/sets")
+def get_singlescore_sets(id: str | None = None):  # noqa: A002 - with a product: does each set cover its flows?
+    return run(s.single_score_sets, id)
+
+
+@app.post("/api/singlescore")
+def post_singlescore(body: SingleScoreIn):
+    return run(s.single_score, body.id, body.amount, body.set, body.weighting)
+
+
 @app.post("/api/calc")
 def post_calc(body: CalcIn):
     return run(s.calculate, body.id, body.amount, _method(body.method))
@@ -495,6 +614,78 @@ def post_graph(body: GraphIn):
 @app.post("/api/sankey")
 def post_sankey(body: SankeyIn):
     return run(s.sankey, body.id, body.amount, _method(body.method), body.cutoff, body.max_nodes)
+
+
+@app.post("/api/methods/resolution")
+def post_methods_resolution(body: ResolutionIn):
+    """The spatial resolution of methods' factors: global, by country, or by spatial unit (regional.resolution)."""
+    return run(s.method_resolutions, [tuple(m) for m in body.methods])
+
+
+# ---------- own impact methods (method_editor.py) ----------
+
+@app.post("/api/methods/factors")
+def post_method_factors(body: MethodFactorsIn):
+    """The factors of a method, filtered and a page of them, with a product's score if asked."""
+    return run(method_editor.factors, _method(body.method), body.q, body.offset, body.limit,
+               body.fu.model_dump() if body.fu else None)
+
+
+@app.post("/api/methods/copy")
+def post_method_copy(body: MethodIn):
+    new = run(method_editor.copy, _method(body.method))
+    return {"method": new, "state": run(s.state)}
+
+
+@app.post("/api/methods/factor")
+def post_method_factor(body: MethodFactorIn):
+    r = run(method_editor.set_factor, _method(body.method), body.flow, body.location, body.factor)
+    return {**r, "state": run(s.state)}
+
+
+@app.post("/api/methods/factor/delete")
+def post_method_factor_delete(body: MethodFactorDeleteIn):
+    r = run(method_editor.remove_factor, _method(body.method), body.flow, body.location, body.whole)
+    return {**r, "state": run(s.state)}
+
+
+@app.post("/api/methods/update")
+def post_method_update(body: MethodUpdateIn):
+    r = run(method_editor.update, _method(body.method), body.name, body.unit)
+    return {**r, "state": run(s.state)}
+
+
+@app.post("/api/methods/delete")
+def post_method_delete(body: MethodIn):
+    r = run(method_editor.delete, _method(body.method))
+    return {**r, "state": run(s.state)}
+
+
+@app.post("/api/methods/export")
+def post_method_export(body: MethodExportIn):
+    return _download(*run(method_editor.export, _method(body.method), body.format))
+
+
+@app.post("/api/methods/import")
+async def post_method_import(request: Request, method: str, mode: str = "replace", name: str = ""):
+    """A factor list (CSV or Excel, the file as the body) into an own method; `method` as JSON."""
+    if int(request.headers.get("content-length") or 0) > method_editor.MAX_BYTES:
+        raise HTTPException(413, _("Die Datei ist zu gross (höchstens 25 MB)."))
+    try:
+        m = json.loads(method)
+    except ValueError:
+        raise HTTPException(400, _("Unbekannte Wirkungsmethode.")) from None
+    if not isinstance(m, list) or not all(isinstance(x, str) for x in m):
+        raise HTTPException(400, _("Unbekannte Wirkungsmethode."))
+    data = await request.body()
+    r = await run_in_threadpool(run, method_editor.import_table, _method(m), data, name, mode)
+    return {**r, "state": await run_in_threadpool(run, s.state)}
+
+
+@app.post("/api/map")
+def post_map(body: CalcIn):
+    """Where the impact of a product arises, by country, for the map of its result (analysis.on_map)."""
+    return run(s.result_map, body.id, body.amount, _method(body.method))
 
 
 @app.post("/api/inventory")
@@ -656,6 +847,18 @@ class CrosswalkConfirmIn(BaseModel):
     pairs: list[dict]
 
 
+class MoveIn(BaseModel):
+    """A model moved to another background database (relink.py): the product's model, with the models it uses."""
+    model: str
+    target: str
+    project: str | None = None  # the project of the comparison: the target must be in the current one
+    together: bool = True
+    id: BigId | None = None  # the product of the comparison, to check the copy against it
+    amount: float = Field(1.0, gt=0)
+    method: list[str] | None = None
+    target_method: list[str] | None = None
+
+
 @app.get("/api/crosswalk/targets")
 def get_crosswalk_targets(project: str):
     return run(crosswalk.targets, project)
@@ -688,6 +891,19 @@ def post_crosswalk_choose(body: CrosswalkChoiceIn):
 @app.post("/api/crosswalk/confirm")
 def post_crosswalk_confirm(body: CrosswalkConfirmIn):
     return {"saved": run(crosswalk.confirm_all, body.source_database, body.target_database, body.pairs)}
+
+
+@app.post("/api/crosswalk/move/plan")
+def post_crosswalk_move_plan(body: MoveIn):
+    return run(relink.plan, body.model, body.target, body.project, body.together)
+
+
+@app.post("/api/crosswalk/move")
+def post_crosswalk_move(body: MoveIn):
+    method = _method(body.method) if body.method else None
+    r = run(relink.move, body.model, body.target, body.project, body.together,
+            int(body.id) if body.id is not None else None, body.amount, method, body.target_method)
+    return {**r, "state": run(s.state)}
 
 
 @app.get("/api/crosswalk/export")
@@ -844,6 +1060,15 @@ def post_opendata_download(body: NameIn):
         raise HTTPException(409, str(e))
 
 
+@app.post("/api/opendata/download-all")
+def post_opendata_download_all():
+    """Download and load every source not loaded yet, one after the other (the layer first), as one job."""
+    try:
+        return {"job": opendata.start_all()}
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
 @app.get("/api/opendata/status")
 def get_opendata_status():
     return {"job": opendata.status()}
@@ -852,6 +1077,27 @@ def get_opendata_status():
 @app.post("/api/glam/write")
 def post_glam_write():
     return {**run(s.write_glam), "state": run(s.state)}
+
+
+# ---------- the common methods of ecoinvent's LCIA implementation, as bw2io ships it (lcia_methods.py) ----------
+
+class FamiliesIn(BaseModel):
+    families: list[str] = Field(..., min_length=1, max_length=100)
+
+
+@app.get("/api/lcia-methods")
+def get_lcia_methods():
+    return run(lcia_methods.catalog)
+
+
+@app.post("/api/lcia-methods/write")
+def post_lcia_methods_write(body: FamiliesIn):
+    return {"written": run(lcia_methods.write, body.families), "state": run(s.state)}
+
+
+@app.post("/api/lcia-methods/remove")
+def post_lcia_methods_remove(body: FamiliesIn):
+    return {"removed": run(lcia_methods.remove, body.families), "state": run(s.state)}
 
 
 @app.post("/api/glam/unload")
@@ -925,8 +1171,8 @@ def get_model_processes(db: str):
 
 
 @app.post("/api/models/db")
-def post_model_db(body: NameIn):
-    run(mdl.create_database, body.name)
+def post_model_db(body: DbIn):
+    run(mdl.create_database, body.name, body.several_products)
     return run(s.state)
 
 
@@ -952,6 +1198,13 @@ def post_model_db_delete(body: NameIn):
     return run(s.state)
 
 
+@app.post("/api/models/db/copy")
+def post_model_db_copy(body: NameIn):
+    """A model as an own model, e.g. one made in the Activity Browser that LCA Wrench only reads."""
+    new = run(mdl.copy_database, body.name)
+    return {"database": new, "state": run(s.state)}
+
+
 @app.post("/api/models/process")
 def post_model_process(body: ProcessIn):
     return {"id": run(mdl.create_process, body.database, body.name, body.unit, body.location, body.product, body.comment,
@@ -966,6 +1219,45 @@ def post_model_copy(body: CopyIn):
 @app.post("/api/models/process/update")
 def post_model_process_update(body: ProcessUpdateIn):
     return {"ok": True, **(run(mdl.update_process, body.id, body.fields) or {})}
+
+
+@app.post("/api/models/product/add")
+def post_product_add(body: ProductIn):
+    return {"id": run(mdl.add_product, body.id, body.name, body.unit, body.amount)}
+
+
+@app.post("/api/models/product/delete")
+def post_product_delete(body: IdIn):
+    run(mdl.delete_product, body.id)
+    return {"ok": True}
+
+
+@app.post("/api/models/property/set")
+def post_property_set(body: PropertyIn):
+    run(mdl.set_property, body.id, body.label, body.amount)
+    return {"ok": True}
+
+
+@app.post("/api/models/property/add")
+def post_property_add(body: PropertyIn):
+    run(mdl.add_property, body.id, body.label, body.unit, body.normalize)
+    return {"ok": True}
+
+
+@app.post("/api/models/property/delete")
+def post_property_delete(body: PropertyIn):
+    run(mdl.remove_property, body.id, body.label)
+    return {"ok": True}
+
+
+@app.post("/api/models/allocation")
+def post_model_allocation(body: AllocationIn):
+    return run(mdl.set_allocation, body.id, body.strategy, body.manual)
+
+
+@app.post("/api/allocation/compare")
+def post_allocation_compare(body: ActIn):
+    return run(s.allocation_compare, body.id, _method(body.method))
 
 
 @app.post("/api/models/process/delete")
@@ -999,8 +1291,10 @@ def post_exchange_delete(body: ExchangeIn):
 
 @app.post("/api/models/undo")
 def post_model_undo(body: JournalUndoIn):
+    method_editor.take_undone()  # what an earlier, failed undo left
     label = run(mdl.undo, body.n)
-    return {"undone": label, "state": run(s.state)}
+    method = method_editor.take_undone()  # an own method's step: the method it left, for the interface to show
+    return {"undone": label, "state": run(s.state), **({"method": method} if method else {})}
 
 
 @app.post("/api/beispiel")

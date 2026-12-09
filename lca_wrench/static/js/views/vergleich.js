@@ -1,6 +1,6 @@
 // Vergleich: products across projects, original against working copy.
 'use strict';
-import { S, esc, nf, U, explain, methodInfo, methodLabel, t } from '../core.js';
+import { S, esc, nf, sci, U, explain, methodInfo, methodLabel, t } from '../core.js';
 
 export function vVergleich() {
   const res = S.cmpRes || [];
@@ -10,7 +10,7 @@ export function vVergleich() {
     ? `<div class="cmp"><span>${esc(S.cmp[i]?.label || r.id)}</span><span class="muted">${esc(r.error)}</span><span></span><button class="iconbtn" data-act="cmp-del" data-k="${i}" aria-label="${t('Entfernen')}">×</button></div>`
     : `<div class="cmp"><span title="${esc(r.project)}">${esc(r.name)} <span class="muted">${esc(r.location)} · ${nf(r.amount)} ${esc(r.unit)}</span><br><span class="chip ${r.copy ? 'hot' : ''}">${esc(r.project)}</span>${r.used && (S.st.background?.options.length || 0) > 1 ? ` <span class="chip ${r.background ? 'acc' : ''}" title="${t('Hintergrunddaten dieser Rechnung (unter Start wählen)')}">${esc(r.used.join(' + '))}</span>` : ''}${coverChip(r)}</span>
       <span class="t"><i class="${r.copy ? 'copy' : ''}" style="width:${r.coverage === 'missing' ? 0 : Math.max(0, Math.abs(r.score) / max * 100)}%"></i></span>
-      <span class="num ${r.coverage === 'missing' ? 'muted' : ''}" style="text-align:right">${r.coverage === 'missing' ? '–' : nf(r.score)}<br><span class="muted" style="font-size:12px">${esc(U())}</span></span>
+      <span class="num ${r.coverage === 'missing' ? 'muted' : ''}" style="text-align:right">${r.coverage === 'missing' ? '–' : sci(r.score)}<br><span class="muted" style="font-size:12px">${esc(U())}</span></span>
       <button class="iconbtn" data-act="cmp-del" data-k="${i}" aria-label="${t('Entfernen')}">×</button></div>`).join('');
   const ch = S.st.changes;
   const changes = S.st.is_copy ? `<section class="card" style="display:flex;flex-direction:column;gap:10px">
