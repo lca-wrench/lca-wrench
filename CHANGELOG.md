@@ -147,6 +147,9 @@ where completed factors no longer apply (see Changed).
 
 - Brightway bw2data 4.8 with deepdiff 8.6.2 (CVE-2025-58367, CVE-2026-33155). LCA Wrench did not use the affected code
   path (bw2data revisions), but the packages shipped the vulnerable version. Results are unchanged.
+- The premise environment (future scenarios, `.premise-venv`) gets bw2data 4.8 and deepdiff 8.6.2 too: it still pinned
+  bw2data 4.7, which brought deepdiff 7.0.1. An environment set up earlier is brought up to date at the start of the
+  next scenario job.
 - Stricter check that requests come from LCA Wrench itself: the full origin including the port must match, and
   changes need the app's own header.
 

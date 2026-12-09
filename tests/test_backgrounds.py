@@ -7,6 +7,8 @@ stand-in with the same interface (tests/fake_premise), EXIOBASE by a 2-region, 2
 
 import json
 import os
+import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -323,6 +325,78 @@ def test_premise_job_keeps_databases_made_meanwhile(world, monkeypatch, tmp_path
             assert all(d in bd.databases for d in mine.values())
     finally:
         _drop(*names, *mine.values())
+        scenarios.forget_constants()
+
+
+def test_premise_environment_has_the_apps_brightway():
+    """What premise-requirements.txt pins and the app's lock has too is the same version: bw2data 4.7 there and 4.8
+    in the app brought deepdiff 7.0.1, with two security issues, into the premise environment."""
+    lock = {}
+    for line in (Path(__file__).resolve().parent.parent / "requirements-lock.txt").read_text(encoding="utf-8").splitlines():
+        if m := re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s\\;]+)", line):
+            lock[re.sub(r"[-_.]+", "-", m[1]).lower()] = m[2]
+    pins = scenarios.pins()
+    shared = sorted(set(pins) & set(lock))
+    assert {"bw2data", "bw2calc", "bw2io", "deepdiff"} <= set(shared)
+    assert {n: pins[n] for n in shared} == {n: lock[n] for n in shared}
+
+
+def test_outdated_premise_environment(tmp_path, monkeypatch):
+    """An environment set up by an earlier LCA Wrench keeps its packages (the setup runs only while its Python is
+    missing): outdated() lists what differs from premise-requirements.txt."""
+    monkeypatch.delenv("LCA_WRENCH_PREMISE_PYTHON", raising=False)
+    monkeypatch.setattr(scenarios, "ENV_DIR", tmp_path / ".premise-venv")
+    assert scenarios.outdated() == []  # not set up
+    py = scenarios.env_python()
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"")
+    site = scenarios.ENV_DIR / ("Lib/site-packages" if os.name == "nt" else "lib/python3.12/site-packages")
+    pins = scenarios.pins()
+
+    def install(versions):
+        shutil.rmtree(site, ignore_errors=True)
+        for name, version in versions.items():
+            info = site / f"{name.replace('-', '_')}-{version}.dist-info"
+            info.mkdir(parents=True)
+            (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding="utf-8")
+
+    install({**pins, "bw2data": "4.7", "deepdiff": "7.0.1"})
+    assert sorted(scenarios.outdated()) == [f"bw2data 4.7 → {pins['bw2data']}", f"deepdiff 7.0.1 → {pins['deepdiff']}"]
+    install({n: v for n, v in pins.items() if n != "premise"})
+    assert scenarios.outdated() == [f"premise – → {pins['premise']}"]
+    install(pins)
+    assert scenarios.outdated() == []
+    install({**pins, "bw2data": "4.7"})
+    monkeypatch.setenv("LCA_WRENCH_PREMISE_PYTHON", sys.executable)  # a Python of one's own: left as it is
+    assert scenarios.outdated() == []
+
+
+def test_premise_job_updates_an_outdated_environment_first(world, monkeypatch, tmp_path):
+    """The next scenario job brings an outdated premise environment up to date before premise runs. If that fails,
+    premise does not run and nothing is written."""
+    monkeypatch.setenv("LCA_WRENCH_PREMISE_PYTHON", sys.executable)
+    monkeypatch.setenv("LCA_WRENCH_PREMISE_PATH", str(Path(__file__).parent / "fake_premise"))
+    monkeypatch.setattr(scenarios, "outdated", lambda: ["bw2data 4.7 → 4.8"])
+    marker = tmp_path / "updated"
+    update = ("import pathlib, sys; pathlib.Path(sys.argv[1]).write_text(sys.argv[2]); "
+              "print('the update says ' + sys.argv[2]); sys.exit(int(sys.argv[2]))")
+    scenarios.forget_constants()
+    names = [scenarios.scenario_name(EI, "remind", "TEST-50", y) for y in (2030, 2050)]
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}) as c:
+            body = {"name": TEST_PROJECT, "source": "premise", "source_db": EI, "model": "remind", "pathway": "TEST-50",
+                    "years": [2050, 2030], "key": "x" * 44}
+            n0 = set(bd.databases)
+            monkeypatch.setattr(scenarios, "update_command", lambda: [sys.executable, "-c", update, str(marker), "1"])
+            st = _wait(c, c.post("/api/import/start", json=body).json())
+            assert st["state"] == "fehler" and "the update says 1" in st["error"], st
+            assert marker.read_text() == "1" and set(bd.databases) == n0
+            monkeypatch.setattr(scenarios, "update_command", lambda: [sys.executable, "-c", update, str(marker), "0"])
+            st = _wait(c, c.post("/api/import/start", json=body).json())
+            assert st["state"] == "fertig", st
+            assert marker.read_text() == "0" and all(n in bd.databases for n in names)
+    finally:
+        _drop(*names)
         scenarios.forget_constants()
 
 

@@ -40,9 +40,10 @@ since then, the fixes of 0.1.1 included. Version, changelog, `CITATION.cff` and 
   all cases within the bounds. 18798a8 gives the values of 4a471b7 in every case: the BAFU data does not take the
   engine's new `LeafLU`. A macOS run of the release commit, as the list above asks, is still open (Linux too, if
   wanted). The macOS report of 0.1.1 never came in; its row is gone, as 0.1.1 was not released.
-- `lca_wrench/premise-requirements.txt` still pins bw2data 4.7 (the app uses 4.8), with deepdiff 7.0.1 in the
-  separate premise environment; see `notes/2026-11-22-bw2data-4.8-fuer-stephan.md`. A decision for Stephan and Kilian:
-  switch to 4.8 and try one real premise run (needs ecoinvent), or keep 4.7 and say so in the release notes.
+- The premise environment: `lca_wrench/premise-requirements.txt` pins bw2data 4.8 and deepdiff 8.6.2 like the app (it
+  had bw2data 4.7, which brought deepdiff 7.0.1; see `notes/2026-11-22-bw2data-4.8-fuer-stephan.md`), and an
+  environment set up earlier is brought up to date at the next scenario job. The pins resolve on Windows, Linux and
+  macOS (uv, Python 3.12). Open: one real premise run with ecoinvent (Stephan), in a test copy of a project.
 - A large release (several products, factors by location, single scores, open data): Stephan's manual test with real
   data, see "Manual tests" in [ci.md](ci.md).
 - Packages from the release commit, the Mac app signed and notarized.

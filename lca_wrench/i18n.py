@@ -143,6 +143,8 @@ EN = {
     "premise einrichten: eigene Python-Umgebung mit premise (einmalig, etwa 1 GB) …": "Setting up premise: its own Python environment (once, about 1 GB) …",
     "premise ist noch nicht eingerichtet.": "premise is not set up yet.",
     "premise liess sich nicht starten. Einzelheiten in lca-wrench.log.": "premise could not be started. Details in lca-wrench.log.",
+    "premise-Umgebung aktualisieren ({what}) …": "Updating premise's environment ({what}) …",
+    "Die premise-Umgebung liess sich nicht aktualisieren: {e}": "premise's environment could not be updated: {e}",
     "premise starten und ecoinvent lesen (mehrere Minuten) …": "Starting premise and reading ecoinvent (several minutes) …",
     "premise {v} kann ecoinvent {ei} nicht verarbeiten (nur {ok}).": "premise {v} cannot process ecoinvent {ei} (only {ok}).",
     "{what} rechnet mit den Verknüpfungen, wie sie gespeichert sind. Die Modelle beziehen hier {n} Inputs aus einem anderen Hintergrund ({dbs}); wähle unter Start die Hintergrunddaten, mit denen die Modelle verknüpft sind, oder verschiebe die Modelle dorthin.": "{what} uses the links as they are stored. Here the models take {n} inputs from another background ({dbs}); under Start, choose the background data the models are linked to, or move the models there.",

@@ -164,7 +164,8 @@ years between 2005 and 2100. Each year becomes a database of its own, for exampl
 - **Own environment:** premise 2.5.2 needs numpy 1.26, pandas 2.x and scipy 1.13, older than LCA Wrench. It therefore
   gets a Python environment of its own next to the app (`.premise-venv`, set up once from the dialog with uv from
   `lca_wrench/premise-requirements.txt`, about 1 GB) with the same Brightway versions as the app, so both read and
-  write the project alike. It runs as a separate process (`lca_wrench/premise_worker.py`); the app stays usable.
+  write the project alike. When a new version of LCA Wrench asks for other versions there, the next scenario job
+  updates the environment first. It runs as a separate process (`lca_wrench/premise_worker.py`); the app stays usable.
 - **Key:** premise's scenario data are encrypted; the premise authors give out the key for free. It goes to the worker
   on stdin (not visible in the process list) and is stored only with "Save the key on this computer"
   (`premise-key.txt` next to `lca-wrench.json`). The scenario data may not be passed on.
