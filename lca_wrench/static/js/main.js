@@ -399,7 +399,15 @@ const A = {
   contrib(k) { S.contrib = k; render(); },
   // the result map's colour scale (mapscale.js): logarithmic, linear or by rank
   mapscale(k) { setMapOpt('scale', k); render(); },
-  gsel(k) { S.gsel = +k; render(); },
+  // a process in the supply chain tree: the tree starts there (a step down); the product itself, or a process
+  // without inputs, is only selected
+  async gsel(k) {
+    const n = S.graph?.nodes[+k]; if (!n) return;
+    if (!n.depth || !n.inputs) { S.gsel = +k; render(); return; }
+    S.gpath = [...S.gpath, { id: n.id, amount: n.amount, name: n.name, location: n.location }];
+    S.gsel = 0; S.graph = null; render(); await loadErgebnis(); render();
+  },
+  async gup(k) { S.gpath = S.gpath.slice(0, +k); S.gsel = null; S.graph = null; render(); await loadErgebnis(); render(); },
   sksel(k) { S.sksel = +k; render(); },
   async 'verify-fu'() {
     S.fuVerify = 'running'; render();

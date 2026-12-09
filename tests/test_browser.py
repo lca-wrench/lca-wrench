@@ -299,6 +299,35 @@ def test_02d_climate_over_time(page):
     expect(row.locator("[data-act=tim-edit]")).to_have_text("sofort")
 
 
+def test_02e_supply_chain_step_down(page):
+    """«Lieferkette» comes right after «Beiträge»; a click on a process lets the tree start there, with the way back
+    above it."""
+    page.click("#rail [data-k=modell]")
+    example = page.locator("#mdbSel option", has_text="Beispiel – E-Bike").first.get_attribute("value")
+    page.select_option("#mdbSel", example)
+    page.locator(".reslist .res", has_text="Fahrt mit dem E-Bike").click()
+    page.click("[data-act=calc-act]")
+    tabs = page.locator("nav.tabs [data-act=tab]")
+    expect(tabs.first).to_have_attribute("data-k", "beitraege")
+    keys = [tabs.nth(i).get_attribute("data-k") for i in range(tabs.count())]
+    assert keys[:3] == ["beitraege", "lieferkette", "karte"], keys
+    page.click("[data-act=tab][data-k=lieferkette]")
+    root = page.locator(".gnode.root")
+    expect(root).to_have_count(1)
+    first = page.locator(".gnode:not(.root)").first
+    name = first.get_attribute("aria-label").rsplit(", ", 1)[0]
+    first.click()
+    path = page.locator(".gpath")
+    expect(path).to_contain_text("des ganzen Ergebnisses")
+    expect(path.locator("[aria-current]")).to_contain_text(name)
+    assert root.get_attribute("aria-label").startswith(name + ", ")
+    expect(page.locator("#main")).to_contain_text("Ausgewählt")
+    path.locator("[data-act=gup][data-k='0']").click()
+    expect(path).to_have_count(0)
+    expect(root).to_have_attribute("aria-label", re.compile(r"^Fahrt mit dem E-Bike, "))
+    page.click("[data-act=tab][data-k=beitraege]")
+
+
 def test_03_setup_result_and_crosscheck(page):
     page.click("#rail [data-k=rechnen]")
     page.locator(".reslist .res").first.click()

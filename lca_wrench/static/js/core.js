@@ -15,7 +15,7 @@ export const S = {
   mc: { n: 500, k: 0, job: null, res: null, sig: null, error: null },
   sens: { j: 0, n: 1000, job: null, res: null, error: null },
   // Ergebnis
-  fu: null, tab: 'beitraege', calc: null, cats: { a: null, b: '', topic: '', res: null }, contrib: 'act', graph: null, cutoff: 0.01, depth: 4, gsel: null,
+  fu: null, tab: 'beitraege', calc: null, cats: { a: null, b: '', topic: '', res: null }, contrib: 'act', graph: null, cutoff: 0.01, depth: 4, gsel: null, gpath: [],
   par: { data: null, adding: null }, formulaFor: null,
   why: null, cw: { project: null, database: null, targets: null, method: '', res: null, running: false, error: null, open: null, q: '', hits: null, view: 'datasets', trace: {} },
   ss: { sets: null, setsKey: null, set: null, picked: false, w: null, res: null, error: null },

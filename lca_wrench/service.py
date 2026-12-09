@@ -944,8 +944,16 @@ def verify(fus: list[dict], methods: list[tuple]) -> dict:
 
 
 def graph(activity_id: int | str, amount: float, method: tuple, cutoff: float = 0.01, depth: int = 4,
-          max_children: int = 5) -> dict:
-    return analysis.tree(models.system_for(activity_id), int(activity_id), amount, tuple(method), cutoff, depth, max_children)
+          max_children: int = 5, root: int | str | None = None, root_amount: float = 1.0) -> dict:
+    """The supply chain of a product as a tree (analysis.tree). With root, a process in that tree, and root_amount,
+    its amount on the branch, the tree starts there, in the product's own system: a step down the supply chain, its
+    shares and the cutoff taken of that process. "of" is then the product's total."""
+    S, method = models.system_for(activity_id), tuple(method)
+    if root is None:
+        return analysis.tree(S, int(activity_id), amount, method, cutoff, depth, max_children)
+    g = analysis.tree(S, int(root), float(root_amount), method, cutoff, depth, max_children)
+    g["of"] = S.score({int(activity_id): float(amount)}, method)
+    return g
 
 
 def sankey(activity_id: int | str, amount: float, method: tuple, cutoff: float = 0.02, max_nodes: int = 40) -> dict:

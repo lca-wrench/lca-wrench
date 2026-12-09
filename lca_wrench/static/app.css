@@ -137,6 +137,9 @@ details.haube[open] summary::before{content:"–"}
 .gnode.root rect{stroke:var(--accent);stroke-width:2}
 .gnode.sel rect{stroke:var(--accent);stroke-width:2.5}
 .gnode:hover rect{stroke:var(--muted)}
+.gwrap svg text.gmore{fill:var(--accent);font-size:20px}
+.gpath{display:flex;flex-direction:column;gap:6px}
+.gpath nav{gap:4px 8px;font-size:14px}
 .gedge{fill:none;stroke:var(--accent);stroke-opacity:.38}
 .gedge.hot{stroke:var(--hot);stroke-opacity:.5}
 

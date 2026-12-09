@@ -166,6 +166,8 @@ class SingleScoreIn(BaseModel):
 class GraphIn(CalcIn):
     cutoff: float = Field(0.01, ge=0, le=0.5)
     depth: int = Field(4, ge=1, le=8)
+    root: str | None = None  # a process in the product's tree: the tree starts there
+    root_amount: float = 1.0  # its amount on that branch (negative for a credit)
 
 
 class SankeyIn(CalcIn):
@@ -620,7 +622,8 @@ def post_calc(body: CalcIn):
 
 @app.post("/api/graph")
 def post_graph(body: GraphIn):
-    return run(s.graph, body.id, body.amount, _method(body.method), body.cutoff, body.depth)
+    return run(s.graph, body.id, body.amount, _method(body.method), body.cutoff, body.depth, root=body.root,
+               root_amount=body.root_amount)
 
 
 @app.post("/api/sankey")

@@ -270,7 +270,9 @@ def tree(S: System, node_id: int, amount: float, method: tuple, cutoff: float = 
         nodes.append({"i": idx, "parent": parent, "nid": int(S.col_ids[col]) if col is not None else int(S.row_ids[row]),
                       "amount": float(amt), "impact": float(imp), "share": float(imp / total) if total else 0.0,
                       "direct": float(amt * d[col] / (S.production[col] or 1.0)) if col is not None else 0.0,
-                      "depth": level})
+                      "depth": level,
+                      # has a supply chain of its own: the tree can start there (a step down)
+                      "inputs": col is not None and next(_inputs(S, col), None) is not None})
         if level >= depth or not total or col is None:
             return
         kids = []

@@ -12,6 +12,14 @@
   undone and kept in the Excel export; background data count in the year of purchase, with the greenhouse gases of
   their supply chain from the factorization the static result uses. Checked against dynamic_characterization called
   directly. New dependency: dynamic_characterization 2.0.1 (with matplotlib).
+- **Supply chain, a step down**: a click on a process in the supply chain tree lets the tree start there, with its
+  amount on that branch; its shares and the cutoff then refer to that process, and the line above the tree gives its
+  share of the whole result. Step by step deeper than the depth chosen; the path back up is above the tree. The
+  product itself, or a process without inputs, is only selected, as before.
+
+### Changed
+
+- Result: the tab "Supply chain" comes right after "Contributions", before "Map".
 
 ## 0.2.0
 

@@ -391,6 +391,18 @@ amounts and factors, "Why different?", versions and other databases, the result 
 calculation, the comparison and the Monte Carlo statistics. Counts, shares, weights, prices and the amount of the product stay as they are; the Excel
 and CSV exports keep every digit.
 
+## Result: supply chain tree, a step down
+
+The tab "Supply chain" (right after "Contributions") shows the product's supply chain as a tree: each path is a branch
+of its own, hidden below the chosen share and cut at the chosen depth. A click on a process lets the tree start there:
+the process with its amount on that branch, so its total is exactly the part it had in the product's tree, calculated
+in the product's own system. The shares and the cutoff then refer to that process, and the line above the tree gives
+its share of the whole result. So one goes down the supply chain step by step, as deep as needed; the path above the
+tree leads back to any step, up to the product. A › at the edge of a box marks a process whose own inputs are not
+shown yet. A click on the product itself, or on a process without inputs, only selects it: below the tree it shows the
+amount, the impact with and without its supply chain, its data sheet, and "As new result" for the full analysis of
+one unit of it. A change to the model, the amount or the product starts the tree at the product again.
+
 ## Sankey definition
 
 A bar in the Sankey shows either the sum up to that activity (everything that passes through it, with its whole supply
