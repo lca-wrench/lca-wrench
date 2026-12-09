@@ -24,12 +24,12 @@ are two interfaces on top of it. A model built in one opens in the others.
 | Explain why two results differ (copy vs original, ecoinvent 3.10 vs 3.11, BAFU vs ecoinvent) | write it yourself | contributions side by side | ✓ "Why different?", "Versions", "Other database": exact splits down the supply chain |
 | Compare many products × methods | `MultiLCA` | ✓ calculation setups | ✓ calculation setups (same format); all categories of one or two methods side by side, or one kind of impact (e.g. climate change) across all methods, for one product |
 | Scenarios (e.g. future electricity mixes, premise) | ✓ datapackages, premise | ✓ scenario difference files | ✓ premise from the app (own environment, one database per year); the same model on today or a scenario by choosing the background, "With every background" in Compare |
-| Several background databases in one project | ✓ | ✓ | ✓ one chosen (inputs taken from the counterpart there) or several combined; databases can be added to an existing project |
-| Input-output data (EXIOBASE), hybrid LCA | ✓ bw2io importer | see its documentation | ✓ EXIOBASE 3 import (download or file), dense solver, models with inputs in euro next to process data |
+| Several background databases in one project | ✓ | ✓ | ✓ one chosen (inputs taken from the counterpart there) or several combined; databases can be added to an existing project; a model moved for good to another background (ecoinvent 3.10 → 3.12, BAFU ↔ ecoinvent, a scenario), as a copy with a preview |
+| Input-output data (EXIOBASE), hybrid LCA | ✓ bw2io importer | see its documentation | ✓ EXIOBASE 3 import (download or file), dense solver, models with inputs in euro next to process data; REX, the resolved EXIOBASE (189 countries, water and land by origin country) |
 | Multifunctional activities, allocation choices | ✓ `multifunctional` package | ✓ supported in version 3 | ✓ the same format (bw_functional): in equal parts, by a property or by hand; every allocation side by side |
 | Regionalized impact assessment (factors by location) | possible, in code | see its documentation | ✓ by country and by spatial unit (watersheds, ecoregions): AWARE, LC-IMPACT, GLAM, particulate matter, land use; the open data downloaded in the app; the result on a map |
-| Single scores (normalization and weighting) | possible, in code | see its documentation | ✓ EF 3.1, ReCiPe 2016 endpoint and UBP, each with its parts by category |
-| Create or edit impact methods | ✓ | ✓ | – uses the methods in the project; adds regionalized ones from open data and tables by spatial unit |
+| Single scores (normalization and weighting) | possible, in code | see its documentation | ✓ EF 3.1, ReCiPe 2016 endpoint, UBP and EPS 2020d, each with its parts by category |
+| Create or edit impact methods | ✓ | ✓ | ✓ in an own copy of a method: factors changed, added or removed (also by country), CSV and Excel; common methods (ReCiPe, UBP, EPS …) written into any project; regionalized ones from open data |
 | Edit background data | ✓ | ✓ | only in a working copy |
 | Uncertainty (Monte Carlo) | ✓ | ✓ | ✓ up to 10,000 coupled iterations |
 | Sensitivity analysis | ✓ any method you code (e.g. SALib) | ✓ global sensitivity analysis | top 10 of the 250 most promising uncertain values: rank correlation, CTV (exact derivatives, all values) and Sobol S₁/S_T with intervals |
