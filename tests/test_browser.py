@@ -307,10 +307,11 @@ def test_02e_supply_chain_step_down(page):
     page.select_option("#mdbSel", example)
     page.locator(".reslist .res", has_text="Fahrt mit dem E-Bike").click()
     page.click("[data-act=calc-act]")
+    # checked by assertions that wait: the tab bar is drawn again once the result is there (counted while it loaded,
+    # the tabs read one by one could lose one on the way, a wait of 60 s on Linux)
     tabs = page.locator("nav.tabs [data-act=tab]")
-    expect(tabs.first).to_have_attribute("data-k", "beitraege")
-    keys = [tabs.nth(i).get_attribute("data-k") for i in range(tabs.count())]
-    assert keys[:3] == ["beitraege", "lieferkette", "karte"], keys
+    for i, k in enumerate(("beitraege", "lieferkette", "karte")):
+        expect(tabs.nth(i)).to_have_attribute("data-k", k)
     page.click("[data-act=tab][data-k=lieferkette]")
     root = page.locator(".gnode.root")
     expect(root).to_have_count(1)
