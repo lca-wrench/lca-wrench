@@ -3,7 +3,8 @@
 The import runs once into its own project `lca-wrench-test-bafu2026` (needs internet on the first run, about 36 MB, then
 the sentier-brightway cache; about a minute) and is deleted afterwards. Checked: the three databases and 25 methods,
 roles in LCA Wrench, unit scores of LCA Wrench's engine against plain bw2calc, an existing install is never
-written to, a failed import job leaves nothing behind, the API.
+written to, a failed import job leaves nothing behind, the API; HESTIA's crops added on top (tests/test_hestia.py has
+the rest of HESTIA on a miniature of BAFU 2026).
 """
 
 import time
@@ -132,3 +133,75 @@ def test_api_offers_and_refuses(imported, monkeypatch):
     assert r.status_code == 400 and "schon Daten" in r.json()["detail"]
     monkeypatch.setattr(bafu2026, "PROJECT", PROJECT)
     assert c.get("/api/state").json()["bafu2026_import"] is False
+
+
+def _closed_refined_score(node, method) -> float:
+    """_refined_score of a new bw2calc LCA, whose matrix files are closed before it returns: an LCA keeps them open
+    while it lives, and Windows cannot delete an open file (the database is removed afterwards, the project at the
+    end)."""
+    lca = bc.LCA({node: 1.0}, method)
+    try:
+        lca.lci()
+        lca.lcia()
+        return _refined_score(lca)
+    finally:
+        engine.close_files(lca)
+
+
+def test_hestia_on_the_real_bafu2026(imported, tmp_path):
+    """A prepared HESTIA file made up from real BAFU 2026 datasets and EF 3.1 flows, as hestia_db.py links them: it
+    is added to the project, counts as background data next to bafu-2026, and LCA Wrench's engine gives bw2calc's
+    result for it."""
+    import gzip
+    import json
+
+    from bw2data.backends.schema import ActivityDataset as AD
+
+    from lca_wrench import models
+
+    s.set_project(PROJECT)
+    name, code = "hestia-test-real", "wheatGrain-made-up|Wheat, grain"
+
+    def proc(n, loc, amount):
+        c, d = next(AD.select(AD.code, AD.data).where((AD.database == "bafu-2026") & (AD.name == n) & (AD.location == loc))
+                    .tuples().iterator())
+        return {"type": "technosphere", "amount": amount, "input": ["bafu-2026", c], "name": n,
+                "product": d.get("reference product"), "unit": d.get("unit"), "location": loc}
+
+    def flow(n, comp, amount):
+        c = next(c for c, d in AD.select(AD.code, AD.data).where((AD.database == "ef-3.1-biosphere") & (AD.name == n))
+                 .tuples() if tuple(d.get("categories") or ()) == comp)
+        return {"type": "biosphere", "amount": amount, "input": ["ef-3.1-biosphere", c]}
+
+    air = ("Emissions", "Emissions to air", "Emissions to non-urban air or from high stacks")
+    data = {f"{name}|{code}": {
+        "name": "Wheat, grain, made up, HESTIA", "location": "FR", "unit": "kilogram", "type": "process",
+        "reference product": "Wheat, grain", "exchanges": [
+            {"type": "production", "amount": 7500.0, "input": [name, code]},
+            proc("Ammonium nitrate, as N, at regional storehouse", "RER", 150.0),
+            proc("Diesel, at regional storage", "RER", 80.0), proc("Electricity mix", "CH", 50.0),
+            flow("Nitrous Oxide", air, 2.5), flow("Ammonia", air, 20.0),
+            flow("Nitrate", ("Emissions", "Emissions to water", "Emissions to fresh water"), 40.0),
+            flow("Arable", ("Land use", "Land occupation"), 10000.0),
+            {"type": "technosphere", "amount": 200.0, "input": [name, code]}]}}
+    path = tmp_path / f"{name}.json.gz"
+    path.write_bytes(gzip.compress(json.dumps(data).encode("utf-8")))
+    job = imports.start(PROJECT, "hestia", {"path": str(path)})
+    while imports.JOBS[job["id"]].state == "läuft":
+        time.sleep(0.2)
+    job = imports.status(job["id"])
+    try:
+        assert job["state"] == "fertig", job
+        roles = engine.database_roles()
+        assert roles[name] == "background" and roles["bafu-2026"] == "background"
+        assert models.system().bg.dbs == ["bafu-2026", name]
+        node = bd.get_node(database=name, code=code)
+        for m in (CLIMATE, ("sentier", "EF v3.1", "Acidification"), ("sentier", "EF v3.1", "Eutrophication marine"),
+                  ("sentier", "EF v3.1", "Land use")):
+            exact = _closed_refined_score(node, m)
+            ours = s.unit_score(node.id, m)
+            assert exact > 0 and abs(ours - exact) <= 1e-9 * exact, (m, ours, exact)
+    finally:
+        if name in bd.databases:
+            s.remove_background(name)
+    assert set(bd.databases) == {"bafu-2026", "ef-3.1-biosphere", "bafu-2026-residual"}

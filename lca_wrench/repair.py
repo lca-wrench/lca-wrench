@@ -9,7 +9,8 @@ themselves are untouched: the activities and exchanges in lci/databases.db, the 
 - backend "iotable" (EXIOBASE) when its exchanges live only in its processed datapackage, else "sqlite"
 - depends: the databases its exchanges come from (iotable: those of the rows of its matrices)
 - number, searchable, modified; sqlite databases are processed again (matrices, geocollections, processed)
-- LCA Wrench's tags: scenario for "<source> <model> <pathway> <year>" (premise), mrio for iotable
+- LCA Wrench's tags: scenario for "<source> <model> <pathway> <year>" (premise), mrio for iotable, background data
+  with HESTIA's licence and citation for "hestia…" linked to bafu-2026 (hestia.py)
 
 Lost are only descriptive fields such as "format". The broken file is kept as databases.json.broken-<time>.
 
@@ -32,6 +33,7 @@ from pathlib import Path
 
 SCENARIO = re.compile(r"^(?P<source>.+) (?P<model>remind|remind-eu|image|message|tiam-ucl|gcam|witch) "
                       r"(?P<pathway>\S+) (?P<year>\d{4})$")
+HESTIA = re.compile(r"^hestia", re.I)
 
 
 def project_dir(name: str) -> Path | None:
@@ -118,6 +120,12 @@ def survey(folder: Path, project: str) -> dict[str, dict]:
         elif m and m["source"] in found:
             info["lca_wrench"] = {"kind": "scenario", "scenario": {
                 "model": m["model"], "pathway": m["pathway"], "year": int(m["year"]), "source": m["source"]}}
+        elif HESTIA.match(name) and "bafu-2026" in info["depends"]:  # HESTIA's crops on BAFU 2026: background data
+            from .hestia import metadata
+
+            meta = metadata(name)
+            info["lca_wrench"] = meta.pop("lca_wrench")
+            info["metadata"] = meta  # its licence and citation
     return found
 
 
@@ -147,7 +155,7 @@ def rebuild(project: str, write: bool = False, drop: tuple[str, ...] = (), out=p
     os.replace(listing, folder / f"databases.json.broken-{now:%Y%m%d-%H%M%S}")
     meta = {name: {"backend": info["backend"], "depends": info["depends"], "number": info["number"],
                    "searchable": True, "modified": now.isoformat(), "dirty": info["backend"] == "sqlite",
-                   **({"lca_wrench": info["lca_wrench"]} if "lca_wrench" in info else {})}
+                   **info.get("metadata", {}), **({"lca_wrench": info["lca_wrench"]} if "lca_wrench" in info else {})}
             for name, info in found.items()}
     for name in drop:  # registered for now, so bw2data removes it completely below
         meta[name]["dirty"] = False

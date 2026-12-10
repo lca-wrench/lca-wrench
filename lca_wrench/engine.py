@@ -91,11 +91,15 @@ def database_roles(model_dbs: set[str] | None = None) -> dict[str, str]:
 
     Background databases are self-contained (they link to no other process
     database). Everything that links into them, plus databases registered as
-    models by this app, is foreground and can be edited live.
+    models by this app, is foreground and can be edited live. Except background
+    data that LCA Wrench added on top of another background (HESTIA's crops on
+    BAFU 2026, marked in its metadata): it stays background as long as it links
+    into background data only.
     """
     model_dbs = set(model_dbs or ())
     project = bd.projects.current
-    key = (project, tuple(sorted(model_dbs)), tuple(sorted((n, tuple(m.get("depends") or ())) for n, m in bd.databases.items())),
+    key = (project, tuple(sorted(model_dbs)),
+           tuple(sorted((n, tuple(m.get("depends") or ()), _marked(m)) for n, m in bd.databases.items())),
            versions(project))
     if key not in _roles_cache:
         if len(_roles_cache) > 50:
@@ -117,12 +121,40 @@ def _database_roles(model_dbs: set[str]) -> dict[str, str]:
         else:
             roles[name] = "?"
     tech = {n for n, r in roles.items() if r in ("?", "model")}
+    marked = {n for n, r in roles.items() if r == "?" and _marked(bd.databases[n])}
+    deps = {n: set(bd.databases[n].get("depends") or ()) - {n} for n in roles}
     for name, r in roles.items():
-        if r != "?":
-            continue
-        deps = set(bd.databases[name].get("depends") or ()) - {name}
-        roles[name] = "model" if deps & tech else "background"
+        if r == "?" and name not in marked:
+            roles[name] = "model" if deps[name] & tech else "background"
+    # background data on top of other background data: a model only if it links into a model, also through another one
+    for name in marked:
+        roles[name] = "background"
+    changed = True
+    while changed:
+        changed = False
+        for name in marked:
+            if roles[name] == "background" and any(roles.get(d) == "model" for d in deps[name]):
+                roles[name], changed = "model", True
     return roles
+
+
+def _marked(meta: dict) -> bool:
+    """Background data LCA Wrench added that links into another background database (hestia.py)."""
+    return bool((meta.get("lca_wrench") or {}).get("background"))
+
+
+def with_bases(dbs, roles: dict) -> list[str]:
+    """`dbs` and the background databases they link into, all the way down: background data on top of another
+    background (HESTIA on BAFU 2026) brings it along. bw2calc puts them into the matrix anyway (it follows `depends`);
+    named, the factors by location know where their activities are, and inputs from them are not looked for elsewhere.
+    Any other background links into flow lists only, so for it nothing changes."""
+    out, todo = set(dbs), list(dbs)
+    while todo:
+        for d in (bd.databases.get(todo.pop()) or {}).get("depends") or ():
+            if d not in out and roles.get(d) == "background":
+                out.add(d)
+                todo.append(d)
+    return sorted(out)
 
 
 # ---------- background ----------
@@ -986,6 +1018,7 @@ def system(model_dbs: set[str] | None = None, active: list[str] | None = None, s
         chosen = sorted(set(active) & set(all_bg)) if active is not None else all_bg
         if not chosen:
             chosen = all_bg
+        chosen = with_bases(chosen, roles)  # HESTIA chosen: BAFU 2026 below it too
         fg_dbs = sorted(n for n, r in roles.items() if r == "model")
         skey = (project, bgv, fgv, tuple(chosen), tuple(fg_dbs), substitute)
         if skey in _systems:
@@ -1024,7 +1057,7 @@ def alone(database: str) -> System:
         if skey in _systems:
             _systems.move_to_end(skey)
             return _systems[skey]
-        bg = _background(project, bgv, [database])
+        bg = _background(project, bgv, with_bases([database], database_roles()))
         return _keep(skey, System(bg, Foreground([], bg)))
 
 

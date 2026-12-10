@@ -28,7 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, i18n, imports, lcia_methods, method_editor,
+from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, hestia, i18n, imports, lcia_methods, method_editor,
                opendata, overview, params, relink, reproject, spatial, unit_tables, versions)
 from . import models as mdl
 from . import service as s
@@ -492,12 +492,16 @@ def post_import_start(body: ImportIn):
 
 
 @app.post("/api/import/upload")
-async def post_import_upload(request: Request, name: str = ""):
-    """An EXIOBASE file IOT_….zip or a REX file Year_….zip chosen in the browser, as the body. A web page does not
-    get the file's path, so it is streamed into a temporary folder (EXIOBASE 0.6 to 1 GB, REX 4.9 GB) and imported
-    from there: the answer's path goes to /api/import/start (imports.upload_folder)."""
+async def post_import_upload(request: Request, name: str = "", source: str = ""):
+    """An EXIOBASE file IOT_….zip or a REX file Year_….zip chosen in the browser, as the body; with source=hestia a
+    prepared HESTIA file (….json.gz). A web page does not get the file's path, so it is streamed into a temporary
+    folder (EXIOBASE 0.6 to 1 GB, REX 4.9 GB) and imported from there: the answer's path goes to /api/import/start
+    (imports.upload_folder)."""
     fname = Path(name.replace("\\", "/")).name
-    if not fname.lower().endswith(".zip"):
+    prepared = source == "hestia"
+    if prepared and not fname.lower().endswith((".json.gz", ".json", ".gz")):
+        raise HTTPException(400, _("Bitte die vorbereitete HESTIA-Datei wählen (….json.gz)."))
+    if not prepared and not fname.lower().endswith(".zip"):
         raise HTTPException(400, _("Bitte die zip-Datei wählen (EXIOBASE: IOT_….zip, REX: Year_….zip), oder den Pfad "
                                    "des ausgepackten Ordners eingeben."))
     try:
@@ -513,7 +517,9 @@ async def post_import_upload(request: Request, name: str = ""):
                     raise HTTPException(413, _("Die Datei ist zu gross (höchstens {n} MB).",
                                                n=imports.MAX_UPLOAD // (1024 * 1024)))
                 f.write(chunk)
-        if not await run_in_threadpool(zipfile.is_zipfile, target):
+        if prepared and not await run_in_threadpool(hestia.looks_like_file, target):
+            raise HTTPException(400, _("«{name}» ist weder gzip noch JSON.", name=fname))
+        if not prepared and not await run_in_threadpool(zipfile.is_zipfile, target):
             raise HTTPException(400, _("«{name}» ist keine zip-Datei.", name=fname))
     except BaseException:
         imports.drop_upload(str(target))

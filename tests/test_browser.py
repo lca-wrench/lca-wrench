@@ -925,6 +925,18 @@ def test_11e_exiobase_file_chosen_in_the_dialog(page, tmp_path):
         shutil.rmtree(copy.parent, ignore_errors=True)
 
 
+def test_11f_hestia_only_with_bafu_2026(page):
+    """HESTIA's crops build on BAFU 2026: in a project without it (the test project has BAFU 2025) the dialog shows
+    HESTIA switched off, with the reason."""
+    page.click("#rail [data-k=start]")
+    page.click("[data-act=add-db]")
+    try:
+        expect(page.locator("input[name=nprjSrc][value=hestia]")).to_be_disabled()
+        expect(page.locator("label.npsrc", has_text="HESTIA")).to_contain_text("Braucht BAFU 2026 in diesem Projekt")
+    finally:
+        page.click("#dlg [data-act=dlg-close]")
+
+
 def test_12_local_fonts_and_no_external_requests(page):
     """The bundled IBM Plex is used, and in all the tests above the page asked nothing from the internet."""
     page.evaluate("document.fonts.ready")

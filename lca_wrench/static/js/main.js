@@ -14,7 +14,7 @@ import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { vMethode, loadMethode, ME_LIMIT } from './views/methode.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { rexYear, openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData, openLcia, exioPick } from './dialogs.js';
+import { rexYear, openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData, openLcia, exioPick, uploadFits } from './dialogs.js';
 import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
@@ -81,6 +81,7 @@ async function followImport(job) {
   await afterProjectChange();
   if (job.source === 'premise') toast(t('Szenarien fertig: {list}. Unter Start als Hintergrund wählen.', { list: (job.result?.databases || []).join(', ') }));
   else if (job.source === 'exiobase') toast(t('EXIOBASE ist da: {n} Sektoren. Unter Start als Hintergrund wählen oder kombinieren.', { n: nf(job.result?.sectors ?? 0) }));
+  else if (job.source === 'hestia') toast(t('HESTIA ist da: {n} Datensätze in «{name}», auf BAFU 2026. Wie BAFU in der Suche und in der automatischen Wahl der Hintergrunddaten.', { n: nf(job.result?.datasets ?? 0), name: job.result?.database || '' }));
   else if (job.source === 'rex') toast(t('REX ist da: {n} Sektoren in {c} Ländern, {m} Methoden (Familie REX). Unter Start als Hintergrund wählen oder kombinieren.', { n: nf(job.result?.sectors ?? 0), c: nf(job.result?.countries ?? 0), m: job.result?.methods ?? 0 }));
   else toast(t('«{name}» ist bereit: {n} Prozesse, {m} Wirkungsmethoden.', { name: job.project, n: nf(job.result?.processes ?? 0), m: job.result?.methods ?? 0 }));
 }
@@ -102,13 +103,16 @@ async function submitNewProject() {
     return;
   }
   const years = String(n.years || '').split(/[^0-9]+/).filter(Boolean).map(Number);
-  // EXIOBASE or REX from a file: the path typed in, else the copy of the file chosen with "Choose file …"
+  // EXIOBASE or REX from a file, or HESTIA's prepared file: the path typed in, else the copy of the file chosen with
+  // "Choose file …" (for this kind of data)
   const table = n.source === 'exiobase' || n.source === 'rex';
   let path = null;
-  if (table && n.exio_mode === 'file') {
-    if (n.upload?.busy && !n.path.trim()) throw new Error(t('Die Datei wird noch kopiert. Bitte warten, bis sie bereit ist.'));
-    path = n.path.trim() || n.upload?.path || null;
-    if (!path) throw new Error(t('Bitte die Datei wählen, oder ihren Pfad oder den des ausgepackten Ordners eingeben.'));
+  if ((table && n.exio_mode === 'file') || n.source === 'hestia') {
+    const up = uploadFits(n) ? n.upload : null;
+    if (up?.busy && !n.path.trim()) throw new Error(t('Die Datei wird noch kopiert. Bitte warten, bis sie bereit ist.'));
+    path = n.path.trim() || up?.path || null;
+    if (!path) throw new Error(n.source === 'hestia' ? t('Bitte die vorbereitete HESTIA-Datei wählen oder ihren Pfad eingeben.')
+      : t('Bitte die Datei wählen, oder ihren Pfad oder den des ausgepackten Ordners eingeben.'));
   }
   const job = await api('/api/import/start', { name: n.target || n.name.trim(), source: n.source, version: n.source === 'exiobase' ? n.exio_version : n.version.trim(), system_model: n.system_model,
     username: n.username || null, password: n.password || null, remember: n.remember, lci_path: n.lci_path.trim() || null, lcia_path: n.lcia_path.trim() || null,
@@ -960,10 +964,12 @@ const A = {
       title, text: pv.text, body: pv.body, ok: t('Kopie anlegen und verschieben'), busy: t('Verschiebe und rechne die Kopie …'),
       run: async () => {
         const r = await api('/api/crosswalk/move', { ...body, id: S.fu.id, amount: S.fu.amount, method: S.method, target_method: c.method ? JSON.parse(c.method) : null });
-        await loadState(r.state); S.mdb = r.database; S.msel = null; S.mact = null; noteUse('db', r.database);
-        await go('modell');  // the new model, with the result of the move over it
+        await loadState(r.state); noteUse('db', r.database);
+        // the new model, with the result of the move over it; a copy of background data (HESTIA) is background data
+        // too: it joins the background databases under Start, the comparison stays open
+        if (!r.background_data) { S.mdb = r.database; S.msel = null; S.mact = null; await go('modell'); }
         const res = moveResult(r);
-        return () => openInfo({ title: t('Modell verschoben'), text: res.text, body: res.body });
+        return () => openInfo({ title: r.background_data ? t('Datenbank verschoben') : t('Modell verschoben'), text: res.text, body: res.body });
       },
     });
   },
@@ -1171,14 +1177,15 @@ document.addEventListener('change', ev => {
           : t('AWARE geladen.') + ' ' + t('AWARE findet in diesem Projekt keine Wasserflüsse (Entnahmen oder Rückgaben von Süsswasser).'));
     }
     else if (el.id === 'exioFile' && S.newp) {
-      // EXIOBASE from a file chosen here: copied to the server (a page does not get its path), with progress
+      // EXIOBASE, REX or HESTIA from a file chosen here: copied to the server (a page does not get its path), with progress
       const f = el.files[0], n = S.newp; el.value = ''; if (!f) return;
-      n.path = ''; n.upload = { name: f.name, size: f.size, p: 0, busy: true };
+      const source = n.source === 'hestia' ? 'hestia' : '';
+      n.path = ''; n.upload = { name: f.name, size: f.size, p: 0, busy: true, source };
       renderDialog();
       const show = () => { const box = $('exioPick'); if (box && S.newp === n) box.innerHTML = exioPick(n); };
       try {
-        const d = await upload(`/api/import/upload?name=${encodeURIComponent(f.name)}`, f, p => { n.upload.p = p; show(); });
-        n.upload = { name: d.name, size: d.size, path: d.path, busy: false };
+        const d = await upload(`/api/import/upload?name=${encodeURIComponent(f.name)}&source=${source}`, f, p => { n.upload.p = p; show(); });
+        n.upload = { name: d.name, size: d.size, path: d.path, busy: false, source };
       } catch (e) { n.upload = null; throw e; } finally { show(); }
     }
     else if (el.id === 'glamFile') {

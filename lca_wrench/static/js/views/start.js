@@ -62,7 +62,8 @@ function dbRows(st) {
 }
 
 // which background databases the calculation uses: one, several combined, or all process data (automatic)
-const kindName = k => ({ lci: t('Prozessdaten'), scenario: t('Szenario (premise)'), mrio: t('Input-Output (EXIOBASE)') })[k] || k;
+const kindName = (k, source) => source === 'hestia' ? t('Prozessdaten auf BAFU 2026')
+  : ({ lci: t('Prozessdaten'), scenario: t('Szenario (premise)'), mrio: t('Input-Output (EXIOBASE)') })[k] || k;
 function backgroundCard() {
   const bg = S.st.background;
   if (!bg || !S.st.databases.some(d => d.role === 'background')) return '';
@@ -77,17 +78,17 @@ function backgroundCard() {
     <h2>${t('Hintergrunddaten für die Rechnung')}</h2>
     <p class="muted">${t('Ein Projekt kann mehrere Hintergrund-Datenbanken haben: BAFU, ecoinvent, Zukunftsszenarien von premise oder EXIOBASE. Mit <b>einer Datenbank</b> rechnen die Modelle auf genau dieser; Inputs aus einer anderen werden durch denselben Datensatz dort ersetzt (z.B. ecoinvent heute → Szenario 2040). <b>Kombiniert</b> rechnet mit mehreren zugleich, etwa ecoinvent für Material und EXIOBASE für Dienstleistungen in Euro (hybride Ökobilanz).')}</p>
     <div class="row" style="gap:16px;flex-wrap:wrap;font-size:14px">${radio('single', t('Eine Datenbank'))}${radio('combined', t('Mehrere kombinieren'))}${radio('auto', t('Automatisch: alle Prozessdaten'))}</div>
-    ${f.mode === 'single' ? `<label class="f" style="max-width:520px">${t('Datenbank')}<select id="bgSingle">${bg.options.map(o => `<option value="${esc(o.name)}" ${o.name === f.single ? 'selected' : ''}>${esc(o.name)} · ${kindName(o.kind)}</option>`).join('')}</select></label>`
-      : f.mode === 'combined' ? `<div class="bggrid">${bg.options.map(o => `<label class="row" style="gap:6px;font-size:14px;flex-wrap:nowrap;align-items:baseline"><input type="checkbox" data-bgdb="${esc(o.name)}" ${f.multi.has(o.name) ? 'checked' : ''}> <span>${esc(o.name)} <span class="muted">· ${kindName(o.kind)}</span></span></label>`).join('')}</div>`
+    ${f.mode === 'single' ? `<label class="f" style="max-width:520px">${t('Datenbank')}<select id="bgSingle">${bg.options.map(o => `<option value="${esc(o.name)}" ${o.name === f.single ? 'selected' : ''}>${esc(o.name)} · ${kindName(o.kind, o.source)}</option>`).join('')}</select></label>`
+      : f.mode === 'combined' ? `<div class="bggrid">${bg.options.map(o => `<label class="row" style="gap:6px;font-size:14px;flex-wrap:nowrap;align-items:baseline"><input type="checkbox" data-bgdb="${esc(o.name)}" ${f.multi.has(o.name) ? 'checked' : ''}> <span>${esc(o.name)} <span class="muted">· ${kindName(o.kind, o.source)}</span></span></label>`).join('')}</div>`
       : `<p class="muted" style="font-size:13.5px">${t('Alle Prozessdaten zusammen, ohne Szenarien und Input-Output-Tabellen (so rechnete LCA Wrench bisher).')}</p>`}
     <div class="row" style="gap:10px;align-items:center"><button class="btn primary" data-act="bg-apply">${t('Übernehmen')}</button>
       <span class="muted" style="font-size:13px">${t('Jetzt gerechnet mit: {list}', { list: fewNames(bg.used) })}</span></div>
     ${notes.length ? `<p class="muted" style="font-size:13px">${notes.join(' ')}</p>` : ''}
     <div class="row" style="gap:12px 28px;align-items:flex-start">
       <div><div class="eyebrow" style="margin:6px 0 8px">${t('Datenbank hinzufügen')}</div>
-        <button class="btn small" data-act="add-db" title="${t('ecoinvent, BAFU 2026, ein Zukunftsszenario (premise), EXIOBASE oder REX: die Auswahl folgt im Dialog')}">${t('Datenbank hinzufügen …')}</button></div>
+        <button class="btn small" data-act="add-db" title="${t('ecoinvent, BAFU 2026, ein Zukunftsszenario (premise), EXIOBASE, REX oder HESTIA: die Auswahl folgt im Dialog')}">${t('Datenbank hinzufügen …')}</button></div>
       ${removable.length ? `<div style="min-width:0"><div class="eyebrow" style="margin:6px 0 8px">${t('Hinzugefügte Datenbank entfernen')}</div>
-        <div class="row" style="gap:8px;flex-wrap:nowrap"><select id="bgRemoveSel" aria-label="${t('Hinzugefügte Datenbank entfernen')}" style="flex:0 1 340px;min-width:0">${removable.map(o => `<option value="${esc(o.name)}">${esc(o.name)} · ${kindName(o.kind)}</option>`).join('')}</select>
+        <div class="row" style="gap:8px;flex-wrap:nowrap"><select id="bgRemoveSel" aria-label="${t('Hinzugefügte Datenbank entfernen')}" style="flex:0 1 340px;min-width:0">${removable.map(o => `<option value="${esc(o.name)}">${esc(o.name)} · ${kindName(o.kind, o.source)}</option>`).join('')}</select>
           <button class="btn small" data-act="bg-remove">${t('Entfernen')}</button></div></div>` : ''}
     </div>
   </section>`;

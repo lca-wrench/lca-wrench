@@ -64,6 +64,17 @@ def system(background: list[str] | None = None) -> engine.System:
     return engine.system(mdbs, ch["databases"], substitute=ch["mode"] != "auto")
 
 
+def system_with(databases) -> engine.System:
+    """The system of the chosen background with these databases calculated as models: background data on top of
+    another background (HESTIA on BAFU 2026) compared with another database or moved there as a model is
+    (crosswalk.py, relink.py), so that what it takes from the database below it is what is matched."""
+    from . import backgrounds
+
+    mdbs = model_databases() | set(databases)
+    ch = backgrounds.choice(engine.database_roles(mdbs))
+    return engine.system(mdbs, ch["databases"], substitute=ch["mode"] != "auto")
+
+
 def system_for(node_id: int | str) -> engine.System:
     """The system to calculate this dataset with.
 
@@ -1306,10 +1317,17 @@ def _apply_undo(u: dict) -> dict[int, int]:
         if u.get("setup") and u["setup"] in bd.calculation_setups:
             del bd.calculation_setups[u["setup"]]
             bd.calculation_setups.serialize()
-        # "names": several made in one step (relink.py), which may use each other
+        # "names": several made in one step (relink.py), which may use each other; "background": those of them that
+        # are background data (a copy of HESTIA moved to another background), removed as Start removes them
         names = [n for n in u.get("names") or [u["name"]] if n in bd.databases]
-        if names:
-            delete_databases(names)
+        added = [n for n in names if n in (u.get("background") or ())]
+        if added:
+            from . import service
+
+            for n in added:
+                service.remove_background(n)
+        if rest := [n for n in names if n not in added]:
+            delete_databases(rest)
         if u.get("project_params"):
             from . import params
             params.drop_unused_project_parameters(u["project_params"])

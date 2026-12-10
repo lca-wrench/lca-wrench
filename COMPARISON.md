@@ -34,7 +34,7 @@ are two interfaces on top of it. A model built in one opens in the others.
 | Edit background data | ✓ | ✓ | only in a working copy |
 | Uncertainty (Monte Carlo) | ✓ | ✓ | ✓ up to 10,000 coupled iterations |
 | Sensitivity analysis | ✓ any method you code (e.g. SALib) | ✓ global sensitivity analysis | top 10 of the 250 most promising uncertain values: rank correlation, CTV (exact derivatives, all values) and Sobol S₁/S_T with intervals |
-| Import ecoinvent, SimaPro CSV, Excel, other formats | ✓ bw2io, all formats | ✓ ecoinvent, Excel and more | ecoinvent, BAFU 2026, premise scenarios and EXIOBASE, into new or existing projects; Excel for own models |
+| Import ecoinvent, SimaPro CSV, Excel, other formats | ✓ bw2io, all formats | ✓ ecoinvent, Excel and more | ecoinvent, BAFU 2026, premise scenarios and EXIOBASE, into new or existing projects; HESTIA's crops by country on BAFU 2026, from a prepared file, every link checked first, movable to another background like a model (after 0.2.0); Excel for own models |
 | Reproducible pipelines, batch runs, papers | ✓ well suited: scripts, notebooks, version control | see its documentation | limited: CSV and Excel export |
 | Teaching, first steps without code | – | ✓ | ✓ guided tour, English and German |
 

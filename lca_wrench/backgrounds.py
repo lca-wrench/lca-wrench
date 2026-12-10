@@ -16,7 +16,8 @@ location around it (DE → RER → GLO → RoW). An input without counterpart ke
 calculation; the result says so. The choice is kept per project in LCA Wrench's own registry, not in the project.
 
 Without a choice: every background database except scenarios and input-output tables, which is how LCA Wrench
-calculated before (a project with BAFU 2025 and 2026 has both).
+calculated before (a project with BAFU 2025 and 2026 has both). Background data on top of another background (HESTIA's
+crops on BAFU 2026, hestia.py) is process data too; whichever way it is chosen, the database below it comes along.
 """
 
 from __future__ import annotations
@@ -94,10 +95,27 @@ def set_choice(mode: str, databases: list[str], roles: dict) -> dict:
     return choice(roles)
 
 
+def _tag(name: str) -> dict:
+    return (bd.databases.get(name) or {}).get("lca_wrench") or {}
+
+
+def on_top(name: str) -> bool:
+    """Background data LCA Wrench added on top of another background (HESTIA's crops on BAFU 2026, hestia.py; also its
+    copy moved to another background), marked in its metadata. It is calculated as background data, and compared
+    with another database or moved there as a model is (crosswalk.py, relink.py)."""
+    return bool(_tag(name).get("background"))
+
+
 def removable(name: str) -> bool:
-    """A database LCA Wrench added itself (premise scenario, EXIOBASE): only those can be removed again in the app.
-    ecoinvent, BAFU and anything from elsewhere stay as they are."""
-    return ((bd.databases.get(name) or {}).get("lca_wrench") or {}).get("kind") in ("scenario", "mrio")
+    """A database LCA Wrench added itself (premise scenario, EXIOBASE, REX, HESTIA): only those can be removed again in
+    the app. ecoinvent, BAFU and anything from elsewhere stay as they are."""
+    return _tag(name).get("kind") in ("scenario", "mrio") or on_top(name)
+
+
+def builds_on(name: str) -> set[str]:
+    """The databases background data on top of another background links into (HESTIA: bafu-2026 and its flows);
+    empty for any other database."""
+    return set((bd.databases.get(name) or {}).get("depends") or ()) - {name} if on_top(name) else set()
 
 
 def forget(name: str) -> None:
@@ -115,9 +133,10 @@ def forget(name: str) -> None:
 def options(roles: dict) -> list[dict]:
     out = []
     for n in _backgrounds(roles):
-        meta = bd.databases.get(n) or {}
-        out.append({"name": n, "kind": kind(n), "scenario": (meta.get("lca_wrench") or {}).get("scenario"),
-                    "removable": removable(n)})
+        tag = _tag(n)
+        out.append({"name": n, "kind": kind(n), "scenario": tag.get("scenario"), "removable": removable(n),
+                    # on top of another background: movable to another one like a model (relink.py)
+                    **({"source": tag.get("source"), "movable": True} if on_top(n) else {})})
     return out
 
 
