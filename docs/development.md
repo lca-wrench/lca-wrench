@@ -23,7 +23,8 @@ Activity Browser can delete or change them.
 
 The browser tests (`tests/test_browser.py`, Playwright) drive the installed Google Chrome and start their own local
 process on port 8795 in the project `lca-wrench-test`. They go through the tour, create the example model, change an
-amount live and undo it, run a calculation setup with cross-check (bw2calc), open result, Sankey and inventory, and
+amount live and undo it, set a timing and open climate over time, go a step down in the supply chain tree, run a
+calculation setup with cross-check (bw2calc), open result, Sankey and inventory, and
 clean up at the end. Any JavaScript error in the browser makes the test fail. On Linux, another Chromium can be used
 with `LCA_WRENCH_CHROME=<path to chrome> ./check.sh`.
 
@@ -37,13 +38,16 @@ texts (`LCA_WRENCH_LANG=de`).
   with a loop, a credit and a biosphere flow known only to the model; supply vector, inventory, contributions, live
   change, undo, copying, write protection, broken models, tree, Sankey, calculation setups in the Activity Browser
   format and the example model.
-- `tests/test_service.py`: unit scores and contributions against bw2calc, working copy.
+- `tests/test_service.py`: unit scores and contributions against bw2calc, working copy, the supply chain tree and a step
+  down in it.
 - `tests/test_api.py`: API flows, write protection, protection against foreign hosts, 64-bit IDs for activities and
   exchanges.
 - `tests/test_safety.py`, `tests/test_older_projects.py`: real projects (conversion only on request, test copy leaves the
   original unchanged, foreign databases protected, undo against changes from outside, start without a project,
   Activity Browser 2 projects).
 - `tests/test_i18n.py`: every text has an English version with the same placeholders; no unused UI entry remains.
+- `tests/test_climate_time.py`: climate over time against a model followed by hand, bw2calc and dynamic_characterization;
+  timing in the data sheet, undo, Excel and the API.
 - Further files cover imports (`ecoinvent_mini.py`, `fake_premise/`), backgrounds, BAFU 2026, completion, crosswalk,
   Excel, parameters, Monte Carlo, versions, "Why different?", external changes and the lock file.
 
@@ -56,6 +60,7 @@ test database.
 lca_wrench/__main__.py   Cross-platform start (python -m lca_wrench)
 lca_wrench/engine.py     Engine: roles of the databases, background (LU cache), foreground, system
 lca_wrench/analysis.py   Contributions, inventory, supply chain tree, Sankey
+lca_wrench/climate_time.py Climate over time: greenhouse gases per year with the models' timing, AR6 forcing, dynamic GWP
 lca_wrench/completion.py Completed factors for sub-compartments, factor status per inventory flow
 lca_wrench/flowmap.py    Flow mapping between lists of elementary flows, method coverage
 lca_wrench/models.py     Editing your own models, history and undo, data sheet

@@ -36,9 +36,9 @@ from bw2data.project import ProjectDataset
 from bw2data.serialization import JsonWrapper
 from bw_processing import safe_filename
 
-from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, functional, geocode,
-               glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry, repair, setups,
-               spatial, unit_tables)
+from . import (analysis, backgrounds, bafu2026, beispiel, climate_time, completion, engine, factor_files, flowmap,
+               functional, geocode, glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry,
+               repair, setups, spatial, unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -944,8 +944,16 @@ def verify(fus: list[dict], methods: list[tuple]) -> dict:
 
 
 def graph(activity_id: int | str, amount: float, method: tuple, cutoff: float = 0.01, depth: int = 4,
-          max_children: int = 5) -> dict:
-    return analysis.tree(models.system_for(activity_id), int(activity_id), amount, tuple(method), cutoff, depth, max_children)
+          max_children: int = 5, root: int | str | None = None, root_amount: float = 1.0) -> dict:
+    """The supply chain of a product as a tree (analysis.tree). With root, a process in that tree, and root_amount,
+    its amount on the branch, the tree starts there, in the product's own system: a step down the supply chain, its
+    shares and the cutoff taken of that process. "of" is then the product's total."""
+    S, method = models.system_for(activity_id), tuple(method)
+    if root is None:
+        return analysis.tree(S, int(activity_id), amount, method, cutoff, depth, max_children)
+    g = analysis.tree(S, int(root), float(root_amount), method, cutoff, depth, max_children)
+    g["of"] = S.score({int(activity_id): float(amount)}, method)
+    return g
 
 
 def sankey(activity_id: int | str, amount: float, method: tuple, cutoff: float = 0.02, max_nodes: int = 40) -> dict:
@@ -966,6 +974,19 @@ def result_map(activity_id: int | str, amount: float, method: tuple) -> dict:
 def inventory(activity_id: int | str, amount: float, method: tuple | None = None) -> list[dict]:
     method = tuple(method) if method and tuple(method) in bd.methods else None
     return analysis.inventory(models.system_for(activity_id), int(activity_id), amount, method)
+
+
+def climate_over_time(activity_id: int | str, amount: float, method: tuple, horizon: int = 100, fixed: bool = True,
+                      start_year: int | None = None) -> dict:
+    """Radiative forcing over the years and dynamic GWP of a product, with the timing of the models' exchanges
+    (climate_time.py), next to the static result of the climate method."""
+    method = tuple(method)
+    if not climate_time.is_climate_method(method):
+        raise ValueError(_("Klima über Zeit braucht eine Klimamethode in kg CO2-eq."))
+    S = models.system_for(activity_id)
+    out = climate_time.calculate(S, {int(activity_id): float(amount)}, method, horizon, fixed, start_year)
+    out["method_unit"] = short_unit(bd.methods[method].get("unit"))
+    return out
 
 
 # ---------- working copies: changing background data ----------

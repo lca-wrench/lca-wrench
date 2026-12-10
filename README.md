@@ -6,7 +6,8 @@
 
 LCA Wrench is a local web interface for [Brightway](https://docs.brightway.dev) 2.5 with its own calculation engine
 (Python 3.12, FastAPI, plain JavaScript). It builds product models, calculates several products and methods at once,
-and shows results as contributions, Sankey diagram, supply chain tree and inventory. It runs in the browser on the
+and shows results as contributions, supply chain tree, map, climate over time, Sankey diagram and inventory. It runs
+in the browser on the
 local computer only (127.0.0.1) and works on ordinary Brightway projects, so models and calculation setups can be
 opened in the [Activity Browser](https://github.com/LCA-ActivityBrowser/activity-browser) as well. Version 0.2.0.
 
@@ -70,7 +71,8 @@ Options: `python -m lca_wrench --port 8790 --no-browser`. `./start.sh` still wor
 | Several products | Processes with several products as the Activity Browser 3 stores them: allocation in equal parts, by a product property (mass, price …) or by hand, every allocation compared side by side ([docs](docs/features.md#several-products-and-allocation)) |
 | Parameters | Project, model and activity parameters with formulas, stored as in the Activity Browser ([docs](docs/features.md#parameters-and-formulas)) |
 | Calculate | Calculation setups with several products × methods, stored in the Activity Browser format; cross-check with bw2calc; export as Excel or CSV |
-| Result | Contributions by activity, flow or location; a [map by country](docs/features.md#factors-by-location-regionalized-impact-assessment) with a colour scale tuned to find the hot spots; all categories of one or two methods, or one kind of impact across methods; Sankey; supply chain tree; inventory with filter and CSV; environmental profile in UBP; Excel/CSV export. Another method or impact category is chosen in the result's head and calculated right away; results are in scientific notation (1.23E-04) |
+| Result | Contributions by activity, flow or location; a [supply chain tree](docs/features.md#result-supply-chain-tree-a-step-down) that goes a step down with a click on a process; a [map by country](docs/features.md#factors-by-location-regionalized-impact-assessment) with a colour scale tuned to find the hot spots; all categories of one or two methods, or one kind of impact across methods; Sankey; inventory with filter and CSV; environmental profile in UBP; Excel/CSV export. Another method or impact category is chosen in the result's head and calculated right away; results are in scientific notation (1.23E-04) |
+| Climate over time | Greenhouse gases in the year they are emitted: timing (delay, duration in years) for inputs and emissions of own models, radiative forcing per year, cumulative forcing and dynamic GWP up to a fixed end year or per emission, next to the static result (IPCC AR6, dynamic_characterization; [docs](docs/features.md#climate-over-time-dynamic-characterization)) |
 | Single scores | EF 3.1 normalized and weighted (mPt), ReCiPe 2016 endpoint points with the Eco-indicator 99 weighting sets (I/I, H/A, H/H, E/E), total UBP of Ecological Scarcity 2021, EPS 2020d in euro; each category's weighted share ([docs](docs/features.md#single-scores)) |
 | Common methods | ReCiPe 2016, Ecological Scarcity 2021, EPS 2020d, IMPACT 2002+, CML, USEtox and more (ecoinvent's implementation shipped with bw2io) written into any project, also onto BAFU 2026's EF 3.1 flows ([docs](docs/flow-mapping.md#common-methods-written-into-a-project)) |
 | Compare | Products across projects, for example original against working copy; calculation on every background database or scenario |

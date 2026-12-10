@@ -137,6 +137,9 @@ details.haube[open] summary::before{content:"–"}
 .gnode.root rect{stroke:var(--accent);stroke-width:2}
 .gnode.sel rect{stroke:var(--accent);stroke-width:2.5}
 .gnode:hover rect{stroke:var(--muted)}
+.gwrap svg text.gmore{fill:var(--accent);font-size:20px}
+.gpath{display:flex;flex-direction:column;gap:6px}
+.gpath nav{gap:4px 8px;font-size:14px}
 .gedge{fill:none;stroke:var(--accent);stroke-opacity:.38}
 .gedge.hot{stroke:var(--hot);stroke-opacity:.5}
 
@@ -346,6 +349,24 @@ input[type=password]{background:var(--surface);border:1px solid var(--line);bord
 .mc-ref{fill:var(--hot)}
 .mc-cell.mc-yes{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
 .mc-cell.mc-no{background:var(--hot-soft);color:var(--hot);font-weight:600}
+
+/* Klima über Zeit: one colour per gas family */
+.ct-f-CO2{--ct:var(--c1)} .ct-f-CH4{--ct:var(--c4)} .ct-f-N2O{--ct:var(--c5)} .ct-f-other{--ct:var(--c2)} .ct-total{--ct:var(--fg)}
+.ctchart rect[class^="ct-f-"]{fill:var(--ct)}
+.ctchart path.ct-line{fill:none;stroke:var(--ct);stroke-width:1.8;stroke-linejoin:round}
+.ctchart path.ct-total{stroke-width:2.4}
+.ctchart .ct-grid{stroke:var(--line);stroke-width:1}
+.ctchart .ct-zero{stroke:var(--muted);stroke-width:1}
+.ctchart .ct-end{stroke:var(--hot);stroke-width:1.5;stroke-dasharray:5 4}
+.ctchart .ct-hit{fill:transparent}
+.ctchart .ct-hit:hover{fill:var(--fg);fill-opacity:.06}
+.ctkey{gap:14px;font-size:13px;color:var(--muted)}
+.ctkey span{display:inline-flex;align-items:center;gap:6px}
+.ctkey i{display:inline-block;width:14px;height:4px;border-radius:2px;background:var(--ct)}
+.ctdot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ct);margin-right:7px}
+.ctkpis{gap:12px 28px;align-items:flex-end}
+.ctkpi .kpi .big{font-size:24px}
+.ctkpi.main .kpi .big{font-size:34px}
 
 /* ---------- polish (English option) ---------- */
 .topbtns{display:flex;flex-wrap:wrap;gap:8px}

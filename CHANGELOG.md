@@ -59,6 +59,18 @@ where completed factors no longer apply (see Changed).
   A family the project has from elsewhere is not offered; written families can be removed again.
 - **Result**: method and impact category can be changed in the head of the result. Results are written in scientific
   notation (1.23E-04).
+- **Climate over time**: a new tab in Result keeps every greenhouse gas in the year it is emitted and characterizes
+  it with the IPCC AR6 functions of dynamic_characterization (Levasseur et al. 2010): radiative forcing per year by gas,
+  cumulative forcing and the dynamic GWP for a chosen horizon, up to a fixed end year or per emission, next to the
+  static result of a climate method. Inputs and emissions of own models get a timing in the data sheet (column
+  "Timing": a delay and a duration in years, e.g. use over 20 years, end of life after 50), as a step that can be
+  undone and kept in the Excel export; background data count in the year of purchase, with the greenhouse gases of
+  their supply chain from the factorization the static result uses. Checked against dynamic_characterization called
+  directly. New dependency: dynamic_characterization 2.0.1 (with matplotlib).
+- **Supply chain, a step down**: a click on a process in the supply chain tree lets the tree start there, with its
+  amount on that branch; its shares and the cutoff then refer to that process, and the line above the tree gives its
+  share of the whole result. Step by step deeper than the depth chosen; the path back up is above the tree. The
+  product itself, or a process without inputs, is only selected, as before.
 - **Other database**: scenarios and EXIOBASE are scored on their own data, EXIOBASE with proxy sectors; the same name,
   product, location and unit count as a sure match.
 - **Move a model to another background**: in "Other database", "Move model to this background …" relinks a model's
@@ -104,6 +116,7 @@ where completed factors no longer apply (see Changed).
   methods) are no longer completed, so their results match the method again.
 - Start page: "New project" sits under the introduction, beside the current project; the box comparing the app with
   the Activity Browser is gone.
+- Result: the tab "Supply chain" comes right after "Contributions", before "Map".
 
 ### Fixes
 

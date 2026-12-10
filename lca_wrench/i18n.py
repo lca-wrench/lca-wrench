@@ -525,4 +525,17 @@ EN = {
         "No line of the file matches a biosphere flow of this project; nothing changed ({lines}).",
     "{n} Faktoren aus «{file}» in «{method}» übernommen": "{n} factors from “{file}” taken into “{method}”",
     "Unbekannte Wirkungsmethode.": "Unknown impact assessment method.",
+    # climate over time (climate_time.py)
+    "Klima über Zeit braucht eine Klimamethode in kg CO2-eq.": "Climate over time needs a climate method in kg CO2-eq.",
+    "Der Zeithorizont muss zwischen 1 und {n} Jahren liegen.": "The time horizon must be between 1 and {n} years.",
+    "Mit den Zeitpunkten ist das Modell nicht lösbar: in einem Jahr heben sich die Produktionsmengen auf.":
+        "With the timing the model cannot be solved: in one year the production amounts cancel each other out.",
+    "Die Modelle wurden {n} Jahre weit verfolgt; ein Kreislauf mit Verzögerung läuft noch weiter.":
+        "The models were followed for {n} years; a loop with a delay goes on beyond that.",
+    "Ohne Angabe der Herkunft als fossiles Methan gerechnet: {names}.":
+        "Counted as fossil methane, as the origin is not stated: {names}.",
+    "Der Referenzfluss hat keinen eigenen Zeitpunkt: er ist der Prozess selbst.":
+        "The reference flow has no timing of its own: it is the process itself.",
+    "Verzögerung und Dauer sind ganze Jahre von 0 bis {n}.": "Delay and duration are whole years from 0 to {n}.",
+    "Zeitpunkt von «{input}» in «{name}» geändert": "Timing of “{input}” in “{name}” changed",
 }
