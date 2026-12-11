@@ -142,7 +142,8 @@ def options() -> dict:
             "premise_setup": scenarios.uv() is not None,
             "biospheres": sorted((n for n, r in roles.items() if r == "biosphere"), key=lambda n: -len(bd.Database(n))),
             "databases": sorted(bd.databases),
-            "hestia": hestia.ready()})  # BAFU 2026 in the open project, which HESTIA's crops build on
+            "hestia": hestia.ready(),  # BAFU 2026 in the open project, which HESTIA's crops build on
+            "hestia_links": hestia.link_targets()})  # or a background HESTIA can be linked to instead (ecoinvent)
     finally:
         s.LOCK.release()
     return out
@@ -200,7 +201,7 @@ def start(name: str, source: str, opts: dict) -> dict:
     if source in EXTERNAL:
         return _start_external(name, source, opts)
     if source == "hestia":
-        opts = {**opts, "path": _hestia_path(opts)}
+        opts = {**opts, "path": _hestia_path(opts), "link": (opts.get("link") or "").strip() or None}
     if add and source.startswith("ecoinvent"):
         db = ecoinvent.database_name(opts.get("version", ""), opts.get("system_model", ""))
         if db in bd.databases:
@@ -252,7 +253,7 @@ def _run(job: Job, opts: dict) -> None:
                 phase(msg("BAFU 2026 laden und schreiben (etwa eine Minute) …"))
                 info = bafu2026.install(name)
             elif job.source == "hestia":
-                info = hestia.install(opts["path"], phase)
+                info = hestia.install(opts["path"], phase, opts.get("link"))
             elif job.source == "ecoinvent-account":
                 info = ecoinvent.install_remote(opts["version"], opts["system_model"], opts.get("username"),
                                                 opts.get("password"), bool(opts.get("remember")), phase,
@@ -284,14 +285,19 @@ def _run(job: Job, opts: dict) -> None:
 
 def _hestia_path(opts: dict) -> str:
     """The prepared HESTIA file to add to the open project, checked as far as it can be at once: it exists, and the
-    project has BAFU 2026, which HESTIA builds on (the links themselves are checked by the job, hestia.check)."""
+    project has BAFU 2026, which HESTIA builds on, or (with "link") the background a shipped link table puts it onto
+    (the links themselves are checked by the job, hestia.check)."""
     # a path copied with its quotes (Windows "Copy as path", or by hand) is still the path
     path = (opts.get("path") or "").strip().strip("\"'").strip()
     if not path:
         raise ValueError(_("Bitte die vorbereitete HESTIA-Datei wählen oder ihren Pfad eingeben (….json.gz)."))
     if not Path(path).expanduser().is_file():
         raise ValueError(_("Datei nicht gefunden: {path}", path=path))
-    hestia.require_base()
+    link = (opts.get("link") or "").strip()
+    if link:
+        hestia.require_target(link)
+    else:
+        hestia.require_base()
     return path
 
 

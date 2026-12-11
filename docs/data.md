@@ -296,7 +296,7 @@ workforce, blue water consumption and land use. The labels (countries with ISO c
 
 ## HESTIA: crops on BAFU 2026
 
-"Add a database", **HESTIA: crops by country**, offered when the open project has BAFU 2026:
+"Add a database", **HESTIA: crops by country**, offered when the open project has BAFU 2026 (or ecoinvent 3.13, below):
 [HESTIA](https://www.hestia.earth) (University of Oxford) publishes aggregated agri-food life cycle data under
 CC BY 4.0 in the public bucket `s3://hestia-aggregated-data`
 ([Registry of Open Data on AWS](https://registry.opendata.aws/hestia-aggregated-data/); a release arrives there 182
@@ -334,6 +334,27 @@ BAFU 2026 (`lca_wrench/hestia.py`).
   ("For inputs without a counterpart, also calculated with: …").
 - **Removing:** under Start, "Remove an added database", like premise scenarios and EXIOBASE; refused while a model
   uses it.
+- **Linked to ecoinvent 3.13 instead:** in a project with ecoinvent 3.13 cut-off as Brightway imports it
+  (`ecoinvent-3.13-cutoff` and `ecoinvent-3.13-biosphere`), the dialog offers HESTIA too, with "Link to". LCA Wrench
+  ships a link table for the 2026-04-30 file (`lca_wrench/data/hestia/links-ecoinvent-3.13-cutoff.json`, for that file
+  only, known by its checksum; its README says how it was made). By codes only, it names for each of the 67 BAFU
+  inputs the ecoinvent dataset for the HESTIA dataset's country (else the smallest region around it that has the
+  product, else RoW, else GLO; 812 links) with the factor between their units (natural gas MJ → m3), and for each
+  EF 3.1 flow the ecoinvent flow (670 of 730). The import writes `hestia-2026-04-30 [ecoinvent-3.13-cutoff]`: the
+  inputs from the user's ecoinvent (amounts times the factor, their spread along), the emissions as ecoinvent flows,
+  and the links within HESTIA to the new database. The 60 flows without a counterpart (pesticides, co-formulants and
+  fertiliser salts ecoinvent's flow list lacks in that compartment, 7 % of the emission exchanges) are left out,
+  counted in the message and in `changes`. **On-farm water** (irrigation, water taken from rivers, lakes and the
+  ground) is booked as ecoinvent books water: the water taken, plus 60 % of it as water to air (evaporated) and 40 %
+  as water back to where it came from. ecoinvent's water use methods count what evaporates, so without this the
+  on-farm water would count as no water use; EF 3.1 on BAFU 2026 counts all water taken. The 60 % is an assumption
+  of the authors for irrigation, not a figure of HESTIA; it is named in the dialog, in each added exchange's comment
+  and in `changes`, and `lca_wrench/data/hestia/README.md` says how to make the table with another share. With LCA
+  Wrench's regionalized water use (AWARE by watershed, [features.md](features.md#factors-by-location-regionalized-impact-assessment)), the evaporated water gets the
+  factor of the HESTIA dataset's country. It is background data on top of ecoinvent, like HESTIA on BAFU 2026, and
+  needs no BAFU 2026. Another file, or a project without both ecoinvent databases, is refused, writing nothing. The
+  table holds no ecoinvent data (no names, amounts or results); the authors made it with their licensed ecoinvent.
+  The database it makes, and its results, stay on the user's computer (ecoinvent's EULA).
 - **On another background (ecoinvent, for example):** HESTIA moves like a model, with "Other database" and "Move to
   this background" ([features.md](features.md#other-database-the-same-product-with-another-background-database)), in a
   project that has BAFU 2026, HESTIA and the other database. "Other database" compares a HESTIA product as a model's
@@ -358,10 +379,12 @@ BAFU 2026 (`lca_wrench/hestia.py`).
   a job and through the API (with the file chosen in the browser), metadata, the roles of HESTIA and of databases
   around it, the automatic, single and combined choices, search, scores by hand and against bw2calc, the refusals (no
   BAFU 2026, links that do not fit, not a prepared file, a database that exists), a failed write leaves nothing,
-  removal, repair.py, and the move onto a made-up second background with a flow list of its own (two inputs by
+  removal, repair.py, the move onto a made-up second background with a flow list of its own (two inputs by
   name, product, location and unit, a suggestion that stays, one emission into the other flow list; the copy's score
-  by hand, undo). `tests/test_bafu2026.py`: a made-up file on the real BAFU 2026, against bw2calc.
-  `tests/test_browser.py`: the dialog offers HESTIA only in a project with BAFU 2026. The real file of 2026-04-30 was
+  by hand, undo), and the link onto that background by a made-up table (a factor, flows left out and counted, the
+  score by hand, another file refused by its checksum). `tests/test_bafu2026.py`: a made-up file on the real BAFU 2026, against bw2calc.
+  `tests/test_browser.py`: the dialog offers HESTIA only in a project with BAFU 2026 (or a background a link table
+  leads to). The real file of 2026-04-30 was
   imported through the dialog into a project made by LCA Wrench's BAFU 2026 import (about 20 s); LCA Wrench's results
   for all 684 datasets in eight EF 3.1 categories equal the scores the preparing pipeline computed with bw2calc (to
   10⁻¹²).

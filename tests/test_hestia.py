@@ -382,6 +382,91 @@ def test_moved_to_another_background_like_a_model(imported):
     assert models.roles() == {BAFU: "background", DB: "background", BIO: "biosphere", RESIDUAL: "biosphere"}
 
 
+def test_linked_onto_another_background(imported, tmp_path, monkeypatch):
+    """With a link table (made up here, for the made-up file), HESTIA is written onto another background instead of
+    BAFU 2026: each input to the dataset there for the HESTIA dataset's place, times the table's factor; EF 3.1 flows
+    to the other flow list; flows without a counterpart left out and counted. It is background data on top of it."""
+    path = _file(tmp_path / "hestia-2026-04-30.json.gz", _hestia())
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    links = tmp_path / "links"
+    links.mkdir()
+    table = {"format": hestia.LINK_FORMAT, "file": path.name, "file_sha256": sha,
+             "source": {"database": BAFU, "biosphere": BIO}, "target": {"database": OTHER, "biosphere": OTHER_BIO},
+             "inputs": {"an-rer": {"factor": 1.0, "by_location": {"FR": "o-urea"}},
+                        "diesel-rer": {"factor": 1.0, "by_location": {"FR": "o-diesel"}},
+                        "elec-ch": {"factor": 2.0, "by_location": {"FR": "o-elec"}}},
+             "flows": {"n2o": "dinitrogen-monoxide", "co2-fossil": "co2"}, "unlinked_flows": ["no3", "arable"],
+             # made up: the fossil CO2 once more as a hundredth of nitrous oxide (for ecoinvent: water taken, also
+             # as evaporation and return)
+             "also": {"co2-fossil": [{"flow": "dinitrogen-monoxide", "factor": 0.01, "comment": "a made-up share"}]},
+             "also_note": "A made-up share."}
+    (links / f"links-{OTHER}.json").write_text(json.dumps(table), encoding="utf-8")
+    (links / "links-broken.json").write_text("{not json", encoding="utf-8")  # skipped
+    monkeypatch.setattr(hestia, "LINKS", links)
+    linked = f"{DB} [{OTHER}]"
+    try:
+        assert hestia.link_targets() == []  # the target is not in the project yet
+        with pytest.raises(ValueError, match="fehlt Other LCI"):
+            imports.start(PROJECT, "hestia", {"path": str(path), "link": OTHER})
+        with pytest.raises(ValueError, match="keine Verknüpfung von HESTIA mit «nowhere»"):
+            imports.start(PROJECT, "hestia", {"path": str(path), "link": "nowhere"})
+        _other_background()
+        assert hestia.link_targets() == [OTHER]
+        st = _job({"path": str(path), "link": OTHER})
+        assert st["state"] == "fertig", st
+        r = st["result"]
+        assert (r["database"], r["linked_to"], r["left_out_flows"], r["left_out_exchanges"]) == (linked, OTHER, 2, 2)
+        assert (r["links_bafu"], r["links_flows"], r["links_own"], r["added_exchanges"]) == (4, 3, 4, 1)
+        meta = bd.databases[linked]
+        assert sorted(meta["depends"]) == [OTHER, OTHER_BIO] and meta["license"] == "CC BY 4.0"
+        assert meta["lca_wrench"]["linked"] == {"target": OTHER, "table": f"links-{OTHER}.json", "left_out_flows": 2,
+                                                "left_out_exchanges": 2, "added_exchanges": 1,
+                                                "note": "A made-up share."}
+        assert OTHER in meta["changes"] and "A made-up share." in meta["changes"]
+        assert meta["lca_wrench"]["background"] is True
+        assert models.roles()[linked] == "background" and backgrounds.removable(linked)
+        grain, flour = _node(GRAIN, linked), _node(FLOUR, linked)
+        assert {(e.input.key, e["amount"]) for e in grain.technosphere()} == {
+            ((linked, GRAIN), 200.0), ((OTHER, "o-urea"), 150.0), ((OTHER, "o-diesel"), 80.0), ((OTHER, "o-elec"), 100.0)}
+        assert sorted((e.input["code"], e["amount"], e.get("comment") == "a made-up share")
+                      for e in grain.biosphere()) == [("co2", 1.0, False), ("dinitrogen-monoxide", 0.01, True),
+                                                      ("dinitrogen-monoxide", 2.5, False)]
+        assert {e.input["database"] for e in grain.biosphere()} == {OTHER_BIO}
+        grain_b = (150 * 3.0 + 80 * 0.7 + 100 * 0.2 + 2.5 * 273 + 1.0 + 0.01 * 273) / (7500 - 200)
+        assert s.unit_score(flour.id, GWP2) == pytest.approx(1.3 * grain_b + 0.05 * 2 * 0.2, rel=1e-6)
+        # a lost list of databases (repair.py): the linked database gets its mark and credit back
+        listing = Path(bd.projects.dir) / "databases.json"
+        engine.forget(PROJECT)
+        listing.write_bytes(b"")
+        try:
+            repair.rebuild(PROJECT, write=True, out=lambda *a: None)
+        finally:
+            for f in listing.parent.glob("databases.json.broken-*"):
+                f.unlink()
+        s.set_project(PROJECT)
+        back = bd.databases[linked]
+        assert back["lca_wrench"]["linked"]["target"] == OTHER and back["license"] == "CC BY 4.0"
+        assert "A made-up share." in back["changes"]
+        assert models.roles()[linked] == "background"
+        # the table is for one file, by its checksum: another file is refused, nothing written
+        other_file = _file(tmp_path / "hestia-other.json.gz", _hestia("hestia-2026-04-30"), packed=False)
+        st = _job({"path": str(other_file), "link": OTHER})
+        assert st["state"] == "fehler" and "gilt für die vorbereitete Datei" in st["error"]
+        st = _job({"path": str(path), "link": OTHER})  # the same again: the database exists
+        assert st["state"] == "fehler" and "gibt es schon" in st["error"]
+    finally:
+        if linked in bd.databases:
+            s.remove_background(linked)
+        for name in (OTHER, OTHER_BIO):
+            if name in bd.databases:
+                s._strip_methods(name)
+                del bd.databases[name]
+        if GWP2 in bd.methods:
+            bd.Method(GWP2).deregister()
+        engine.bump_background(PROJECT)
+    assert models.roles() == {BAFU: "background", DB: "background", BIO: "biosphere", RESIDUAL: "biosphere"}
+
+
 def test_refused_without_bafu_2026(project, tmp_path):
     """BAFU 2025 (the test project) is not what HESTIA links into: refused at once, nothing written."""
     path = _file(tmp_path / "hestia.json.gz", _hestia())
@@ -469,7 +554,7 @@ def test_failed_write_removes_what_it_wrote(project, tmp_path, monkeypatch):
     s.set_project(PROJECT)
     name = "hestia-test-half"
 
-    def half(db_name, data, file=None):
+    def half(db_name, data, file=None, linked=None):
         db = bd.Database(db_name)
         db.register()
         db.write(dict(list(data.items())[:1]))

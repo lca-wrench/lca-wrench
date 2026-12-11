@@ -327,6 +327,16 @@ EN = {
         "Please choose the prepared HESTIA file or type its path (….json.gz).",
     "Bitte die vorbereitete HESTIA-Datei wählen (….json.gz).": "Please choose the prepared HESTIA file (….json.gz).",
     "«{name}» ist weder gzip noch JSON.": "“{name}” is neither gzip nor JSON.",
+    "LCA Wrench hat keine Verknüpfung von HESTIA mit «{target}».": "LCA Wrench has no link table from HESTIA to “{target}”.",
+    "Diesem Projekt fehlt {missing}, worauf die Verknüpfung zeigt.": "This project lacks {missing}, which the links point to.",
+    "Die Verknüpfung mit «{target}» gilt für die vorbereitete Datei, für die sie gemacht wurde (nach ihrer Prüfsumme); "
+    "«{name}» ist eine andere Datei.":
+        "The links to “{target}” are for the prepared file they were made for (by its checksum); “{name}” is another "
+        "file.",
+    "Die Verknüpfung mit «{target}» kennt den Input {code} für {place} nicht.":
+        "The links to “{target}” do not know the input {code} for {place}.",
+    "Die Verknüpfung mit «{target}» kennt die Datenbank «{name}» nicht.":
+        "The links to “{target}” do not know the database “{name}”.",
     "Datenbank schreiben (mehrere Minuten) …": "Writing the database (several minutes) …",
     "Datensätze lesen und verknüpfen (mehrere Minuten) …": "Reading and linking the datasets (several minutes) …",
     "Diesen Auftrag gibt es nicht (mehr).": "This job does not exist (any more).",

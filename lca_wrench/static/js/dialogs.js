@@ -288,7 +288,7 @@ function newProjectHtml() {
   } else if (n.source === 'rex') {
     detail = rexHtml(n, o);
   } else if (n.source === 'hestia') {
-    detail = hestiaHtml(n);
+    detail = hestiaHtml(n, o);
   } else if (n.source === 'bafu2026') {
     detail = `<p class="muted" style="font-size:13.5px">${t('Die Ökoinventare der Bundesverwaltung (BAFU:2026, 11’947 Prozesse) mit den 25 Wirkungskategorien von EF 3.1, geladen mit sentier-brightway (ca. 36 MB von github.com, jede Datei mit Prüfsumme). Etwa eine Minute. Quelle: Ökoinventare der Bundesverwaltung, BAFU:2026.')}</p>`;
   }
@@ -303,7 +303,9 @@ function newProjectHtml() {
         ${n.add ? src('premise', t('Zukunftsszenario mit premise'), t('ecoinvent des Projekts für ein Jahr und einen Klimapfad umgerechnet, 15 bis 60 Minuten'), true) : ''}
         ${n.add ? src('exiobase', t('EXIOBASE (Input-Output)'), t('Die Weltwirtschaft in 49 Regionen und 9800 Sektoren, in Euro, 10 bis 30 Minuten'), true) : ''}
         ${n.add ? src('rex', t('REX (aufgelöstes EXIOBASE)'), t('189 Länder, 163 Branchen und neun Indikatoren, 2006 bis 2015, in Euro; 4 bis 5 GB, 15 bis 40 Minuten'), o.rex) : ''}
-        ${n.add ? src('hestia', t('HESTIA: Ackerkulturen nach Land'), o.hestia ? t('Aggregierte Daten von HESTIA auf BAFU 2026, aus einer vorbereiteten Datei; etwa eine Minute') : t('Braucht BAFU 2026 in diesem Projekt'), !!o.hestia) : ''}
+        ${n.add ? src('hestia', t('HESTIA: Ackerkulturen nach Land'), o.hestia ? t('Aggregierte Daten von HESTIA auf BAFU 2026, aus einer vorbereiteten Datei; etwa eine Minute')
+          : (o.hestia_links || []).length ? t('Aggregierte Daten von HESTIA, verknüpft mit {name}; etwa eine Minute', { name: esc(o.hestia_links.join(', ')) })
+            : t('Braucht BAFU 2026 oder ein ecoinvent, mit dem LCA Wrench HESTIA verknüpfen kann'), !!o.hestia || !!(o.hestia_links || []).length) : ''}
       </fieldset>
       ${detail}
       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" type="button" data-act="dlg-close">${t('Abbrechen')}</button>${n.source === 'premise' && !o.premise ? '' : `<button class="btn primary" type="submit">${n.source === 'empty' ? t('Anlegen') : n.source === 'premise' ? t('Szenarien rechnen') : t('Importieren')}</button>`}</div>
@@ -389,10 +391,15 @@ function rexHtml(n, o) {
     <p class="muted" style="font-size:12.5px">${t('Die Indikatoren sind Flüsse einer eigenen Datenbank, mit einer Methode je Indikator (Familie REX). Die Klimaflüsse zählen zudem in allen Methoden in kg CO2-eq mit 1, so rechnet ein Modell aus Prozessdaten und REX das ganze Klima. Blauwasser und Landfläche sind zudem Stoffflüsse der gewählten Datenbank (ecoinvent oder EF 3.1), der Rest der Lieferkette nach Herkunftsland: Methoden mit Faktoren nach Ort (AWARE, LC-IMPACT, GLAM, EF 3.1) bewerten sie dort, wo sie anfallen. Quelle: Cabernard & Pfister (2021), doi:10.1016/j.scitotenv.2020.142587; Daten doi:10.5281/zenodo.3993659, CC BY 4.0.')}</p>`;
 }
 
-// HESTIA's crops on BAFU 2026, from a prepared file (hestia.py): offered only when the project has BAFU 2026
-function hestiaHtml(n) {
+// HESTIA's crops on BAFU 2026, from a prepared file (hestia.py): offered when the project has BAFU 2026, or a background
+// a shipped link table puts the file onto (the user's own ecoinvent): then a choice of what to link to
+function hestiaHtml(n, o) {
+  const links = o.hestia_links || [];
+  const choice = links.length ? `<label class="f">${t('Verknüpfen mit')}<select data-np="hestia_link">${o.hestia ? `<option value="" ${n.hestia_link ? '' : 'selected'}>${t('BAFU 2026, wie vorbereitet')}</option>` : ''}${links.map(l => `<option value="${esc(l)}" ${n.hestia_link === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    <p class="muted" style="font-size:12.5px">${t('Mit ecoinvent setzt die Verknüpfungstabelle von LCA Wrench jeden Input auf den Datensatz deines ecoinvent für das Land oder die Region des HESTIA-Datensatzes und die Emissionen auf seine Stoffflüsse; Stoffe ohne Gegenstück fallen weg und werden gezählt. LCA Wrench liefert keine Daten von ecoinvent mit, nur die Codes der Verknüpfung. Bewässerungswasser zählt zu 60 % als verdunstet, 40 % fliessen zurück (Annahme): ecoinvent zählt als Wasserverbrauch, was verdunstet.')}</p>` : '';
   return `<p class="muted" style="font-size:13.5px">${t('HESTIA (Universität Oxford) veröffentlicht aggregierte Ökobilanzdaten der Landwirtschaft: Ackerkulturen und verarbeitete Produkte (Mehl, Öl, Schrot …) nach Land, mit den Emissionen auf dem Feld. Die vorbereitete Datei macht daraus eine Datenbank auf BAFU 2026: Dünger, Treibstoffe, Strom, Maschinen und Pflanzenschutzmittel kommen aus bafu-2026, die Emissionen sind Flüsse von EF 3.1, Kuppelprodukte sind ökonomisch alloziert. Sie zählt zu den Hintergrunddaten wie BAFU: in der Suche, in der automatischen Wahl, unter Start wieder entfernbar.')}</p>
     ${fileBlock(n, t('Vorbereitete Datei (….json.gz)'), '~/Downloads/hestia-2026-04-30.json.gz', '.gz,.json', false)}
+    ${choice}
     <p class="muted" style="font-size:12.5px">${t('Vor dem Schreiben prüft LCA Wrench jede Verknüpfung der Datei mit diesem Projekt; passt eine nicht, wird nichts geschrieben. Quelle: HESTIA, aggregierte Daten (s3://hestia-aggregated-data), CC BY 4.0; zitieren wie in der Registry of Open Data on AWS angegeben (registry.opendata.aws/hestia-aggregated-data).')}</p>`;
 }
 

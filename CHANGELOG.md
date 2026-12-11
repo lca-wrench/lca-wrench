@@ -16,6 +16,12 @@
   and "Move to this background" moves HESTIA as it moves a model, for example onto ecoinvent once its BAFU inputs are
   reviewed there: the copy is background data on top of the target, with HESTIA's licence and citation; one undo
   removes it.
+- **HESTIA linked to ecoinvent 3.13**: in a project with ecoinvent 3.13 cut-off, "Add a database → HESTIA" writes the
+  2026-04-30 file onto it by a link table LCA Wrench ships (codes only, no ecoinvent data): each BAFU input to the
+  ecoinvent dataset for the HESTIA dataset's country or region, emissions to ecoinvent's flows (670 of 730; the others,
+  substances ecoinvent's flow list lacks, are left out and counted). On-farm water counts as ecoinvent counts water:
+  60 % of the water taken evaporates, 40 % returns (an assumption, named in the dialog, the exchanges and the
+  database's `changes`). No BAFU 2026 needed.
 
 ## 0.2.0
 

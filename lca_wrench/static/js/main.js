@@ -39,7 +39,7 @@ async function newProject({ source = 'empty', target = null, name = '', add = fa
     system_model: 'cutoff', lci_path: '', lcia_path: '', job: null,
     source_db: ps?.name || '', model: opts.premise?.models?.[0] || 'remind', pathway: (opts.premise?.pathways || []).includes('SSP2-NPi') ? 'SSP2-NPi' : opts.premise?.pathways?.[0] || '',
     years: '2030, 2050', key: '', exio_mode: 'download', path: '', upload: null, exio_version: opts.exiobase_versions?.[0] || '', exio_year: '2022', system: 'pxp',
-    biosphere: opts.biospheres?.[0] || '', db_name: '' });
+    biosphere: opts.biospheres?.[0] || '', db_name: '', hestia_link: opts.hestia ? '' : (opts.hestia_links || [])[0] || '' });
 }
 // a download of open data: its progress in the dialog while open; the new state and a note when done
 let followingOpenData = false;
@@ -81,6 +81,7 @@ async function followImport(job) {
   await afterProjectChange();
   if (job.source === 'premise') toast(t('Szenarien fertig: {list}. Unter Start als Hintergrund wählen.', { list: (job.result?.databases || []).join(', ') }));
   else if (job.source === 'exiobase') toast(t('EXIOBASE ist da: {n} Sektoren. Unter Start als Hintergrund wählen oder kombinieren.', { n: nf(job.result?.sectors ?? 0) }));
+  else if (job.source === 'hestia' && job.result?.linked_to) toast(t('HESTIA ist da: {n} Datensätze in «{name}», verknüpft mit {target}; {k} Stoffflüsse ohne Gegenstück dort weggelassen.', { n: nf(job.result.datasets ?? 0), name: job.result.database || '', target: job.result.linked_to, k: nf(job.result.left_out_flows ?? 0) }));
   else if (job.source === 'hestia') toast(t('HESTIA ist da: {n} Datensätze in «{name}», auf BAFU 2026. Wie BAFU in der Suche und in der automatischen Wahl der Hintergrunddaten.', { n: nf(job.result?.datasets ?? 0), name: job.result?.database || '' }));
   else if (job.source === 'rex') toast(t('REX ist da: {n} Sektoren in {c} Ländern, {m} Methoden (Familie REX). Unter Start als Hintergrund wählen oder kombinieren.', { n: nf(job.result?.sectors ?? 0), c: nf(job.result?.countries ?? 0), m: job.result?.methods ?? 0 }));
   else toast(t('«{name}» ist bereit: {n} Prozesse, {m} Wirkungsmethoden.', { name: job.project, n: nf(job.result?.processes ?? 0), m: job.result?.methods ?? 0 }));
@@ -119,6 +120,7 @@ async function submitNewProject() {
     add: !!n.add, source_db: n.source_db || null, model: n.model || null, pathway: n.pathway || null, years, key: n.key || null,
     // REX may be left unlinked (''); EXIOBASE's list then shows, and takes, the first flow list
     path, biosphere: n.biosphere || (n.source === 'exiobase' ? n.opts?.biospheres?.[0] : null) || null, db_name: n.db_name.trim() || null,
+    link: n.source === 'hestia' ? (n.hestia_link || null) : null,
     system: n.system, year: !table || n.exio_mode === 'file' ? null : n.source === 'rex' ? rexYear(n, n.opts || {}) : +n.exio_year });
   n.password = ''; n.key = '';  // not kept in the page longer than needed
   await followImport(job);

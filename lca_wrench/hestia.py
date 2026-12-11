@@ -20,6 +20,16 @@ besides the key. It is prepared outside LCA Wrench (docs/data.md).
 The database is marked in its metadata (`lca_wrench`: kind "lci", background): LCA Wrench counts it as background data
 although it links into bafu-2026 (engine.database_roles), the automatic choice and the search take it next to BAFU
 2026, and Start can remove it again. Its licence and the citation the registry asks for are in its metadata too.
+
+Linked to another background instead (`link`): a link table LCA Wrench ships (`data/hestia/links-<target>.json`, for one
+prepared file, known by its sha256) names, by code only, the dataset of the target that stands for each BAFU input
+where the HESTIA dataset is (its country, else the smallest region around it, else RoW or GLO), with the factor
+between their units, and the target's elementary flow for each EF 3.1 flow. The import writes the file with those
+links into a project that has the target (the user's own ecoinvent, say): `<database> [<target>]`, also background
+data. Flows without a counterpart are left out and counted. A table can book a flow once more as other flows of the
+target, times a factor (`also`): ecoinvent books water use by its water balance and its water use methods count water
+to air, so the on-farm water taken also counts 60 % as evaporation and 40 % as return (an assumption the table names,
+`also_note`). The tables hold no data of the target, only its codes.
 """
 
 from __future__ import annotations
@@ -35,7 +45,7 @@ from pathlib import Path
 import bw2data as bd
 from bw2data.backends.schema import ActivityDataset as AD
 
-from . import engine
+from . import engine, models
 from .i18n import _, msg, q
 
 REQUIRED = ("bafu-2026", "ef-3.1-biosphere")  # what the prepared files link into, named as LCA Wrench imports BAFU 2026
@@ -55,6 +65,8 @@ CHANGES = ("Prepared for BAFU 2026 from HESTIA's aggregated cycles: on-farm emis
 MAX_BYTES = 2 * 1024**3  # unpacked; the release of 2026-04-30 is 24 MB
 TYPES = ("production", "technosphere", "biosphere", "substitution")
 EXAMPLES = 4  # links named in the refusal
+LINKS = Path(__file__).resolve().parent / "data" / "hestia"  # link tables onto other backgrounds (codes only)
+LINK_FORMAT = "lca-wrench hestia links 1"
 
 
 def ready() -> bool:
@@ -91,21 +103,110 @@ def citation(file: dict | None = None) -> str:
     return CITATION.replace("DATE", day) if day else CITATION
 
 
-def metadata(name: str, file: dict | None = None) -> dict:
+def metadata(name: str, file: dict | None = None, linked: dict | None = None) -> dict:
     """The database's metadata: what it is, its licence and citation, and LCA Wrench's mark (background data it added,
-    which it may remove again)."""
+    which it may remove again); `linked`: the link table that put it onto another background."""
     rel = release(name)
+    changes = CHANGES
+    if linked:
+        changes += (f" Linked to {linked['target']} by LCA Wrench's link table: each input to the dataset there for the "
+                    f"HESTIA dataset's country or region, emissions to its elementary flows; {linked['left_out_flows']} "
+                    "flows without a counterpart left out." + (f" {linked['note']}" if linked.get("note") else ""))
     return {
-        "format": "HESTIA aggregated data, prepared for BAFU 2026",
+        "format": "HESTIA aggregated data, prepared for BAFU 2026" + (f", linked to {linked['target']}" if linked else ""),
         "source": "HESTIA, https://www.hestia.earth" + (f", aggregated data release {rel}" if rel else "")
                   + ", s3://hestia-aggregated-data",
         "license": LICENCE,
         "license_url": LICENCE_URL,
         "citation": citation(file),
-        "changes": CHANGES,
+        "changes": changes,
         "lca_wrench": {"kind": "lci", "background": True, "source": "hestia", **({"release": rel} if rel else {}),
-                       **({"file": file} if file else {})},
+                       **({"file": file} if file else {}), **({"linked": linked} if linked else {})},
     }
+
+
+def link_tables() -> list[dict]:
+    """The link tables LCA Wrench ships: a prepared file (its sha256) onto another background, by codes only."""
+    out = []
+    for p in sorted(LINKS.glob("links-*.json")):
+        try:
+            t = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(t, dict) and t.get("format") == LINK_FORMAT:
+            out.append({**t, "table": p.name})
+    return out
+
+
+def link_targets() -> list[str]:
+    """The backgrounds of this project a shipped link table puts HESTIA onto (its database and flow list are here)."""
+    return sorted({t["target"]["database"] for t in link_tables()
+                   if t["target"]["database"] in bd.databases and t["target"]["biosphere"] in bd.databases})
+
+
+def require_target(target: str) -> None:
+    """Refuse a target no shipped table leads to, or one this project lacks."""
+    tables = [t for t in link_tables() if t["target"]["database"] == target]
+    if not tables:
+        raise ValueError(_("LCA Wrench hat keine Verknüpfung von HESTIA mit «{target}».", target=target))
+    missing = [d for d in (target, tables[0]["target"]["biosphere"]) if d not in bd.databases]
+    if missing:
+        raise ValueError(_("Diesem Projekt fehlt {missing}, worauf die Verknüpfung zeigt.", missing=", ".join(missing)))
+
+
+def link_to(name: str, data: dict, file: dict, target: str) -> tuple[str, dict, dict]:
+    """The prepared file's datasets onto `target`, by its link table: (database name, datasets, what was linked).
+    Inputs go to the target's dataset for the HESTIA dataset's place, amounts times the table's factor (and their
+    spread with them); EF 3.1 flows to the target's flows, and once more to the flows the table adds (`also`, times
+    their factor); flows without a counterpart are left out and counted."""
+    tables = [t for t in link_tables() if t["target"]["database"] == target]
+    table = next((t for t in tables if t.get("file_sha256") == file["sha256"]), None)
+    if table is None:
+        raise ValueError(_("Die Verknüpfung mit «{target}» gilt für die vorbereitete Datei, für die sie gemacht wurde (nach "
+                           "ihrer Prüfsumme); «{name}» ist eine andere Datei.", target=target, name=file["name"]))
+    src, src_bio = table["source"]["database"], table["source"]["biosphere"]
+    bio = table["target"]["biosphere"]
+    new = f"{name} [{target}]"
+    out, left, left_flows, added = {}, 0, set(), 0
+    also = table.get("also") or {}
+    for (_db, code), ds in data.items():
+        place = ds.get("location") or "GLO"
+        exchanges = []
+        for e in ds["exchanges"]:
+            idb, icode = e["input"]
+            if idb == name:
+                exchanges.append({**e, "input": (new, icode)})
+            elif idb == src:
+                spec = table["inputs"].get(icode)
+                to = spec and (spec["by_location"].get(place) or spec["by_location"].get("GLO"))
+                if not to:
+                    raise ValueError(_("Die Verknüpfung mit «{target}» kennt den Input {code} für {place} nicht.",
+                                       target=target, code=icode, place=place))
+                x = {k: v for k, v in e.items() if k not in ("name", "product", "unit", "location")}
+                x["input"], x["amount"] = (target, to), e["amount"] * spec["factor"]
+                models.rescale_uncertainty(x, e["amount"], x["amount"])
+                exchanges.append(x)
+            elif idb == src_bio:
+                to = table["flows"].get(icode)
+                if to is None:
+                    left += 1
+                    left_flows.add(icode)
+                    continue
+                exchanges.append({**e, "input": (bio, to)})
+                for more in also.get(icode, ()):  # the same exchange once more as another flow, times a factor
+                    x = {**e, "input": (bio, more["flow"]), "amount": e["amount"] * more["factor"]}
+                    if more.get("comment"):
+                        x["comment"] = more["comment"]
+                    models.rescale_uncertainty(x, e["amount"], x["amount"])
+                    exchanges.append(x)
+                    added += 1
+            else:
+                raise ValueError(_("Die Verknüpfung mit «{target}» kennt die Datenbank «{name}» nicht.", target=target,
+                                   name=idb))
+        out[(new, code)] = {**ds, "database": new, "exchanges": exchanges}
+    return new, out, {"target": target, "table": table["table"], "left_out_flows": len(left_flows),
+                      "left_out_exchanges": left, "added_exchanges": added,
+                      **({"note": table["also_note"]} if added and table.get("also_note") else {})}
 
 
 def read(path: str | Path) -> tuple[str, dict, dict]:
@@ -179,12 +280,13 @@ def _form(data, fname: str) -> tuple[str, dict]:
     return name, out
 
 
-def check(name: str, data: dict) -> dict:
+def check(name: str, data: dict, base: bool = True) -> dict:
     """Refuse the datasets if they do not fit the open project (nothing is written here); else how many links go
-    where."""
+    where. base: the project needs BAFU 2026 (the prepared file as it is; not when linked elsewhere)."""
     if name in bd.databases:
         raise ValueError(_("Eine Datenbank «{name}» gibt es schon.", name=name))
-    require_base()
+    if base:
+        require_base()
     own = {code for _db, code in data}
     links: dict[str, int] = {}
     wanted: dict[str, dict[str, list]] = {}  # database → code → the exchanges that link there
@@ -239,28 +341,37 @@ def _mismatch(e: dict, node: dict | None) -> str | None:
     return None
 
 
-def write(name: str, data: dict, file: dict | None = None) -> None:
+def write(name: str, data: dict, file: dict | None = None, linked: dict | None = None) -> None:
     """Write the checked datasets as database `name`, marked as background data, with HESTIA's licence and citation."""
     db = bd.Database(name)
     db.register()
     db.write(data)
     meta = dict(bd.databases[name])
-    meta.update(metadata(name, file))
+    meta.update(metadata(name, file, linked))
     bd.databases[name] = meta
     bd.databases.flush()
 
 
-def install(path: str | Path, phase=lambda m: None) -> dict:
-    """Read, check and write a prepared file into the open project (imports.py runs it as a job). Returns what was
-    written; refuses, writing nothing, if the file does not fit the project."""
+def install(path: str | Path, phase=lambda m: None, link: str | None = None) -> dict:
+    """Read, check and write a prepared file into the open project (imports.py runs it as a job); with `link`, onto that
+    background by its link table instead of BAFU 2026. Returns what was written; refuses, writing nothing, if the file
+    does not fit the project."""
     start = time.time()
     phase(msg("HESTIA lesen und die Verknüpfungen prüfen …"))
     name, data, file = read(path)
-    report = check(name, data)
+    linked = None
+    if link:
+        require_target(link)
+        name, data, linked = link_to(name, data, file, link)
+    report = check(name, data, base=not link)
     phase(msg("HESTIA schreiben: {n} Datensätze …", n=len(data)))
-    write(name, data, file)
+    write(name, data, file, linked)
     links = report["links"]
+    flows = {t["target"]["biosphere"] for t in link_tables() if t["target"]["database"] == link} if link else {"ef-3.1-biosphere"}
     return {"database": name, "datasets": len(data), "release": release(name) or "",
-            "links_bafu": sum(n for d, n in links.items() if d not in (name, "ef-3.1-biosphere")),
-            "links_flows": links.get("ef-3.1-biosphere", 0), "links_own": links.get(name, 0),
+            "links_bafu": sum(n for d, n in links.items() if d != name and d not in flows),
+            "links_flows": sum(n for d, n in links.items() if d in flows), "links_own": links.get(name, 0),
+            **({"linked_to": link, "left_out_flows": linked["left_out_flows"],
+                "left_out_exchanges": linked["left_out_exchanges"], "added_exchanges": linked["added_exchanges"]}
+               if linked else {}),
             "file": file["name"], "sha256": file["sha256"], "seconds": round(time.time() - start, 1)}

@@ -932,7 +932,7 @@ def test_11f_hestia_only_with_bafu_2026(page):
     page.click("[data-act=add-db]")
     try:
         expect(page.locator("input[name=nprjSrc][value=hestia]")).to_be_disabled()
-        expect(page.locator("label.npsrc", has_text="HESTIA")).to_contain_text("Braucht BAFU 2026 in diesem Projekt")
+        expect(page.locator("label.npsrc", has_text="HESTIA")).to_contain_text("Braucht BAFU 2026 oder ein ecoinvent")
     finally:
         page.click("#dlg [data-act=dlg-close]")
 
