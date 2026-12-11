@@ -211,6 +211,18 @@ def test_import_writes_hestia_as_background_data(project, tmp_path):
         models.create_process(DB, "Wheat, grain, mine")
 
 
+def test_citation_has_the_access_date_of_the_published_file():
+    """The prepared file of the 2026-04-30 release, known by its checksum, was taken from the registry on a known day;
+    any other file keeps the registry's DATE for the user to fill in."""
+    known = {"name": "hestia-2026-04-30.json.gz",
+             "sha256": "996cfcf100610f0cbfdf81500dfd67cc73310282c401762bb8ca5d67fbf8d7b3"}
+    assert hestia.metadata(DB, known)["citation"] == (
+        "HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was accessed on 2026-12-11 from "
+        "https://registry.opendata.aws/hestia-aggregated-data.")
+    assert hestia.metadata(DB, {"name": "other.json.gz", "sha256": "0" * 64})["citation"] == hestia.CITATION
+    assert "accessed on DATE" in hestia.CITATION and hestia.metadata(DB)["citation"] == hestia.CITATION
+
+
 def test_found_and_calculated_with_bafu_below_it(imported):
     roles = models.roles()
     flour = _node(FLOUR)

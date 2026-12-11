@@ -46,6 +46,10 @@ LICENCE_URL = "https://creativecommons.org/licenses/by/4.0/"
 # the registry's "How to Cite", word for word; DATE is the day the release was taken from the bucket
 CITATION = ("HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was accessed on DATE from "
             "https://registry.opendata.aws/hestia-aggregated-data.")
+# prepared files whose access date is known, by their sha256: their citation gets it in place of DATE
+ACCESSED = {
+    "996cfcf100610f0cbfdf81500dfd67cc73310282c401762bb8ca5d67fbf8d7b3": "2026-12-11",  # hestia-2026-04-30.json.gz
+}
 CHANGES = ("Prepared for BAFU 2026 from HESTIA's aggregated cycles: on-farm emissions as EF 3.1 elementary flows, "
            "inputs linked to bafu-2026, multi-output cycles split by economic allocation (PEF).")
 MAX_BYTES = 2 * 1024**3  # unpacked; the release of 2026-04-30 is 24 MB
@@ -80,6 +84,13 @@ def looks_like_file(path: str | Path) -> bool:
     return head[:2] == b"\x1f\x8b" or head.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] == b"{"
 
 
+def citation(file: dict | None = None) -> str:
+    """The registry's citation, with the access date of a prepared file it knows (ACCESSED); else with DATE as the
+    registry writes it, for the user to fill in."""
+    day = ACCESSED.get((file or {}).get("sha256"))
+    return CITATION.replace("DATE", day) if day else CITATION
+
+
 def metadata(name: str, file: dict | None = None) -> dict:
     """The database's metadata: what it is, its licence and citation, and LCA Wrench's mark (background data it added,
     which it may remove again)."""
@@ -90,7 +101,7 @@ def metadata(name: str, file: dict | None = None) -> dict:
                   + ", s3://hestia-aggregated-data",
         "license": LICENCE,
         "license_url": LICENCE_URL,
-        "citation": CITATION,
+        "citation": citation(file),
         "changes": CHANGES,
         "lca_wrench": {"kind": "lci", "background": True, "source": "hestia", **({"release": rel} if rel else {}),
                        **({"file": file} if file else {})},

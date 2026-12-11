@@ -351,8 +351,9 @@ BAFU 2026 (`lca_wrench/hestia.py`).
 - **Credit:** the database's metadata hold `license` (CC BY 4.0) with `license_url`, `citation` (the registry's
   "How to Cite", word for word: *HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was accessed on DATE
   from https://registry.opendata.aws/hestia-aggregated-data.*, DATE being the day the release was taken from the
-  bucket), `source` (with the release) and `changes` (what the preparation did to HESTIA's data). See the table at the
-  end.
+  bucket), `source` (with the release) and `changes` (what the preparation did to HESTIA's data). For the prepared
+  file of the 2026-04-30 release, known by its checksum, DATE is filled in: 2026-12-11 (`hestia.ACCESSED`); another
+  file keeps DATE for the user to fill in. See the table at the end.
 - **Tests:** `tests/test_hestia.py`, on a miniature of BAFU 2026 with a made-up file in the same format: the import as
   a job and through the API (with the file chosen in the browser), metadata, the roles of HESTIA and of databases
   around it, the automatic, single and combined choices, search, scores by hand and against bw2calc, the refusals (no
@@ -413,7 +414,7 @@ The test data in `tests/` are made up. When publishing results, cite what was us
 | ecoinvent | Wernet, G. et al. (2016): The ecoinvent database version 3 (part I): overview and methodology. Int J Life Cycle Assess 21(9), 1218–1230. https://doi.org/10.1007/s11367-016-1087-8 |
 | EXIOBASE 3 (CC BY-SA 4.0) | Stadler, K. et al. (2018): EXIOBASE 3: Developing a time series of detailed environmentally extended multi-regional input-output tables. J Ind Ecol 22(3), 502–515. https://doi.org/10.1111/jiec.12715 |
 | REX (CC BY 4.0) | Cabernard, L., Pfister, S. (2021): A highly resolved MRIO database for analyzing environmental footprints and Green Economy Progress. Sci Total Environ 755, 142587. https://doi.org/10.1016/j.scitotenv.2020.142587. Data: https://doi.org/10.5281/zenodo.3993659 |
-| HESTIA aggregated data (CC BY 4.0) | As the Registry of Open Data on AWS asks: "HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was accessed on DATE from https://registry.opendata.aws/hestia-aggregated-data." (DATE: when the release was taken from the bucket). Name the release (e.g. 2026-04-30) and that it was prepared for BAFU 2026 (inputs linked to BAFU 2026, economic allocation). HESTIA: https://www.hestia.earth, University of Oxford |
+| HESTIA aggregated data (CC BY 4.0) | As the Registry of Open Data on AWS asks: "HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was accessed on DATE from https://registry.opendata.aws/hestia-aggregated-data." (DATE: when the release was taken from the bucket; 2026-12-11 for the prepared file of the 2026-04-30 release). Name the release (e.g. 2026-04-30) and that it was prepared for BAFU 2026 (inputs linked to BAFU 2026, economic allocation). HESTIA: https://www.hestia.earth, University of Oxford |
 | premise | Sacchi, R. et al. (2022): PRospective EnvironMental Impact asSEment (premise). Renew Sustain Energy Rev 160, 112311. https://doi.org/10.1016/j.rser.2022.112311 |
 | Regionalization layer (CC BY 4.0) | Sonderegger, T., Pfister, S., Oberschelp, C. (2020): Layer for regionalized LCA data (LCI) and characterization factors (LCIA). Mendeley Data, v2. https://doi.org/10.17632/8zxc3kzwxj.2 |
 | PM health impacts by unit | Oberschelp, C., Pfister, S., Hellweg, S. (2020): Globally regionalized monthly life cycle impact assessment of particulate matter. Environ Sci Technol 54(24), 16028–16038. https://doi.org/10.1021/acs.est.0c05691 |
