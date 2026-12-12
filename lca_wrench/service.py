@@ -518,7 +518,7 @@ def examples() -> list[dict]:
     found = {}
     if bg:
         for nid, name, loc in AD.select(AD.id, AD.name, AD.location).where(
-                AD.database << bg, AD.name << [n for n, _ in EXAMPLE_NAMES]).tuples():
+                AD.database << bg, AD.name << [n for n, _loc in EXAMPLE_NAMES]).tuples():
             found.setdefault((name, loc), nid)
     out = [_act_summary(bd.get_node(id=found[k])) for k in EXAMPLE_NAMES if k in found]
     _examples[bd.projects.current] = out

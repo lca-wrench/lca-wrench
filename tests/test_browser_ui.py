@@ -205,6 +205,9 @@ def test_result_tabs_one_row_on_phone(open_page, example):
     assert pg.evaluate("(e => e.scrollWidth > e.clientWidth)(document.querySelector('.tabs'))")  # scrolls sideways
     tabs.locator("[data-k=inventar]").click()
     expect(tabs.locator("[data-k=inventar]")).to_have_attribute("aria-selected", "true")
+    # the inventory draws the page again once its rows are there: a click before that can hit the tab row it replaces
+    # (WebKit on GitHub's macOS runner stayed on the inventory)
+    expect(pg.locator("#invQ")).to_be_visible()
     inside = pg.evaluate("""() => { const r = document.querySelector('.tabs').getBoundingClientRect(), c = document.querySelector('.tabs [aria-selected=true]').getBoundingClientRect();
         return c.left >= r.left - 1 && c.right <= r.right + 1; }""")
     assert inside
