@@ -199,15 +199,15 @@ def set_background(mode: str, databases: list[str]) -> dict:
 
 
 def remove_background(name: str) -> dict:
-    """Remove a background database LCA Wrench added itself: a premise scenario, or EXIOBASE with its own biosphere
-    database and the factors its import added to the methods. Refused while models (or other databases) use it.
-    Cannot be undone; the database can be imported again."""
+    """Remove a background database LCA Wrench added itself: a premise scenario, HESTIA, or EXIOBASE (REX) with its own
+    biosphere database and the factors its import added to the methods. Refused while models (or other databases) use
+    it. Cannot be undone; the database can be imported again."""
     from . import imports
 
     roles = models.roles()
     if roles.get(name) != "background" or not backgrounds.removable(name):
-        raise ValueError(_("«{name}» wurde nicht von LCA Wrench hinzugefügt (Szenario oder EXIOBASE) und bleibt, "
-                           "wie sie ist.", name=name))
+        raise ValueError(_("«{name}» wurde nicht von LCA Wrench hinzugefügt (Szenario, EXIOBASE, REX oder HESTIA) und "
+                           "bleibt, wie sie ist.", name=name))
     if imports.running():
         raise ValueError(_("Es läuft ein Import. Bitte warten, bis er fertig ist."))
     bio = name + " biosphere"
@@ -655,7 +655,10 @@ def search(q: str, location: str | None = None, limit: int = 60, database: str |
             # tables (EXIOBASE) always: their sectors in money repeat no process data, and a model takes them as
             # inputs next to process data (hybrid LCA), which needs them found before any model links to them
             used = set(models.system().bg.dbs)
-            dbs = [n for n in dbs if roles[n] == "model" or n in used or backgrounds.kind(n) == "mrio"]
+            # background data on top of one in use (HESTIA's crops on BAFU 2026): BAFU has none of its datasets, so
+            # it is found too, also with BAFU 2026 alone chosen; a model taking from it brings it into the calculation
+            dbs = [n for n in dbs if roles[n] == "model" or n in used or backgrounds.kind(n) == "mrio"
+                   or backgrounds.builds_on(n) & used]
         dbs.sort(key=lambda n: (roles[n] != "model", n))
         words = q.split()
         if len(words) > 1 and words[-1].lower() in _UNIT_WORDS and not unit:

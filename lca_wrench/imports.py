@@ -1,5 +1,6 @@
 """New projects, and data imported into them as background jobs: BAFU 2026 (sentier-brightway), ecoinvent (bw2io,
-like the Activity Browser), future scenarios of ecoinvent (premise, scenarios.py) and EXIOBASE (exiobase.py).
+like the Activity Browser), future scenarios of ecoinvent (premise, scenarios.py), EXIOBASE (exiobase.py), REX (rex.py)
+and HESTIA's crops on BAFU 2026 (hestia.py, a prepared file added to a project with BAFU 2026).
 
 Target of an import: a new project, an existing one that has no databases yet (e.g. one just created empty, as in
 the Activity Browser: new project, then import), or, with "add", the open project, which then gets one more
@@ -38,14 +39,15 @@ from pathlib import Path
 import bw2data as bd
 from bw2data.project import ProjectDataset
 
-from . import bafu2026, ecoinvent, exiobase, rex, scenarios
+from . import bafu2026, ecoinvent, exiobase, hestia, rex, scenarios
 from . import service as s
 from .i18n import _, msg, render
 
 log = logging.getLogger("lca_wrench")
 
-SOURCES = ("bafu2026", "ecoinvent-account", "ecoinvent-files", "premise", "premise-setup", "exiobase", "rex")
+SOURCES = ("bafu2026", "ecoinvent-account", "ecoinvent-files", "premise", "premise-setup", "exiobase", "rex", "hestia")
 EXTERNAL = ("premise", "premise-setup", "exiobase", "rex")
+ADD_ONLY = (*EXTERNAL, "hestia")  # only ever added to the open project
 
 
 @dataclass
@@ -73,8 +75,9 @@ def running() -> Job | None:
     return next((j for j in JOBS.values() if j.state == "läuft"), None)
 
 
-# An EXIOBASE or REX file chosen in the browser: a web page does not get the path of a file, so the file (EXIOBASE 0.6
-# to 1 GB, REX 4.9 GB) is copied into a temporary folder of its own and imported from there (api.post_import_upload).
+# An EXIOBASE, REX or HESTIA file chosen in the browser: a web page does not get the path of a file, so the file
+# (EXIOBASE 0.6 to 1 GB, REX 4.9 GB, HESTIA a few MB) is copied into a temporary folder of its own and imported from
+# there (api.post_import_upload).
 # The folder goes once its import has worked, when another file is chosen, or after a day; until then a failed import
 # can be retried.
 UPLOAD_PREFIX = "lca-wrench-exiobase-upload-"
@@ -138,7 +141,9 @@ def options() -> dict:
             "premise_key": bool(scenarios.saved_key()),
             "premise_setup": scenarios.uv() is not None,
             "biospheres": sorted((n for n, r in roles.items() if r == "biosphere"), key=lambda n: -len(bd.Database(n))),
-            "databases": sorted(bd.databases)})
+            "databases": sorted(bd.databases),
+            "hestia": hestia.ready(),  # BAFU 2026 in the open project, which HESTIA's crops build on
+            "hestia_links": hestia.link_targets()})  # or a background HESTIA can be linked to instead (ecoinvent)
     finally:
         s.LOCK.release()
     return out
@@ -191,10 +196,12 @@ def start(name: str, source: str, opts: dict) -> dict:
         raise ValueError(_("Es läuft schon ein Import. Bitte warten, bis er fertig ist."))
     if source not in SOURCES:
         raise ValueError(_("Unbekannte Datenquelle."))
-    add = bool(opts.get("add")) or source in EXTERNAL
+    add = bool(opts.get("add")) or source in ADD_ONLY
     name = check_target(name, add)
     if source in EXTERNAL:
         return _start_external(name, source, opts)
+    if source == "hestia":
+        opts = {**opts, "path": _hestia_path(opts), "link": (opts.get("link") or "").strip() or None}
     if add and source.startswith("ecoinvent"):
         db = ecoinvent.database_name(opts.get("version", ""), opts.get("system_model", ""))
         if db in bd.databases:
@@ -245,6 +252,8 @@ def _run(job: Job, opts: dict) -> None:
             if job.source == "bafu2026":
                 phase(msg("BAFU 2026 laden und schreiben (etwa eine Minute) …"))
                 info = bafu2026.install(name)
+            elif job.source == "hestia":
+                info = hestia.install(opts["path"], phase, opts.get("link"))
             elif job.source == "ecoinvent-account":
                 info = ecoinvent.install_remote(opts["version"], opts["system_model"], opts.get("username"),
                                                 opts.get("password"), bool(opts.get("remember")), phase,
@@ -261,6 +270,8 @@ def _run(job: Job, opts: dict) -> None:
                           "processes": sum(d["count"] for d in st["databases"] if d["role"] == "background"),
                           "methods": len(st["methods"])}
             state = "fertig"
+            if job.source == "hestia":
+                drop_upload(opts["path"])  # imported: the copy of a chosen file is not needed any more
         except Exception as e:
             log.exception("Import of %s into %s failed", job.source, name)
             job.error, state = str(e) or e.__class__.__name__, "fehler"
@@ -270,6 +281,24 @@ def _run(job: Job, opts: dict) -> None:
             # the state last: whoever waits for the job sees the project cleaned up (or opened) and the lock free soon
             job.seconds = time.time() - job.started
             job.state = state
+
+
+def _hestia_path(opts: dict) -> str:
+    """The prepared HESTIA file to add to the open project, checked as far as it can be at once: it exists, and the
+    project has BAFU 2026, which HESTIA builds on, or (with "link") the background a shipped link table puts it onto
+    (the links themselves are checked by the job, hestia.check)."""
+    # a path copied with its quotes (Windows "Copy as path", or by hand) is still the path
+    path = (opts.get("path") or "").strip().strip("\"'").strip()
+    if not path:
+        raise ValueError(_("Bitte die vorbereitete HESTIA-Datei wählen oder ihren Pfad eingeben (….json.gz)."))
+    if not Path(path).expanduser().is_file():
+        raise ValueError(_("Datei nicht gefunden: {path}", path=path))
+    link = (opts.get("link") or "").strip()
+    if link:
+        hestia.require_target(link)
+    else:
+        hestia.require_base()
+    return path
 
 
 def _has_ei_methods(version: str) -> bool:

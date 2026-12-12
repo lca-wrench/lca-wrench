@@ -297,6 +297,46 @@ EN = {
     "REX-Datenbank schreiben …": "Writing the REX database …",
     "REX-Methoden schreiben, Klimamethoden um die REX-Flüsse ergänzen …":
         "Writing the REX methods, adding the REX flows to the climate methods …",
+    # HESTIA's crops on BAFU 2026 (hestia.py, imports.py, api.py)
+    "HESTIA lesen und die Verknüpfungen prüfen …": "Reading HESTIA and checking its links …",
+    "HESTIA schreiben: {n} Datensätze …": "Writing HESTIA: {n} datasets …",
+    "Die Datei «{name}» lässt sich nicht lesen: {error}": "The file “{name}” cannot be read: {error}",
+    "Die Datei «{name}» ist zu gross (entpackt mehr als {n} GB).":
+        "The file “{name}” is too large (more than {n} GB unpacked).",
+    "«{name}» ist keine vorbereitete HESTIA-Datei ({detail}). Erwartet sind die Datensätze einer Datenbank «hestia…» im "
+    "Schreibformat von Brightway, unter «Datenbank|Code».":
+        "“{name}” is not a prepared HESTIA file ({detail}). Expected are the datasets of a database “hestia…” in "
+        "Brightway’s write format, under “database|code”.",
+    "HESTIA baut auf BAFU 2026 auf: die Datensätze nehmen ihre Inputs aus bafu-2026, und ihre Emissionen sind Flüsse von "
+    "ef-3.1-biosphere. Diesem Projekt fehlt {missing}. Füge HESTIA einem Projekt mit BAFU 2026 hinzu (Neues Projekt → "
+    "BAFU 2026 mit EF 3.1).":
+        "HESTIA builds on BAFU 2026: its datasets take their inputs from bafu-2026, and their emissions are flows of "
+        "ef-3.1-biosphere. This project lacks {missing}. Add HESTIA to a project with BAFU 2026 (New project → BAFU 2026 "
+        "with EF 3.1).",
+    "Die Datei verweist auf Datenbanken, die dieses Projekt nicht hat: {names}.":
+        "The file links to databases this project does not have: {names}.",
+    "{n} Verknüpfungen der Datei passen nicht zu diesem Projekt, zum Beispiel {examples}. Die Datei wurde für eine andere "
+    "Fassung von BAFU 2026 vorbereitet, oder die Datenbanken des Projekts wurden geändert. Es wurde nichts geschrieben.":
+        "{n} links of the file do not fit this project, for example {examples}. The file was prepared for another "
+        "version of BAFU 2026, or the project’s databases were changed. Nothing was written.",
+    "fehlt": "missing",
+    "kein Elementarfluss": "not an elementary flow",
+    "kein Prozess": "not a process",
+    "im Projekt {field} {value}": "{field} {value} in the project",
+    "Bitte die vorbereitete HESTIA-Datei wählen oder ihren Pfad eingeben (….json.gz).":
+        "Please choose the prepared HESTIA file or type its path (….json.gz).",
+    "Bitte die vorbereitete HESTIA-Datei wählen (….json.gz).": "Please choose the prepared HESTIA file (….json.gz).",
+    "«{name}» ist weder gzip noch JSON.": "“{name}” is neither gzip nor JSON.",
+    "LCA Wrench hat keine Verknüpfung von HESTIA mit «{target}».": "LCA Wrench has no link table from HESTIA to “{target}”.",
+    "Diesem Projekt fehlt {missing}, worauf die Verknüpfung zeigt.": "This project lacks {missing}, which the links point to.",
+    "Die Verknüpfung mit «{target}» gilt für die vorbereitete Datei, für die sie gemacht wurde (nach ihrer Prüfsumme); "
+    "«{name}» ist eine andere Datei.":
+        "The links to “{target}” are for the prepared file they were made for (by its checksum); “{name}” is another "
+        "file.",
+    "Die Verknüpfung mit «{target}» kennt den Input {code} für {place} nicht.":
+        "The links to “{target}” do not know the input {code} for {place}.",
+    "Die Verknüpfung mit «{target}» kennt die Datenbank «{name}» nicht.":
+        "The links to “{target}” do not know the database “{name}”.",
     "Datenbank schreiben (mehrere Minuten) …": "Writing the database (several minutes) …",
     "Datensätze lesen und verknüpfen (mehrere Minuten) …": "Reading and linking the datasets (several minutes) …",
     "Diesen Auftrag gibt es nicht (mehr).": "This job does not exist (any more).",
@@ -371,9 +411,9 @@ EN = {
     "Übrige": "Rest",
     "«{name}» hat Parameter. Modelle mit Parametern lassen sich noch nicht in eine andere Region verschieben; ändere den Strom dort von Hand.": "“{name}” has parameters. Models with parameters cannot be moved to another region yet; change the electricity there by hand.",
     "«{name}» ist kein Modell.": "“{name}” is not a model.",
-    # removing a scenario or EXIOBASE (service.remove_background)
-    "«{name}» wurde nicht von LCA Wrench hinzugefügt (Szenario oder EXIOBASE) und bleibt, wie sie ist.":
-        "“{name}” was not added by LCA Wrench (scenario or EXIOBASE) and stays as it is.",
+    # removing a scenario, EXIOBASE, REX or HESTIA (service.remove_background)
+    "«{name}» wurde nicht von LCA Wrench hinzugefügt (Szenario, EXIOBASE, REX oder HESTIA) und bleibt, wie sie ist.":
+        "“{name}” was not added by LCA Wrench (scenario, EXIOBASE, REX or HESTIA) and stays as it is.",
     "Es läuft ein Import. Bitte warten, bis er fertig ist.": "An import is running. Please wait until it has finished.",
     "«{name}» liess sich nicht löschen. Einzelheiten in lca-wrench.log.": "“{name}” could not be deleted. Details in lca-wrench.log.",
     # factors: which flows a method assesses, completed factors (completion.py)

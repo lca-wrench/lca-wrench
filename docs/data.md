@@ -21,7 +21,7 @@ shows "This project is still empty" with the same imports. Code: `lca_wrench/imp
 | BAFU 2026 with EF 3.1 | sentier-brightway, see below |
 | ecoinvent with account | bw2io `import_ecoinvent_release` as in Activity Browser 3: log in with your own ecoinvent account; "Log in and show versions" lists what the account may download; download (about 1 GB, then in the cache of ecoinvent_interface), biosphere, datasets, methods from the LCIA file of the version |
 | ecoinvent from files | the same bw2io function with files downloaded from ecoinvent.org: `ecoinvent 3.x_<model>_ecoSpold02.7z` (or the unpacked folder) and, for the methods, `ecoinvent 3.x_LCIA_implementation.7z` (or the `.xlsx` from it). LCA Wrench reads version and system model from the file name |
-| premise, EXIOBASE, REX | "Add a database", see below |
+| premise, EXIOBASE, REX, HESTIA | "Add a database", see below |
 
 LCA Wrench has been tested with real ecoinvent data by one of the authors; ecoinvent data cannot be redistributed, so
 the automated tests use the free BAFU data and a miniature ecoinvent-shaped test database (`tests/ecoinvent_mini.py`).
@@ -77,7 +77,7 @@ Besides BAFU 2025, LCA Wrench can set up BAFU 2026 with the 25 categories of EF 
   saved only with the checkbox "Save the login on this computer (like the Activity Browser)", in the same place as the
   Activity Browser. LCA Wrench uses a login already saved there if the fields are left empty.
 - **New, empty, or added to the open project.** Start, "Background data for calculating", "Add a database" puts one
-  more database into the open project (ecoinvent, BAFU 2026, a premise scenario, EXIOBASE). Adding never overwrites: an
+  more database into the open project (ecoinvent, BAFU 2026, a premise scenario, EXIOBASE, REX, HESTIA). Adding never overwrites: an
   existing database of the same name is refused, and ecoinvent's methods are written only when the project does not
   have those of that version yet. If something goes wrong, LCA Wrench removes the new project entirely or, in an
   existing project, the databases and methods the import created.
@@ -143,7 +143,9 @@ two) chooses what a calculation uses (`lca_wrench/backgrounds.py`):
 The choice is kept per project in LCA Wrench's registry, not in the project. Search shows the chosen databases (and the
 models). With one database or several chosen, a dataset of another database (opened from a model, or added to Compare)
 is calculated as its counterpart there ("calculated as …" in the result). In automatic mode a dataset of a database it
-leaves out (a premise scenario, EXIOBASE) is calculated on its own database instead. **Compare**, "With every
+leaves out (a premise scenario, EXIOBASE) is calculated on its own database instead. Background data on top of another
+background (HESTIA's crops on BAFU 2026) is process data: the automatic choice takes it, and whichever way it is chosen
+the database below it is calculated with it. **Compare**, "With every
 background", calculates the last product once per process and scenario database (today against 2030, 2050 …). Monte
 Carlo and the bw2calc cross-check follow the links as stored, so they refuse to run while inputs are taken from
 counterparts, and say why. How the databases are solved: [calculation.md](calculation.md).
@@ -292,13 +294,108 @@ workforce, blue water consumption and land use. The labels (countries with ISO c
   SuperLU, as is and transposed. The real 2015 file was imported with the same code (see above for its numbers), and
   the app's results for six sectors (all nine indicators) matched the import's footprints to 5·10⁻⁸.
 
+## HESTIA: crops on BAFU 2026
+
+"Add a database", **HESTIA: crops by country**, offered when the open project has BAFU 2026 (or ecoinvent 3.13, below):
+[HESTIA](https://www.hestia.earth) (University of Oxford) publishes aggregated agri-food life cycle data under
+CC BY 4.0 in the public bucket `s3://hestia-aggregated-data`
+([Registry of Open Data on AWS](https://registry.opendata.aws/hestia-aggregated-data/); a release arrives there 182
+days after its version date). LCA Wrench adds one release, prepared as a Brightway database, to a project with
+BAFU 2026 (`lca_wrench/hestia.py`).
+
+- **The prepared file** for the release of 2026-04-30 (`hestia-2026-04-30.json.gz`, 3 MB) holds the database
+  `hestia-2026-04-30`: 684 datasets of crops and processed crops (flour, oil, meal, bran …) by country, each from the
+  latest period HESTIA aggregates, with a world average where HESTIA has one. The on-farm emissions are EF 3.1
+  elementary flows (`ef-3.1-biosphere`, 140,642 exchanges). Fertilisers, fuels, electricity, machinery, pesticides,
+  lime and processing chemicals come from `bafu-2026` (7,725 exchanges); seed and the crops a processing step takes
+  come from the database itself (1,306). Multi-output cycles (grain and straw, oil and meal, rice milling) are split by
+  economic allocation as PEF asks, pesticides follow PEF's default split (90 % to agricultural soil, 9 % to air, 1 %
+  to fresh water), manure and compost carry no burden. The file is made outside LCA Wrench by a pipeline of the
+  authors, from HESTIA's aggregated cycles and BAFU 2026 only (no ecoinvent). Its format is Brightway's write format
+  as gzipped JSON, `{"<database>|<code>": dataset}`; the links to BAFU carry name, product, unit and location besides
+  the key. Where the app will download it from is not decided yet: for now the file is chosen in the dialog ("Choose
+  file …", copied to the server like EXIOBASE's) or its path is typed in.
+- **Checked before anything is written:** the file (one database named `hestia…`, each dataset with exchanges, each
+  exchange a link, a type and a finite amount); the project (BAFU 2026 as LCA Wrench imports it: `bafu-2026` and
+  `ef-3.1-biosphere`, and no database of the file's name yet); every link (the dataset is in the project or in the
+  file; a technosphere input is a process with the name, product, unit and location the file gives, a biosphere
+  input an elementary flow). A project without BAFU 2026 is refused at once, with the reason. Links that do not fit
+  are counted and the first ones named, and nothing is written. A failed import removes what it wrote. On a project
+  made by LCA Wrench's BAFU 2026 import all 149,673 links of the 2026-04-30 file resolve, and the 7,725 links to BAFU
+  have the name, product, unit and location of the dataset they point to.
+- **Background data:** a database that links into another process database is a model for LCA Wrench (shown read-only
+  when not made in LCA Wrench). The import marks HESTIA in its metadata (`"lca_wrench": {"kind": "lci", "background":
+  true, "source": "hestia", "release": …, "file": {"name": …, "sha256": …}}`), so it stays background data as long as
+  everything it links into is background data (`engine.database_roles`). Its datasets are read-only like BAFU's (copy
+  one into an own model to change it), the search finds them as inputs for own models, and the automatic choice
+  calculates with BAFU 2026 and HESTIA. However HESTIA is chosen (one database, or combined), BAFU 2026 below it comes
+  along as itself, not as a counterpart found elsewhere (`engine.with_bases`). With BAFU 2026 alone chosen, the search
+  still finds HESTIA's datasets (BAFU has none of them), and a model that takes one brings HESTIA into its calculation
+  ("For inputs without a counterpart, also calculated with: …").
+- **Removing:** under Start, "Remove an added database", like premise scenarios and EXIOBASE; refused while a model
+  uses it.
+- **Linked to ecoinvent 3.13 instead:** in a project with ecoinvent 3.13 cut-off as Brightway imports it
+  (`ecoinvent-3.13-cutoff` and `ecoinvent-3.13-biosphere`), the dialog offers HESTIA too, with "Link to". LCA Wrench
+  ships a link table for the 2026-04-30 file (`lca_wrench/data/hestia/links-ecoinvent-3.13-cutoff.json`, for that file
+  only, known by its checksum; its README says how it was made). By codes only, it names for each of the 67 BAFU
+  inputs the ecoinvent dataset for the HESTIA dataset's country (else the smallest region around it that has the
+  product, else RoW, else GLO; 812 links) with the factor between their units (natural gas MJ → m3), and for each
+  EF 3.1 flow the ecoinvent flow (670 of 730). The import writes `hestia-2026-04-30 [ecoinvent-3.13-cutoff]`: the
+  inputs from the user's ecoinvent (amounts times the factor, their spread along), the emissions as ecoinvent flows,
+  and the links within HESTIA to the new database. The 60 flows without a counterpart (pesticides, co-formulants and
+  fertiliser salts ecoinvent's flow list lacks in that compartment, 7 % of the emission exchanges) are left out,
+  counted in the message and in `changes`. **On-farm water** (irrigation, water taken from rivers, lakes and the
+  ground) is booked as ecoinvent books water: the water taken, plus 60 % of it as water to air (evaporated) and 40 %
+  as water back to where it came from. ecoinvent's water use methods count what evaporates, so without this the
+  on-farm water would count as no water use; EF 3.1 on BAFU 2026 counts all water taken. The 60 % is an assumption
+  of the authors for irrigation, not a figure of HESTIA; it is named in the dialog, in each added exchange's comment
+  and in `changes`, and `lca_wrench/data/hestia/README.md` says how to make the table with another share. With LCA
+  Wrench's regionalized water use (AWARE by watershed, [features.md](features.md#factors-by-location-regionalized-impact-assessment)), the evaporated water gets the
+  factor of the HESTIA dataset's country. It is background data on top of ecoinvent, like HESTIA on BAFU 2026, and
+  needs no BAFU 2026. Another file, or a project without both ecoinvent databases, is refused, writing nothing. The
+  table holds no ecoinvent data (no names, amounts or results); the authors made it with their licensed ecoinvent.
+  The database it makes, and its results, stay on the user's computer (ecoinvent's EULA).
+- **On another background (ecoinvent, for example):** HESTIA moves like a model, with "Other database" and "Move to
+  this background" ([features.md](features.md#other-database-the-same-product-with-another-background-database)), in a
+  project that has BAFU 2026, HESTIA and the other database. "Other database" compares a HESTIA product as a model's
+  product, by what HESTIA takes from BAFU 2026 (the 2026-04-30 file uses 67 BAFU datasets: fertilisers per nutrient,
+  unspecified pesticide, diesel, natural gas, machinery, tap water …). Their counterparts are reviewed there once (sure
+  ones by code or by name, product, location and unit; the others confirmed by hand or loaded from a mapping file).
+  "Move the database to this background …" then makes a copy, `hestia-2026-04-30 [<target>]`, whose inputs come from
+  the counterparts and whose links within HESTIA go to the copy; its emissions (730 distinct EF 3.1 flows) move to the
+  target's flow list where they have a counterpart (`crosswalk.flow_counterparts`). Inputs and emissions without one
+  stay with BAFU 2026 and EF 3.1, and are listed. The copy is background data on top of the target, with HESTIA's
+  licence, citation and mark and the move noted in `changes`; the original stays, and one undo removes the copy
+  (`lca_wrench/relink.py`). A HESTIA database moved onto ecoinvent, its results and the reviewed mapping file stay on
+  the user's computer: ecoinvent's licence (EULA) does not allow passing them on. LCA Wrench's own tests move HESTIA
+  onto a made-up second background only.
+- **Credit:** the database's metadata hold `license` (CC BY 4.0) with `license_url`, `citation` (the registry's
+  "How to Cite", word for word: *HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was accessed on DATE
+  from https://registry.opendata.aws/hestia-aggregated-data.*, DATE being the day the release was taken from the
+  bucket), `source` (with the release) and `changes` (what the preparation did to HESTIA's data). For the prepared
+  file of the 2026-04-30 release, known by its checksum, DATE is filled in: 2026-12-11 (`hestia.ACCESSED`); another
+  file keeps DATE for the user to fill in. See the table at the end.
+- **Tests:** `tests/test_hestia.py`, on a miniature of BAFU 2026 with a made-up file in the same format: the import as
+  a job and through the API (with the file chosen in the browser), metadata, the roles of HESTIA and of databases
+  around it, the automatic, single and combined choices, search, scores by hand and against bw2calc, the refusals (no
+  BAFU 2026, links that do not fit, not a prepared file, a database that exists), a failed write leaves nothing,
+  removal, repair.py, the move onto a made-up second background with a flow list of its own (two inputs by
+  name, product, location and unit, a suggestion that stays, one emission into the other flow list; the copy's score
+  by hand, undo), and the link onto that background by a made-up table (a factor, flows left out and counted, the
+  score by hand, another file refused by its checksum). `tests/test_bafu2026.py`: a made-up file on the real BAFU 2026, against bw2calc.
+  `tests/test_browser.py`: the dialog offers HESTIA only in a project with BAFU 2026 (or a background a link table
+  leads to). The real file of 2026-04-30 was
+  imported through the dialog into a project made by LCA Wrench's BAFU 2026 import (about 20 s); LCA Wrench's results
+  for all 684 datasets in eight EF 3.1 categories equal the scores the preparing pipeline computed with bw2calc (to
+  10⁻¹²).
+
 ## Removing an added database
 
-Under Start, "Remove an added database" lists the databases LCA Wrench added itself: premise scenarios, EXIOBASE and
-REX (marked in the database's metadata). Removing one is refused while a model or another database uses it. EXIOBASE
+Under Start, "Remove an added database" lists the databases LCA Wrench added itself: premise scenarios, EXIOBASE,
+REX and HESTIA (marked in the database's metadata). Removing one is refused while a model or another database uses it. EXIOBASE
 and REX take their own biosphere database (`<name> biosphere`), the factors their import added to the methods (REX:
 also its own methods, when no other REX database is left in them), and their matrix file along. It cannot be undone; the database can be imported again. ecoinvent, BAFU and databases from elsewhere cannot be
-removed in the app. Checked in `tests/test_backgrounds.py`.
+removed in the app. Checked in `tests/test_backgrounds.py` and `tests/test_hestia.py`.
 
 ## Repairing an empty database list
 
@@ -313,11 +410,12 @@ it. The data themselves (activities and exchanges in `lci/databases.db`, matrice
 
 The rebuilt list contains every database with activities, plus LCA Wrench's empty model databases; backend `iotable`
 for EXIOBASE (its exchanges live only in its datapackage), else `sqlite`; dependencies from the exchanges (EXIOBASE:
-from the rows of its matrices); LCA Wrench's tags for premise scenarios (from the name) and EXIOBASE. Only descriptive
+from the rows of its matrices); LCA Wrench's tags for premise scenarios (from the name), EXIOBASE and HESTIA (a
+`hestia…` database linked to `bafu-2026`, with its licence and citation). Only descriptive
 fields such as "format" are lost. The broken file is kept as `databases.json.broken-<time>`, a readable list is never
 overwritten, and `--drop "<database>"` removes a database left by a failed run. On Windows use
 `.venv\Scripts\python.exe`. Tested in `tests/test_backgrounds.py` (a project with models, a scenario and EXIOBASE: same
-backends and dependencies after the repair).
+backends and dependencies after the repair), `tests/test_hestia.py` (HESTIA's mark and credit come back).
 
 ## Licences and citing data
 
@@ -339,6 +437,7 @@ The test data in `tests/` are made up. When publishing results, cite what was us
 | ecoinvent | Wernet, G. et al. (2016): The ecoinvent database version 3 (part I): overview and methodology. Int J Life Cycle Assess 21(9), 1218–1230. https://doi.org/10.1007/s11367-016-1087-8 |
 | EXIOBASE 3 (CC BY-SA 4.0) | Stadler, K. et al. (2018): EXIOBASE 3: Developing a time series of detailed environmentally extended multi-regional input-output tables. J Ind Ecol 22(3), 502–515. https://doi.org/10.1111/jiec.12715 |
 | REX (CC BY 4.0) | Cabernard, L., Pfister, S. (2021): A highly resolved MRIO database for analyzing environmental footprints and Green Economy Progress. Sci Total Environ 755, 142587. https://doi.org/10.1016/j.scitotenv.2020.142587. Data: https://doi.org/10.5281/zenodo.3993659 |
+| HESTIA aggregated data (CC BY 4.0) | As the Registry of Open Data on AWS asks: "HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was accessed on DATE from https://registry.opendata.aws/hestia-aggregated-data." (DATE: when the release was taken from the bucket; 2026-12-11 for the prepared file of the 2026-04-30 release). Name the release (e.g. 2026-04-30) and that it was prepared for BAFU 2026 (inputs linked to BAFU 2026, economic allocation). HESTIA: https://www.hestia.earth, University of Oxford |
 | premise | Sacchi, R. et al. (2022): PRospective EnvironMental Impact asSEment (premise). Renew Sustain Energy Rev 160, 112311. https://doi.org/10.1016/j.rser.2022.112311 |
 | Regionalization layer (CC BY 4.0) | Sonderegger, T., Pfister, S., Oberschelp, C. (2020): Layer for regionalized LCA data (LCI) and characterization factors (LCIA). Mendeley Data, v2. https://doi.org/10.17632/8zxc3kzwxj.2 |
 | PM health impacts by unit | Oberschelp, C., Pfister, S., Hellweg, S. (2020): Globally regionalized monthly life cycle impact assessment of particulate matter. Environ Sci Technol 54(24), 16028–16038. https://doi.org/10.1021/acs.est.0c05691 |

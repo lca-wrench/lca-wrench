@@ -16,6 +16,10 @@ The inputs are relinked with the counterparts "Other database" (crosswalk.py) fi
 - inputs from other models stay linked to them. By default the models the model uses are moved with it, and their
   copies are linked to each other, as reproject.py does.
 
+Background data LCA Wrench added on top of another background (HESTIA's crops on BAFU 2026, hestia.py) moves like a
+model: its inputs from the database below it are relinked, its links inside itself go to the copy, and the copy is
+background data on top of the target, with the original's licence, citation and mark (not a model).
+
 The move makes a copy, "Model [target]", and leaves the original as it is, as "Move to another region" does: the
 original stays the reference to check the copy against (the result of "Other database" is computed from it), a
 second move from it with more reviewed matches is possible, and models made elsewhere (Activity Browser), which LCA
@@ -82,7 +86,7 @@ def _check_target(target: str, project: str | None) -> None:
 def _check_model(name: str) -> None:
     from bw2data.parameters import ActivityParameter, DatabaseParameter
 
-    if name not in bd.databases or models.roles().get(name) != "model":
+    if name not in bd.databases or (models.roles().get(name) != "model" and not backgrounds.on_top(name)):
         raise ValueError(_("«{name}» ist kein Modell.", name=name))
     if functional.is_functional(name):
         raise ValueError(_("«{name}» hat Prozesse mit mehreren Produkten (Format des Activity Browser 3). Solche Modelle "
@@ -160,6 +164,8 @@ def _plan(databases: list[str], target: str, project: str | None = None) -> dict
     others: set[str] = set()
     for idb, icode, etype in ED.select(ED.input_database, ED.input_code, ED.type).where(
             ED.output_database << databases).tuples():
+        if idb in databases:  # within what moves (background data on top of another one too): to the copies
+            continue
         role = roles.get(idb)
         if role == "background" and etype not in engine.BIOSPHERE:
             tech[(idb, icode)] += 1
@@ -257,6 +263,22 @@ def _relink(exc: dict, key: tuple, k: float, fields: dict) -> None:
             exc[f] = v
 
 
+_OWN_META = ("backend", "depends", "number", "modified", "processed", "dirty", "searchable", "geocollections")
+
+
+def _moved_metadata(db: str, target: str) -> dict:
+    """The copy of background data on top of another background (HESTIA): its licence, citation and mark, with what
+    the move changed."""
+    meta = {k: copy.deepcopy(v) for k, v in (bd.databases.get(db) or {}).items() if k not in _OWN_META}
+    meta.update(backend="sqlite", description=f"{db}, moved to {target} in LCA Wrench")
+    tag = meta.setdefault("lca_wrench", {})
+    tag.pop("file", None)  # not the file that was imported
+    tag["moved"] = {"from": db, "to": target}
+    if meta.get("changes"):
+        meta["changes"] += f" Moved to {target} in LCA Wrench: inputs relinked to their counterparts there."
+    return meta
+
+
 def move(database: str, target: str, project: str | None = None, together: bool = True, node_id: int | None = None,
          amount: float = 1.0, method: tuple | None = None, target_method: list | None = None) -> dict:
     """Copy model `database` (and the models it uses, `together`) with its inputs relinked to `target`. One undo step
@@ -268,6 +290,7 @@ def move(database: str, target: str, project: str | None = None, together: bool 
         raise ValueError(_("Es gibt nichts zu verschieben: kein Input hat in «{name}» ein sicheres oder bestätigtes "
                            "Gegenstück. Bestätige zuerst die Vorschläge.", name=target))
     names = p["names"]
+    on_top = {db for db in dbs if backgrounds.on_top(db)}  # their copies are background data, not models
     made: list[str] = []
     try:
         written = []
@@ -284,11 +307,15 @@ def move(database: str, target: str, project: str | None = None, together: bool 
                     elif key and key[0] in names:  # another model moved with it: its copy
                         exc["input"] = (names[key[0]], key[1])
             new = bd.Database(names[db])
-            new.register(backend="sqlite", description=f"{db}, moved to {target} in LCA Wrench")
+            if db in on_top:
+                new.register(**_moved_metadata(db, target))
+            else:
+                new.register(backend="sqlite", description=f"{db}, moved to {target} in LCA Wrench")
             made.append(names[db])
             new.write(data, process=False)  # the copies may use each other: processed once all are written
             written.append(new)
-            models.add_model(names[db])
+            if db not in on_top:
+                models.add_model(names[db])
         for new in written:
             new.process()
     except Exception:  # nothing half done stays behind
@@ -305,7 +332,8 @@ def move(database: str, target: str, project: str | None = None, together: bool 
     new_names = [names[d] for d in dbs]
     models._changed(msg("Modell «{name}» auf «{target}» verschoben: «{new}»", name=database, target=target,
                         new=names[database]),
-                    {"op": "delete_database", "name": names[database], "names": new_names, "project_params": []})
+                    {"op": "delete_database", "name": names[database], "names": new_names, "project_params": [],
+                     **({"background": [names[d] for d in dbs if d in on_top]} if on_top else {})})
     check = None
     if node_id is not None and method:
         try:
@@ -316,7 +344,7 @@ def move(database: str, target: str, project: str | None = None, together: bool 
     scores, fscores = (check or {}).get("scores", {}), (check or {}).get("flow_scores", {})
     ch = backgrounds.choice(models.roles())
     return {"database": names[database], "made": new_names, "target": target, "counts": p["counts"],
-            "uses": p["uses"],
+            "uses": p["uses"], "background_data": database in on_top,
             "stays": [{**r, "score": scores.get(r["id"])} for r in p["inputs"] if r["status"] == "stay"],
             "flows": [{**r, "score": fscores.get(r["key"])} for r in p["flows"] if r["status"] == "stay"],
             "check": {k: v for k, v in check.items() if k not in ("scores", "flow_scores")} if check else None,
@@ -343,9 +371,14 @@ def _check(p: dict, names: dict[str, str], target: str, node_id: int, amount: fl
     if copy_id is None or method_b is None or method_b not in bd.methods:
         return None
     # as the models are linked: the automatic background calculates so (its factorization is reused), else the target
-    # with every database the models link to
+    # with every database the models link to. Background data on top of another background (HESTIA) and its copy are
+    # calculated as models here, as "Other database" compares them
     auto = backgrounds.choice(models.roles())["mode"] == "auto"
-    S = models.system() if auto else engine.system(models.model_databases(), [target], substitute=False)
+    on_top = [d for d in [*names, *names.values()] if backgrounds.on_top(d)]
+    if auto:
+        S = models.system_with(on_top) if on_top else models.system()
+    else:
+        S = engine.system(models.model_databases() | set(on_top), [target], substitute=False)
     cmp = crosswalk.compare(node_id, amount, method, bd.projects.current, target, list(method_b), system=S)
     side = crosswalk._demand(copy_id, amount, method_b, S)
     info = _node_attrs(side["ids"])
