@@ -45,7 +45,7 @@ import numpy as np
 from bw2data.backends.schema import ActivityDataset as AD
 from bw2data.backends.schema import ExchangeDataset as ED
 
-from . import backgrounds, crosswalk, engine, functional, models, sectors
+from . import backgrounds, crosswalk, engine, functional, hestia, models, sectors
 from .analysis import short_unit
 from .i18n import _, msg
 from .versions import _node_attrs
@@ -268,15 +268,9 @@ _OWN_META = ("backend", "depends", "number", "modified", "processed", "dirty", "
 
 def _moved_metadata(db: str, target: str) -> dict:
     """The copy of background data on top of another background (HESTIA): its licence, citation and mark, with what
-    the move changed."""
-    meta = {k: copy.deepcopy(v) for k, v in (bd.databases.get(db) or {}).items() if k not in _OWN_META}
-    meta.update(backend="sqlite", description=f"{db}, moved to {target} in LCA Wrench")
-    tag = meta.setdefault("lca_wrench", {})
-    tag.pop("file", None)  # not the file that was imported
-    tag["moved"] = {"from": db, "to": target}
-    if meta.get("changes"):
-        meta["changes"] += f" Moved to {target} in LCA Wrench: inputs relinked to their counterparts there."
-    return meta
+    the move changed (hestia.moved)."""
+    meta = {k: v for k, v in (bd.databases.get(db) or {}).items() if k not in _OWN_META}
+    return {**hestia.moved(meta, db, target), "backend": "sqlite"}
 
 
 def move(database: str, target: str, project: str | None = None, together: bool = True, node_id: int | None = None,
@@ -308,7 +302,10 @@ def move(database: str, target: str, project: str | None = None, together: bool 
                         exc["input"] = (names[key[0]], key[1])
             new = bd.Database(names[db])
             if db in on_top:
-                new.register(**_moved_metadata(db, target))
+                meta = _moved_metadata(db, target)
+                for ds in data.values():  # the copy's mark on each dataset too, as the import writes it (repair.py)
+                    ds[hestia.MARK] = meta["lca_wrench"]
+                new.register(**meta)
             else:
                 new.register(backend="sqlite", description=f"{db}, moved to {target} in LCA Wrench")
             made.append(names[db])
@@ -330,8 +327,10 @@ def move(database: str, target: str, project: str | None = None, together: bool 
         engine.bump_foreground(bd.projects.current)
         raise
     new_names = [names[d] for d in dbs]
-    models._changed(msg("Modell «{name}» auf «{target}» verschoben: «{new}»", name=database, target=target,
-                        new=names[database]),
+    label = msg("Datenbank «{name}» auf «{target}» verschoben: «{new}»", name=database, target=target,
+                new=names[database]) if database in on_top else \
+        msg("Modell «{name}» auf «{target}» verschoben: «{new}»", name=database, target=target, new=names[database])
+    models._changed(label,
                     {"op": "delete_database", "name": names[database], "names": new_names, "project_params": [],
                      **({"background": [names[d] for d in dbs if d in on_top]} if on_top else {})})
     check = None

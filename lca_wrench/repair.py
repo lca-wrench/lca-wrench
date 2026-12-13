@@ -10,8 +10,8 @@ themselves are untouched: the activities and exchanges in lci/databases.db, the 
 - depends: the databases its exchanges come from (iotable: those of the rows of its matrices)
 - number, searchable, modified; sqlite databases are processed again (matrices, geocollections, processed)
 - LCA Wrench's tags: scenario for "<source> <model> <pathway> <year>" (premise), mrio for iotable, background data
-  with HESTIA's licence and citation for "hestia…" linked to bafu-2026, or to a background a shipped link table leads
-  to (hestia.py)
+  with HESTIA's licence and citation for a database whose datasets all carry HESTIA's mark (hestia.MARK, written by
+  its import and by a move onto another background), whatever its name
 
 Lost are only descriptive fields such as "format". The broken file is kept as databases.json.broken-<time>.
 
@@ -26,6 +26,7 @@ import argparse
 import datetime
 import json
 import os
+import pickle
 import re
 import sqlite3
 import sys
@@ -34,7 +35,6 @@ from pathlib import Path
 
 SCENARIO = re.compile(r"^(?P<source>.+) (?P<model>remind|remind-eu|image|message|tiam-ucl|gcam|witch) "
                       r"(?P<pathway>\S+) (?P<year>\d{4})$")
-HESTIA = re.compile(r"^hestia", re.I)
 
 
 def project_dir(name: str) -> Path | None:
@@ -105,6 +105,7 @@ def survey(folder: Path, project: str) -> dict[str, dict]:
                         db_of = dict(con.execute("SELECT id, database FROM activitydataset"))
                     info.update(backend="iotable", depends=sorted({db_of[i] for i in rows if i in db_of} - {name}))
             found[name] = info
+        marks = _marks(con, [n for n, i in found.items() if i["backend"] == "sqlite"])
     finally:
         con.close()
     try:
@@ -121,28 +122,35 @@ def survey(folder: Path, project: str) -> dict[str, dict]:
         elif m and m["source"] in found:
             info["lca_wrench"] = {"kind": "scenario", "scenario": {
                 "model": m["model"], "pathway": m["pathway"], "year": int(m["year"]), "source": m["source"]}}
-        elif HESTIA.match(name) and "bafu-2026" in info["depends"]:  # HESTIA's crops on BAFU 2026: background data
-            from .hestia import metadata
+        elif name in marks:  # HESTIA (on BAFU 2026, linked or moved elsewhere): background data, with its credit
+            from .hestia import restored
 
-            meta = metadata(name)
+            meta = restored(name, marks[name])
             info["lca_wrench"] = meta.pop("lca_wrench")
-            info["metadata"] = meta  # its licence and citation
-        elif HESTIA.match(name) and (table := _hestia_table(info["depends"])):  # linked to another background
-            from .hestia import metadata
-
-            meta = metadata(name, linked={"target": table["target"]["database"], "table": table["table"],
-                                          "left_out_flows": len(table.get("unlinked_flows") or ()),
-                                          **({"note": table["also_note"]} if table.get("also_note") else {})})
-            info["lca_wrench"] = meta.pop("lca_wrench")
-            info["metadata"] = meta
+            info["metadata"] = meta  # its licence, citation and what was changed
     return found
 
 
-def _hestia_table(depends: list[str]) -> dict | None:
-    """The link table LCA Wrench ships whose target a HESTIA database builds on (hestia.link_to), or None."""
-    from .hestia import link_tables
+def _marks(con: sqlite3.Connection, names: list[str]) -> dict[str, dict]:
+    """The mark of background data LCA Wrench added (hestia.MARK), by database: only where every dataset carries the
+    same one, so a model with a dataset copied from HESTIA is no HESTIA."""
+    from .hestia import MARK
 
-    return next((t for t in link_tables() if t["target"]["database"] in depends), None)
+    def mark(blob) -> dict | None:
+        try:
+            tag = pickle.loads(blob).get(MARK)  # the activity's data as bw2data stores them (its own project)
+        except Exception:  # noqa: BLE001 - not data bw2data wrote: no mark
+            return None
+        return tag if isinstance(tag, dict) and tag.get("background") else None
+
+    out = {}
+    for name in names:
+        first = con.execute("SELECT data FROM activitydataset WHERE database = ? LIMIT 1", (name,)).fetchone()
+        tag = mark(first[0]) if first else None
+        if tag and all(mark(b) == tag for (b,) in con.execute("SELECT data FROM activitydataset WHERE database = ?",
+                                                              (name,))):
+            out[name] = tag
+    return out
 
 
 def rebuild(project: str, write: bool = False, drop: tuple[str, ...] = (), out=print) -> dict[str, dict]:

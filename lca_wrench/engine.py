@@ -1037,7 +1037,8 @@ def system(model_dbs: set[str] | None = None, active: list[str] | None = None, s
                 alias, unmatched = backgrounds.counterparts_by_key(refs, chosen)
             else:
                 unmatched = refs
-            pulled = sorted(unmatched)
+            # background data on top of another (HESTIA) brings the one below it, also when it is only pulled in
+            pulled = [d for d in with_bases(unmatched, roles) if d not in chosen]
         bg_dbs = sorted(set(chosen) | set(pulled))
         bg = _background(project, bgv, bg_dbs)
         sysm = System(bg, Foreground(fg_dbs, bg, alias))

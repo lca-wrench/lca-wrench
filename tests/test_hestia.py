@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import TEST_PROJECT
-from lca_wrench import backgrounds, crosswalk, engine, hestia, imports, models, relink, repair
+from lca_wrench import backgrounds, crosswalk, engine, hestia, imports, models, regional, relink, repair
 from lca_wrench import service as s
 from lca_wrench.api import app
 
@@ -43,6 +43,8 @@ FLOWS = {"co2-fossil": ("Carbon Dioxide (fossil)", AIR, "kilogram", "emission"),
 AN = 8.0 + 0.01 * 273 + 2.0 * 0.1
 GRAIN_SCORE = (150 * AN + 80 * 0.5 + 50 * 0.1 + 2.5 * 273 + 1.0) / (7500 - 200)
 FLOUR_SCORE = 1.3 * GRAIN_SCORE + 0.05 * 0.1
+# what the import (or a move) writes into the database's metadata, and repair.py puts back
+CREDIT = ("format", "source", "license", "license_url", "citation", "changes", "lca_wrench")
 
 
 def _drop_project(name):
@@ -197,7 +199,7 @@ def test_import_writes_hestia_as_background_data(project, tmp_path):
     assert backgrounds.kind(DB) == "lci" and backgrounds.default(roles) == [BAFU, DB]
     opts = {o["name"]: o for o in backgrounds.options(roles)}
     assert opts[DB] == {"name": DB, "kind": "lci", "scenario": None, "removable": True, "source": "hestia",
-                        "movable": True}
+                        "movable": True, "base": [BAFU]}  # Start: "Process data on bafu-2026"
     assert opts[BAFU]["removable"] is False and "source" not in opts[BAFU] and "movable" not in opts[BAFU]
     assert sorted(models.system().bg.dbs) == [BAFU, DB]
     # the same numbers as by hand and as bw2calc (Brightway keeps the matrices in single precision)
@@ -349,7 +351,13 @@ def test_moved_to_another_background_like_a_model(imported):
         assert roles[copy_name] == "background" and roles[DB] == "background" and copy_name not in models.model_databases()
         meta = bd.databases[copy_name]
         assert meta["license"] == "CC BY 4.0" and meta["citation"] == hestia.CITATION and OTHER in meta["changes"]
-        assert meta["lca_wrench"]["moved"] == {"from": DB, "to": OTHER} and "file" not in meta["lca_wrench"]
+        moved = meta["lca_wrench"]["moved"]
+        assert (moved["from"], moved["to"]) == (DB, OTHER) and "file" not in meta["lca_wrench"]
+        assert moved["file"] == bd.databases[DB]["lca_wrench"]["file"]  # the original's file, for its citation
+        assert meta["format"].endswith(f"moved to {OTHER} in LCA Wrench")
+        # the copy's mark on each of its datasets too (repair.py); the undo step names a database, not a model
+        assert _node(GRAIN, copy_name)[hestia.MARK] == _node(FLOUR, copy_name)[hestia.MARK] == meta["lca_wrench"]
+        assert models.journal()[0]["label"].startswith(f"Datenbank «{DB}» auf «{OTHER}» verschoben")
         assert sorted(meta["depends"]) == sorted([BAFU, BIO, OTHER, OTHER_BIO])
         assert backgrounds.removable(copy_name) and backgrounds.on_top(copy_name)
         # its links: the grain inside the copy, electricity and diesel from the other background, the ammonium nitrate
@@ -382,6 +390,77 @@ def test_moved_to_another_background_like_a_model(imported):
     assert models.roles() == {BAFU: "background", DB: "background", BIO: "biosphere", RESIDUAL: "biosphere"}
 
 
+def _drop_other():
+    for name in (OTHER, OTHER_BIO):
+        if name in bd.databases:
+            s._strip_methods(name)
+            del bd.databases[name]
+    if GWP2 in bd.methods:
+        bd.Method(GWP2).deregister()
+    engine.bump_background(PROJECT)
+
+
+def test_pulled_in_with_bafu_below_it(imported):
+    """Another background chosen and a model that takes a HESTIA product: HESTIA has no counterpart there and is pulled
+    into the calculation, and BAFU 2026 below it with it, named, so that the factors by location know where its
+    processes are (they read the places of the background's databases only)."""
+    flour, elec = _node(FLOUR), _node("elec-ch", BAFU)
+    try:
+        _other_background()
+        models.create_database(MODEL)
+        bread = int(models.create_process(MODEL, "Brot", "kilogram", "CH"))
+        models.add_exchange(bread, flour.id, 0.8)
+        models.add_exchange(bread, elec.id, 0.5)  # has its counterpart in the other background
+        backgrounds.set_choice("single", [OTHER], models.roles())
+        S = models.system()
+        assert S.pulled == [BAFU, DB] and sorted(S.bg.dbs) == sorted([BAFU, DB, OTHER]) and S.substituted == 1
+        assert regional.activity_info([elec.id], databases=S.bg.dbs)[elec.id][3] == "CH"
+        # the model's electricity from the other background, HESTIA's from BAFU 2026 below it
+        assert S.score({bread: 1}, GWP2) == pytest.approx(0.8 * FLOUR_SCORE + 0.5 * 0.2, rel=1e-6)
+    finally:
+        backgrounds.set_choice("auto", [], models.roles())
+        if MODEL in bd.databases:
+            models.delete_database(MODEL)
+        _drop_other()
+
+
+def test_repair_knows_hestia_by_its_mark(imported):
+    """repair.py knows HESTIA by the mark on its datasets, not by its name: a copy moved onto another background gets
+    its metadata back as the move wrote them, and a model from elsewhere whose name begins with "hestia" stays a model."""
+    copy_name, farm = f"{DB} [{OTHER}]", "hestia Hof"
+    listing = Path(bd.projects.dir) / "databases.json"
+    try:
+        _other_background()
+        relink.move(DB, OTHER)
+        f = bd.Database(farm)  # as the Activity Browser writes a model: no mark
+        f.register()
+        f.write({(farm, "milk"): {"name": "Milch", "unit": "kilogram", "location": "CH", "type": "process",
+                                  "exchanges": [{"input": (farm, "milk"), "amount": 1.0, "type": "production"},
+                                                {"input": (BAFU, "elec-ch"), "amount": 0.3, "type": "technosphere"}]}})
+        roles, before = models.roles(), {n: dict(bd.databases[n]) for n in (DB, copy_name)}
+        assert roles[farm] == "model" and roles[copy_name] == "background"
+        engine.forget(PROJECT)
+        listing.write_bytes(b"")
+        try:
+            repair.rebuild(PROJECT, write=True, out=lambda *a: None)
+        finally:
+            for b in listing.parent.glob("databases.json.broken-*"):
+                b.unlink()
+        s.set_project(PROJECT)
+        for n in (DB, copy_name):
+            assert {k: bd.databases[n].get(k) for k in CREDIT} == {k: before[n].get(k) for k in CREDIT}, n
+        assert "lca_wrench" not in bd.databases[farm] and "license" not in bd.databases[farm]
+        assert models.roles() == roles
+    finally:
+        if not listing.read_bytes():
+            listing.write_text(json.dumps({}))
+        if copy_name in bd.databases:
+            s.remove_background(copy_name)
+        if farm in bd.databases:
+            del bd.databases[farm]
+        _drop_other()
+
+
 def test_linked_onto_another_background(imported, tmp_path, monkeypatch):
     """With a link table (made up here, for the made-up file), HESTIA is written onto another background instead of
     BAFU 2026: each input to the dataset there for the HESTIA dataset's place, times the table's factor; EF 3.1 flows
@@ -412,12 +491,19 @@ def test_linked_onto_another_background(imported, tmp_path, monkeypatch):
             imports.start(PROJECT, "hestia", {"path": str(path), "link": "nowhere"})
         _other_background()
         assert hestia.link_targets() == [OTHER]
+        # a table naming a dataset the target does not have: refused, naming the target (not BAFU 2026), nothing written
+        bad = {**table, "inputs": {**table["inputs"], "diesel-rer": {"factor": 1.0, "by_location": {"FR": "o-gone"}}}}
+        (links / f"links-{OTHER}.json").write_text(json.dumps(bad), encoding="utf-8")
+        st = _job({"path": str(path), "link": OTHER})
+        assert st["state"] == "fehler" and f"1 Verknüpfungen mit «{OTHER}» passen nicht" in st["error"], st
+        assert "BAFU 2026" not in st["error"] and linked not in bd.databases
+        (links / f"links-{OTHER}.json").write_text(json.dumps(table), encoding="utf-8")
         st = _job({"path": str(path), "link": OTHER})
         assert st["state"] == "fertig", st
         r = st["result"]
         assert (r["database"], r["linked_to"], r["left_out_flows"], r["left_out_exchanges"]) == (linked, OTHER, 2, 2)
         assert (r["links_bafu"], r["links_flows"], r["links_own"], r["added_exchanges"]) == (4, 3, 4, 1)
-        meta = bd.databases[linked]
+        meta = dict(bd.databases[linked])
         assert sorted(meta["depends"]) == [OTHER, OTHER_BIO] and meta["license"] == "CC BY 4.0"
         assert meta["lca_wrench"]["linked"] == {"target": OTHER, "table": f"links-{OTHER}.json", "left_out_flows": 2,
                                                 "left_out_exchanges": 2, "added_exchanges": 1,
@@ -426,6 +512,7 @@ def test_linked_onto_another_background(imported, tmp_path, monkeypatch):
         assert meta["lca_wrench"]["background"] is True
         assert models.roles()[linked] == "background" and backgrounds.removable(linked)
         grain, flour = _node(GRAIN, linked), _node(FLOUR, linked)
+        assert grain[hestia.MARK] == flour[hestia.MARK] == meta["lca_wrench"]
         assert {(e.input.key, e["amount"]) for e in grain.technosphere()} == {
             ((linked, GRAIN), 200.0), ((OTHER, "o-urea"), 150.0), ((OTHER, "o-diesel"), 80.0), ((OTHER, "o-elec"), 100.0)}
         assert sorted((e.input["code"], e["amount"], e.get("comment") == "a made-up share")
@@ -445,7 +532,7 @@ def test_linked_onto_another_background(imported, tmp_path, monkeypatch):
                 f.unlink()
         s.set_project(PROJECT)
         back = bd.databases[linked]
-        assert back["lca_wrench"]["linked"]["target"] == OTHER and back["license"] == "CC BY 4.0"
+        assert {k: back[k] for k in CREDIT} == {k: meta[k] for k in CREDIT}  # as the import wrote them
         assert "A made-up share." in back["changes"]
         assert models.roles()[linked] == "background"
         # the table is for one file, by its checksum: another file is refused, nothing written
@@ -598,7 +685,7 @@ def test_repair_puts_the_mark_back(imported):
         s.set_project(PROJECT)
         new = bd.databases[DB]
         assert new["lca_wrench"]["background"] and new["lca_wrench"]["source"] == "hestia"
-        assert {k: new[k] for k in ("license", "citation", "changes")} == {k: meta[k] for k in ("license", "citation", "changes")}
+        assert {k: new[k] for k in CREDIT} == {k: meta[k] for k in CREDIT}
         assert models.roles() == roles
     finally:
         for f in listing.parent.glob("databases.json.broken-*"):

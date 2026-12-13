@@ -507,7 +507,7 @@ const EN = {
   'Vor dem Schreiben prüft LCA Wrench jede Verknüpfung der Datei mit diesem Projekt; passt eine nicht, wird nichts geschrieben. Quelle: HESTIA, aggregierte Daten (s3://hestia-aggregated-data), CC BY 4.0; zitieren wie in der Registry of Open Data on AWS angegeben (registry.opendata.aws/hestia-aggregated-data).': 'Before writing, LCA Wrench checks every link of the file against this project; if one does not fit, nothing is written. Source: HESTIA, aggregated data (s3://hestia-aggregated-data), CC BY 4.0; cite as the Registry of Open Data on AWS gives it (registry.opendata.aws/hestia-aggregated-data).',
   'Bitte die vorbereitete HESTIA-Datei wählen oder ihren Pfad eingeben.': 'Please choose the prepared HESTIA file or type its path.',
   'HESTIA ist da: {n} Datensätze in «{name}», auf BAFU 2026. Wie BAFU in der Suche und in der automatischen Wahl der Hintergrunddaten.': 'HESTIA is in: {n} datasets in “{name}”, on BAFU 2026. Like BAFU in the search and in the automatic choice of background data.',
-  'Prozessdaten auf BAFU 2026': 'Process data on BAFU 2026',
+  'Prozessdaten auf {base}': 'Process data on {base}',
   'Datenbank auf diesen Hintergrund verschieben …': 'Move the database to this background …',
   'Eine Kopie der Datenbank, deren Inputs aus dieser Datenbank kommen: sichere und bestätigte Zuordnungen. Die Kopie zählt zu den Hintergrunddaten; das Original bleibt.': 'A copy of the database whose inputs come from this database: sure and confirmed matches. The copy counts as background data; the original stays.',
   'Datenbank verschoben': 'Database moved',

@@ -34,12 +34,14 @@ to air, so the on-farm water taken also counts 60 % as evaporation and 40 % as r
 
 from __future__ import annotations
 
+import copy
 import gzip
 import hashlib
 import json
 import math
 import re
 import time
+import zlib
 from pathlib import Path
 
 import bw2data as bd
@@ -67,6 +69,7 @@ TYPES = ("production", "technosphere", "biosphere", "substitution")
 EXAMPLES = 4  # links named in the refusal
 LINKS = Path(__file__).resolve().parent / "data" / "hestia"  # link tables onto other backgrounds (codes only)
 LINK_FORMAT = "lca-wrench hestia links 1"
+MARK = "lca_wrench_background"  # the database's mark ("lca_wrench" in its metadata) on each of its datasets: repair.py
 
 
 def ready() -> bool:
@@ -123,6 +126,35 @@ def metadata(name: str, file: dict | None = None, linked: dict | None = None) ->
         "lca_wrench": {"kind": "lci", "background": True, "source": "hestia", **({"release": rel} if rel else {}),
                        **({"file": file} if file else {}), **({"linked": linked} if linked else {})},
     }
+
+
+def moved(meta: dict, source: str, target: str) -> dict:
+    """The metadata of a copy of HESTIA moved onto another background (relink.py), from those of the original `source`:
+    its licence and citation, what the original was made from (its file and link table, under "moved"), and what the
+    move changed."""
+    meta = copy.deepcopy(meta)
+    tag = meta.setdefault("lca_wrench", {})
+    before = {k: tag.pop(k) for k in ("file", "linked", "moved") if k in tag}  # the original's, not the copy's
+    tag["moved"] = {"from": source, "to": target, **before}
+    meta["description"] = f"{source}, moved to {target} in LCA Wrench"
+    meta["format"] = f"{meta.get('format') or 'HESTIA aggregated data'}, moved to {target} in LCA Wrench"
+    if meta.get("changes"):
+        meta["changes"] += f" Moved to {target} in LCA Wrench: inputs relinked to their counterparts there."
+    return meta
+
+
+def restored(name: str, tag: dict) -> dict:
+    """The metadata of a HESTIA database once more, from the mark on its datasets (MARK), as its import or its move
+    onto another background wrote them (repair.py, when the project's list of databases is lost)."""
+    mv = tag.get("moved")
+    if mv:
+        original = {**{k: v for k, v in tag.items() if k != "moved"},
+                    **{k: v for k, v in mv.items() if k not in ("from", "to")}}
+        meta = moved(restored(mv["from"], original), mv["from"], mv["to"])
+    else:
+        meta = metadata(name, tag.get("file"), tag.get("linked"))
+    meta["lca_wrench"] = copy.deepcopy(tag)
+    return meta
 
 
 def link_tables() -> list[dict]:
@@ -222,7 +254,7 @@ def read(path: str | Path) -> tuple[str, dict, dict]:
             packed = f.read(2) == b"\x1f\x8b"
         with (gzip.open(p, "rb") if packed else open(p, "rb")) as f:
             raw = f.read(MAX_BYTES + 1)
-    except (OSError, EOFError) as e:  # gzip.BadGzipFile is an OSError
+    except (OSError, EOFError, zlib.error) as e:  # gzip.BadGzipFile is an OSError; a damaged stream a zlib.error
         raise ValueError(_("Die Datei «{name}» lässt sich nicht lesen: {error}", name=p.name, error=e)) from e
     if len(raw) > MAX_BYTES:
         raise ValueError(_("Die Datei «{name}» ist zu gross (entpackt mehr als {n} GB).", name=p.name,
@@ -275,14 +307,15 @@ def _form(data, fname: str) -> tuple[str, dict]:
             exchanges.append({**{k: v for k, v in e.items() if k not in ("output", "id")}, "input": tuple(inp)})
         ds["exchanges"] = exchanges
         out[(db, code)] = ds
-    if not NAME.match(name):
+    if not NAME.fullmatch(name):
         raise bad(f"database {name[:80]!r}")
     return name, out
 
 
-def check(name: str, data: dict, base: bool = True) -> dict:
+def check(name: str, data: dict, base: bool = True, target: str | None = None) -> dict:
     """Refuse the datasets if they do not fit the open project (nothing is written here); else how many links go
-    where. base: the project needs BAFU 2026 (the prepared file as it is; not when linked elsewhere)."""
+    where. base: the project needs BAFU 2026 (the prepared file as it is; not when linked elsewhere); target: the
+    background a link table put them onto, named in the refusal."""
     if name in bd.databases:
         raise ValueError(_("Eine Datenbank «{name}» gibt es schon.", name=name))
     if base:
@@ -319,6 +352,11 @@ def check(name: str, data: dict, base: bool = True) -> dict:
                     if len(examples) < EXAMPLES:
                         where = f" ({e['location']})" if e.get("location") else ""
                         examples.append(f"{idb} {q(e.get('name') or code)}{where}: {why}")
+    if problems and target:
+        raise ValueError(_("{n} Verknüpfungen mit «{target}» passen nicht zu diesem Projekt, zum Beispiel {examples}. "
+                           "Die Verknüpfungstabelle nennt Datensätze und Flüsse, die das «{target}» dieses Projekts "
+                           "nicht hat (anders importiert oder geändert). Es wurde nichts geschrieben.", n=problems,
+                           target=target, examples="; ".join(examples)))
     if problems:
         raise ValueError(_("{n} Verknüpfungen der Datei passen nicht zu diesem Projekt, zum Beispiel {examples}. Die "
                            "Datei wurde für eine andere Fassung von BAFU 2026 vorbereitet, oder die Datenbanken des "
@@ -342,12 +380,16 @@ def _mismatch(e: dict, node: dict | None) -> str | None:
 
 
 def write(name: str, data: dict, file: dict | None = None, linked: dict | None = None) -> None:
-    """Write the checked datasets as database `name`, marked as background data, with HESTIA's licence and citation."""
+    """Write the checked datasets as database `name`, marked as background data, with HESTIA's licence and citation.
+    Each dataset carries the mark too (MARK): repair.py knows HESTIA by it, not by a name."""
+    info = metadata(name, file, linked)
+    for ds in data.values():
+        ds[MARK] = info["lca_wrench"]
     db = bd.Database(name)
     db.register()
     db.write(data)
     meta = dict(bd.databases[name])
-    meta.update(metadata(name, file, linked))
+    meta.update(info)
     bd.databases[name] = meta
     bd.databases.flush()
 
@@ -363,7 +405,7 @@ def install(path: str | Path, phase=lambda m: None, link: str | None = None) -> 
     if link:
         require_target(link)
         name, data, linked = link_to(name, data, file, link)
-    report = check(name, data, base=not link)
+    report = check(name, data, base=not link, target=link)
     phase(msg("HESTIA schreiben: {n} Datensätze …", n=len(data)))
     write(name, data, file, linked)
     links = report["links"]

@@ -319,6 +319,11 @@ EN = {
     "Fassung von BAFU 2026 vorbereitet, oder die Datenbanken des Projekts wurden geändert. Es wurde nichts geschrieben.":
         "{n} links of the file do not fit this project, for example {examples}. The file was prepared for another "
         "version of BAFU 2026, or the project’s databases were changed. Nothing was written.",
+    "{n} Verknüpfungen mit «{target}» passen nicht zu diesem Projekt, zum Beispiel {examples}. Die "
+    "Verknüpfungstabelle nennt Datensätze und Flüsse, die das «{target}» dieses Projekts nicht hat (anders importiert "
+    "oder geändert). Es wurde nichts geschrieben.":
+        "{n} links to “{target}” do not fit this project, for example {examples}. The link table names datasets and "
+        "flows that this project’s “{target}” does not have (imported differently, or changed). Nothing was written.",
     "fehlt": "missing",
     "kein Elementarfluss": "not an elementary flow",
     "kein Prozess": "not a process",
@@ -377,6 +382,7 @@ EN = {
         "There is nothing to move: no input has a sure or confirmed counterpart in “{name}”. Confirm the suggestions "
         "first.",
     "Modell «{name}» auf «{target}» verschoben: «{new}»": "Model “{name}” moved to “{target}”: “{new}”",
+    "Datenbank «{name}» auf «{target}» verschoben: «{new}»": "Database “{name}” moved to “{target}”: “{new}”",
     # example model (names in the UI language when it is made)
     "Vereinfachtes Lehrbeispiel von LCA Wrench mit geschätzten Mengen. Kein validierter Datensatz.": "Simplified teaching example of LCA Wrench with estimated amounts. Not a validated dataset.",
     "Beispiel – E-Bike": "Example – e-bike",

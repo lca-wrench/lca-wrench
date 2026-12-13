@@ -377,7 +377,8 @@ BAFU 2026 (`lca_wrench/hestia.py`).
   file keeps DATE for the user to fill in. See the table at the end.
 - **Tests:** `tests/test_hestia.py`, on a miniature of BAFU 2026 with a made-up file in the same format: the import as
   a job and through the API (with the file chosen in the browser), metadata, the roles of HESTIA and of databases
-  around it, the automatic, single and combined choices, search, scores by hand and against bw2calc, the refusals (no
+  around it, the automatic, single and combined choices (also HESTIA pulled in by a model under another background,
+  with BAFU 2026 below it named for the factors by location), search, scores by hand and against bw2calc, the refusals (no
   BAFU 2026, links that do not fit, not a prepared file, a database that exists), a failed write leaves nothing,
   removal, repair.py, the move onto a made-up second background with a flow list of its own (two inputs by
   name, product, location and unit, a suggestion that stays, one emission into the other flow list; the copy's score
@@ -410,12 +411,15 @@ it. The data themselves (activities and exchanges in `lci/databases.db`, matrice
 
 The rebuilt list contains every database with activities, plus LCA Wrench's empty model databases; backend `iotable`
 for EXIOBASE (its exchanges live only in its datapackage), else `sqlite`; dependencies from the exchanges (EXIOBASE:
-from the rows of its matrices); LCA Wrench's tags for premise scenarios (from the name), EXIOBASE and HESTIA (a
-`hestia…` database linked to `bafu-2026`, with its licence and citation). Only descriptive
-fields such as "format" are lost. The broken file is kept as `databases.json.broken-<time>`, a readable list is never
+from the rows of its matrices); LCA Wrench's tags for premise scenarios (from the name), EXIOBASE and HESTIA. HESTIA
+is known by the mark its import (or a move onto another background) writes on each of its datasets
+(`lca_wrench_background`), not by its name: it gets its mark, licence, citation and `changes` back as they were, also
+when linked to ecoinvent or moved, and a model from elsewhere whose name begins with "hestia" stays a model. Only
+descriptive fields such as "format" are lost (HESTIA's come back too). The broken file is kept as `databases.json.broken-<time>`, a readable list is never
 overwritten, and `--drop "<database>"` removes a database left by a failed run. On Windows use
 `.venv\Scripts\python.exe`. Tested in `tests/test_backgrounds.py` (a project with models, a scenario and EXIOBASE: same
-backends and dependencies after the repair), `tests/test_hestia.py` (HESTIA's mark and credit come back).
+backends and dependencies after the repair), `tests/test_hestia.py` (HESTIA's mark and credit come back, for the
+database as imported, linked and moved; a "hestia…" model stays a model).
 
 ## Licences and citing data
 

@@ -135,8 +135,9 @@ def options(roles: dict) -> list[dict]:
     for n in _backgrounds(roles):
         tag = _tag(n)
         out.append({"name": n, "kind": kind(n), "scenario": tag.get("scenario"), "removable": removable(n),
-                    # on top of another background: movable to another one like a model (relink.py)
-                    **({"source": tag.get("source"), "movable": True} if on_top(n) else {})})
+                    # on top of another background (named in `base`): movable to another one like a model (relink.py)
+                    **({"source": tag.get("source"), "movable": True,
+                        "base": sorted(d for d in builds_on(n) if roles.get(d) == "background")} if on_top(n) else {})})
     return out
 
 
