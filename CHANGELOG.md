@@ -51,6 +51,18 @@
 
 ### Changed
 
+- **Tour**: 16 steps instead of 13. New: uncertainty and sensitivity (pointing at the uncertainty card of a setup), all
+  categories and single scores, and comparing (across projects, background databases and scenarios, with "Why
+  different?", "Versions" and "Other database"). The methods step covers the common methods, the open data for
+  regionalized methods and the method editor; the databases step names the imports (BAFU 2026, ecoinvent, premise,
+  EXIOBASE, REX); the map step its colour scale and hot spots.
+- Documentation: [docs/validation.md](docs/validation.md) checks factors, normalization and weighting against their
+  publications (IPCC AR6, RIVM's ReCiPe report, EPS 2020d, FOEN's Ecological Scarcity 2021, the JRC's EF 3.1 package)
+  and results against the KBOB list of Swiss construction data; the defects it found are fixed (below). It also
+  compares results with five published studies (IPCC AR5's electricity ranges, IEA PVPS rooftop PV, PSI's cars for
+  FOEN, Agroscope and Poore & Nemecek for crops, Dai et al. for Li-ion batteries) and names data errors in five BAFU
+  datasets: tunnel strawberries (18 to 126 kg of polyethylene incinerated per kg of strawberries) and Swiss heated
+  tomatoes (2.7 kg of steel and 1.7 kg of polypropylene per kg of tomatoes).
 - Start page: "New project" sits under the introduction, beside the current project; the box comparing the app with
   the Activity Browser is gone.
 - Map of the result: the countries are drawn without borders (each outlined in its own colour), so the colours are
@@ -58,6 +70,18 @@
 
 ### Fixed
 
+- **Common methods on BAFU 2025** (found by name): water emitted to air in kg took the factor per m3 and counted 1000
+  times (EF water use of the Swiss electricity mix 15.7 instead of 0.0157 m3 world eq.), and radionuclides in Bq took
+  the factor per kBq. The units are now compared, ecoinvent's from its elementary flows 3.9 as bw2io ships them; water
+  in kg and activity in Bq take a thousandth of the factor, natural gas in Nm3 that per Sm3 (as ecoinvent's table of
+  version 2 to 3 flows does), other units that differ none (listed with the method). Natural gas, hard coal, mine gas,
+  sand, clay and several water flows had no factor: BAFU's names are now also read without a unit or a region at the
+  end ("Gas, natural/m3", "Water, RER") and five short names in ecoinvent 3's ("Coal, hard"). Cumulative energy demand
+  of heat from natural gas: 1.25 MJ per MJ instead of 0.056. Methods written before keep the old factors until written
+  again. GLAM's methods, which find BAFU 2025's flows the same way, can now reach 22 more of them (1559 of 2678).
+- **Common methods on BAFU 2026**: the final repositories for radioactive waste (EF 3.1 under "land use", ecoinvent a
+  resource) had no factor in Ecological Scarcity 2021 and EDIP 2003; the Swiss electricity mix now has 497 UBP/kWh
+  instead of 270 (KBOB: 515).
 - **EXIOBASE linked to EF 3.1 flows** (BAFU 2026's `ef-3.1-biosphere`): no emission was linked, as bw2io looks for
   ecoinvent's names ("Carbon dioxide, fossil"), so every EF method gave 0 for EXIOBASE. Now flows go through the flow
   mapping ecoinvent ↔ EF 3.1 (444 of 1,113, characterized by every EF 3.1 category). An EXIOBASE imported that way

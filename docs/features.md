@@ -381,6 +381,18 @@ its category used last. The methods have a card of their own on Start (open data
 files loaded); an added database is removed by choosing it in one list. With several background databases, every
 search hit names its database.
 
+## Start: the guided tour
+
+On the first visit a tour of 16 steps opens by itself; "Tour" at the top starts it again. Each step opens its view
+and points at the part it explains, with an example where one is needed (a data sheet, a model activity, a
+calculation setup, a result): project and impact method; the seven views; databases by role and the imports (BAFU
+2026, ecoinvent, premise, EXIOBASE, REX); impact methods (the common methods, open data for regionalized methods with
+their resolution 🌐 🏳 🗺, the method editor); data sheets; modelling calculated live; undo; a place on the map;
+calculation setups; uncertainty and sensitivity; one result in detail; the result by location and its map with hot
+spots; all categories and single scores; comparing; where help stays. A step whose part is not there yet (no setup,
+nothing to undo) shows its text in the middle. The tour is in the interface language; that it was seen is kept in
+this browser.
+
 ## Result: another impact category, scientific notation
 
 The head of the result has the method and the impact category next to the amount: choosing another one calculates the

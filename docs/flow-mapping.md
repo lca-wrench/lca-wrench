@@ -27,9 +27,12 @@ BAFU 2025's elementary flows carry ecoinvent's names ("Benzene", "Occupation, an
 intensive") under codes of their own and with ecoinvent 2's compartments ("emissions to air / high. pop."), so the
 mapping's UUIDs do not reach them. `flowmap.named` finds the mapping's ecoinvent flow of the same name, unit and
 compartment, with the compartments in ecoinvent 3's words ("high. pop." is "urban air close to ground", "low. pop."
-"non-urban air or from high stacks", a river or lake "surface water", groundwater "ground-"), a country at the end of
-a name ("…, CH") also without it, a land use flow in ecoinvent's land, a resource without sub-compartment in the one
-its name has if only one; and through it the EF 3.1 flow. In BAFU 2025 that reaches 1537 of 2678 flows. The methods
+"non-urban air or from high stacks", a river or lake "surface water", groundwater "ground-"), a name also without a
+country or region at the end ("…, CH", "…, RER", "…, GLO") or a unit ("Gas, natural/m3"), five short names in ecoinvent
+3's words ("Coal, hard" is "Coal, hard, unspecified"; also "Sand", "Clay", "Water, well" and "Carbon dioxide" in air,
+which BAFU's own Ecological Scarcity 2021 counts as fossil), a land use flow in ecoinvent's land, a resource without
+sub-compartment in the one its name has if only one; and through it the EF 3.1 flow. In BAFU 2025 that reaches 1559
+of 2678 flows. The methods
 written from GLAM's workbooks and Scherer et al.'s land use tables use it ([regional-factors.md](regional-factors.md));
 the calculation does not fill methods through it.
 
@@ -79,8 +82,14 @@ flow list with rules of their own:
   A metal ore goes to the EF flow the mapping gives the other ores of the same metal. EF flows in compartments the
   mapping leaves out (the lower stratosphere, where ozone depletion happens) take the factor of the same substance in
   the matching ecoinvent compartment, and EF's PM10 that of ecoinvent's coarse fraction, as ecoinvent's own EF 3.1 does.
+  The volume of a final repository for radioactive waste, under "land use" in EF and a resource in ecoinvent (same
+  names, m³), takes ecoinvent's factor (Ecological Scarcity 2021, EDIP 2003).
 - **ecoinvent's names under codes of their own** (BAFU 2025): by name and compartment, as above, on lists the project's
-  other methods characterize. BAFU 2026's residual flows, which no method has a factor for, stay without: otherwise
+  other methods characterize. The units must go together; ecoinvent's are those of its elementary flows 3.9 (the
+  file's version, shipped with bw2io). Water in kg against a factor per m³ takes a thousandth of it, as does activity
+  in Bq against a factor per kBq; natural gas in Nm³ counts as ecoinvent's Sm³ one to one, as ecoinvent's own table of
+  version 2 to 3 flows does. A flow in a unit that does not go with the factor's (standing wood in kg against m³) gets
+  no factor; the method lists it with its coverage. BAFU 2026's residual flows, which no method has a factor for, stay without: otherwise
   every other method would count them as a list it lacks (Compare and the single scores would say "missing").
 
 **Checked with BAFU 2026.** ecoinvent's EF v3.1, written this way, against sentier's native EF 3.1 (60 random BAFU 2026
@@ -88,7 +97,8 @@ products, median ratio written / native): climate change, acidification, the thr
 land use, ozone depletion, particulate matter, photochemical ozone, fossil and mineral resources 1.00 (within 0.2 %);
 freshwater ecotoxicity 0.97, human toxicity non-cancer 0.97 and cancer 0.90, all from factors without a flow (no factor
 differs); water use 0.13. Of the factors of a family 97–99 % find a flow of BAFU 2026 (Ecological Scarcity 2021 97 %, EPS
-2020d 98 %, ReCiPe 2016 endpoint (H) 98 %, EF v3.1 99 %); the dialog shows the share per family after writing.
+2020d 98 %, ReCiPe 2016 endpoint (H) 98 %, EF v3.1 99 %); the dialog shows the share per family after writing. Checked
+against published values and the KBOB list of Swiss construction data: [validation.md](validation.md#against-published-values).
 
 **Water.** ecoinvent's implementation counts consumed water as water emitted to air (evaporation), as ecoinvent's data
 record it. BAFU 2026 records withdrawals and releases and only part of the evaporation, so on its flows the water
@@ -96,7 +106,8 @@ methods get only part of the consumption. Such methods carry a caution mark ("us
 also a family total that includes water (Ecological Scarcity 2021's total UBP).
 
 Single scores of BAFU 2026's "Electricity, low voltage, residual mix CH" (1 kWh) with the methods written: EF 3.1
-(sentier) 0.0399 mPt, ReCiPe 2016 endpoint (H) 0.0042 Pt, Ecological Scarcity 2021 336 UBP, EPS 2020d 0.22 EUR 2018.
+(sentier) 0.0399 mPt, ReCiPe 2016 endpoint (H) 0.0042 Pt, Ecological Scarcity 2021 829 UBP (most of it the final
+repositories for radioactive waste of its nuclear share), EPS 2020d 0.22 EUR 2018.
 
 API: `GET /api/lcia-methods` (the families and their state in the project), `POST /api/lcia-methods/write` and
 `POST /api/lcia-methods/remove` with `{"families": [...]}`.

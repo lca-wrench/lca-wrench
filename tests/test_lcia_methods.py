@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from conftest import TEST_PROJECT
 from lca_wrench import lcia_methods as L
-from lca_wrench import service, singlescore
+from lca_wrench import flowmap, service, singlescore
 from lca_wrench.api import app
 
 EI, EF, PROC, RESID = "zz-lcia-ecoinvent", "zz-lcia-ef", "zz-lcia-products", "zz-lcia-residual"
@@ -56,7 +56,7 @@ def _drop():
 def lists():
     """The two small lists and a process on the EF list: 1 kg fossil CO2 near ground, 2 MJ hard coal, 1e-6 kg halon
     1301 into the stratosphere (no pair in the mapping), 1e-3 kg PM10 near ground (EF's name of ecoinvent's coarse
-    fraction) and 1 m3 water to air."""
+    fraction) and 1 m3 water to air. The EF list also has a final repository for radioactive waste (no pair either)."""
     bd.projects.set_current(TEST_PROJECT)
     _drop()
     co2, _ = _row(GWP, "Carbon dioxide, fossil", URBAN)
@@ -65,7 +65,8 @@ def lists():
     water, _ = _row(_method("EF v3.1", "water use"), "Water", ("air",))
     codes = {"co2": _ef(co2)[0], "coal": _ef(coal)[0], "halon": _ef(halon)[0], "water": _ef(water)[0],
              "strat": str(uuid.uuid5(uuid.NAMESPACE_URL, "lca-wrench-test-lcia-strat")),
-             "pm10": str(uuid.uuid5(uuid.NAMESPACE_URL, "lca-wrench-test-lcia-pm10"))}
+             "pm10": str(uuid.uuid5(uuid.NAMESPACE_URL, "lca-wrench-test-lcia-pm10")),
+             "repo": str(uuid.uuid5(uuid.NAMESPACE_URL, "lca-wrench-test-lcia-repository"))}
     for n in (EI, EF, PROC, RESID):
         bd.Database(n).register()
     # ecoinvent's names, codes of its own, and no method with a factor on it (as BAFU 2026's residual flows)
@@ -81,7 +82,9 @@ def lists():
         (EF, codes["strat"]): flow("Bromotrifluoromethane", EF_STRAT),
         (EF, codes["pm10"]): flow("Particles (PM10)", EF_URBAN),
         (EF, codes["water"]): flow("Water", ("Emissions", "Emissions to air", "Emissions to air, unspecified"),
-                                   "cubic meter")})
+                                   "cubic meter"),
+        (EF, codes["repo"]): {**flow("Volume Occupied, Final Repository For Radioactive Waste", ("land use",),
+                                     "cubic meter"), "type": "natural resource"}})
     amounts = {"co2": 1.0, "coal": 2.0, "strat": 1e-6, "pm10": 1e-3, "water": 1.0}
     bd.Database(PROC).write({(PROC, "thing"): {
         "name": "thing", "unit": "unit", "location": "CH", "type": "process",
@@ -132,6 +135,62 @@ def test_written_onto_every_kind_of_flow_list(lists):
     assert _score(water) == pytest.approx(_row(water, "Water", ("air",))[1])
     assert bd.methods[water]["lca_wrench_caution"]["level"] == "caution"
     assert "lca_wrench_caution" not in bd.methods[GWP]
+
+
+def test_bafu_2025_names_and_units():
+    """BAFU 2025's names reach ecoinvent's without a region or a unit at the end ("Water, RER", "Gas, natural/m3") and
+    where they are short ("Coal, hard"). The units must go together: water emitted in kg takes a thousandth of the
+    factor per m3, an activity in Bq a thousandth of the factor per kBq, natural gas in Nm3 the factor per Sm3; wood in
+    kg gets none of the factor per m3 and is listed."""
+    bd.projects.set_current(TEST_PROJECT)
+    assert flowmap.ei3_keys("Gas, natural/m3", {"categories": ("resources", "in ground"), "unit": "normal cubic meter"})[::2] \
+        == (("gas, natural/m3", "gas, natural"), "Nm3")
+    assert "water, unspecified natural origin" in flowmap.ei3_keys(
+        "Water, unspecified natural origin, GLO", {"categories": ("resources", "in water")})[0]
+    others = [mt for mt in bd.methods if not isinstance(bd.methods[mt].get(L.META), dict)]
+    named_dbs = frozenset().union(*(flowmap.method_dbs(mt) for mt in others))
+    assert "BAFU-2025-biosphere" in named_dbs
+    water = _method("EF v3.1", "water use")
+    ced = ("Cumulative Energy Demand (CED)", "energy resources: non-renewable, fossil", "energy content (HHV)")
+    rad = ("Ecological Scarcity 2021", "emissions to water", "radioactive substances into water")
+    wood = next(m["name"] for m in L._data() if m["name"][0] == "EDIP 2003"
+                and any(n == "Wood, unspecified, standing" for _u, n, _c, _f in m["rows"]))
+    methods = {mt: next(m for m in L._data() if m["name"] == mt) for mt in (water, ced, GWP, rad, wood)}
+    flows = L._flows({u for m in methods.values() for u, *_ in m["rows"]}, named_dbs)
+    bafu = {(a["name"], tuple(a["categories"]), a["unit"]): a.id for a in bd.Database("BAFU-2025-biosphere")}
+    got = {}
+    for mt, m in methods.items():
+        data, info = L.rows_for(m, flows)
+        got[mt] = (dict(data), info)
+    cf = lambda mt, name, cats, unit: got[mt][0].get(bafu[(name, cats, unit)])
+    per_m3 = _row(water, "Water", ("air",))[1]
+    assert cf(water, "Water, RER", ("emissions to air",), "kilogram") == pytest.approx(per_m3 / 1000)
+    assert cf(water, "Water", ("emissions to air", "high. pop."), "kilogram") == pytest.approx(_row(water, "Water", URBAN)[1] / 1000)
+    assert cf(water, "Water/m3", ("emissions to air", "low. pop."), "cubic meter") == pytest.approx(
+        _row(water, "Water", ("air", "non-urban air or from high stacks"))[1])
+    gas = _row(ced, "Gas, natural", ("natural resource", "in ground"))[1]
+    assert cf(ced, "Gas, natural/m3", ("resources", "in ground"), "normal cubic meter") == gas
+    assert cf(ced, "Gas, natural/m3", ("resources", "in ground"), "cubic meter") == gas
+    assert cf(ced, "Coal, hard", ("resources", "in ground"), "kilogram") == \
+        _row(ced, "Coal, hard, unspecified", ("natural resource", "in ground"))[1]
+    assert cf(GWP, "Carbon dioxide", ("emissions to air",), "kilogram") == 1.0  # as BAFU's own method counts it
+    radium = _row(rad, "Radium-226", ("water", "surface water"))[1]
+    assert cf(rad, "Radium-226", ("emissions to water", "river"), "kilo Becquerel") == radium
+    assert cf(rad, "Radium-226", ("emissions to water", "river"), "Becquerel") == pytest.approx(radium / 1000)
+    assert cf(wood, "Wood, unspecified, standing/kg", ("resources",), "kilogram") is None
+    assert cf(wood, "Wood, unspecified, standing/m3", ("resources", "biotic"), "cubic meter") == \
+        _row(wood, "Wood, unspecified, standing", ("natural resource", "biotic"))[1]
+    assert got[wood][1]["units"] == ["Wood, unspecified, standing"] and not got[water][1]["units"]
+
+
+def test_repository_for_radioactive_waste(lists):
+    """EF 3.1 has the volume of a final repository for radioactive waste under "land use", ecoinvent as a resource:
+    the EF flow gets the factor of ecoinvent's (SAME_PLACE)."""
+    mt = ("EDIP 2003", "land filling", "radioactive waste")
+    m = next(m for m in L._data() if m["name"] == mt)
+    data = dict(L.rows_for(m, L._flows({u for u, *_ in m["rows"]}))[0])
+    repo = bd.get_node(database=EF, code=lists["repo"]).id
+    assert data[repo] == _row(mt, "Volume occupied, final repository for radioactive waste", ("natural resource", "in ground"))[1]
 
 
 def test_single_scores_and_the_catalogue(lists):

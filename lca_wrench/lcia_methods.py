@@ -16,12 +16,17 @@ import. Here they are written into the open project (Start → Impact methods), 
   sulfide, Cu 0.36% and Mo 8.2E-3% in crude ore") and the mapping knows partly in other names, go to the EF flow the
   mapping gives the other ores of the same metal (kg of metal on both sides), where that is one flow. EF flows in a
   compartment the mapping leaves out (the lower stratosphere, which ozone depletion needs) take the factor of the
-  ecoinvent flow of the same substance in the matching compartment (_bridge), and EF's "Particles (PM10)" that of
-  ecoinvent's coarse fraction, as ecoinvent's own EF 3.1 does (SAME_FLOW);
+  ecoinvent flow of the same substance in the matching compartment (_bridge), EF's "Particles (PM10)" that of
+  ecoinvent's coarse fraction, as ecoinvent's own EF 3.1 does (SAME_FLOW), and the volume of a final repository for
+  radioactive waste, under "land use" in EF and a resource in ecoinvent, that of ecoinvent's flow (SAME_PLACE);
 - a list with ecoinvent's names but codes of its own (BAFU 2025): by name and compartment (ecoinvent 2's compartments
-  in ecoinvent 3's words, flowmap.ei3_keys), where the project's other methods have factors on the list. BAFU 2026's
-  residual flows, which no method has a factor for, stay without: with factors from these methods only, the list
-  would count as missing from every other method (flowmap.coverage).
+  in ecoinvent 3's words, flowmap.ei3_keys), where the project's other methods have factors on the list. The units
+  must go together (ecoinvent's are those of its elementary flows 3.9, the file's version, as bw2io ships them):
+  water in kg against a factor per m3 takes a thousandth of it, activity in Bq against one per kBq too; natural gas in
+  Nm3 counts as ecoinvent's Sm3 one to one, as ecoinvent's own table of version 2 to 3 flows does. Other units that
+  differ (wood in kg against m3) get no factor and are listed ("units"). BAFU 2026's residual flows, which no method
+  has a factor for, stay without: with factors from these methods only, the list would count as missing from every
+  other method (flowmap.coverage).
 
 Each method keeps ecoinvent's name, so its family, its single score and the method choice work as after an ecoinvent
 import. A family the project has from elsewhere (ecoinvent's import, the Ecological Scarcity 2021 of the BAFU 2025
@@ -49,6 +54,15 @@ NCV_METHOD = ("EF v3.1", "energy resources: non-renewable", "abiotic depletion p
 # the same flow under two names the mapping does not pair: ecoinvent's own EF 3.1 implementation (in the file) puts EF's
 # factors of "Particles (PM10)" on its coarse fraction (5.48544e-05 near ground, 6.94042e-07 from high stacks)
 SAME_FLOW = {"particles (pm10)": "particulate matter, > 2.5 um and < 10um"}
+# the volume taken in a final repository for radioactive waste: in EF 3.1 under "land use", in ecoinvent a resource "in
+# ground", same names and m3; the mapping pairs neither (Ecological Scarcity 2021 and EDIP 2003 characterize it)
+_REPOSITORY = ("volume occupied, final repository for radioactive waste",
+               "volume occupied, final repository for low-active radioactive waste")
+SAME_PLACE = {(n, "land use"): (n, ("natural resource", "in ground")) for n in _REPOSITORY}
+# a volume of gas: BAFU 2025 in m3 or Nm3, ecoinvent 3 in Sm3, one to one as in ecoinvent's table of version 2 to 3
+# flows (bw2io's "ecoinvent elementary flows 2-3.xlsx": "Gas, natural, in ground" in Nm3 to the flow in Sm3)
+_GAS = frozenset({"m3", "Nm3", "Sm3"})
+FLOWS_39 = "ecoinvent elementary flows 3.9.xml"  # in bw2io's data/lci: the file's flows with their units
 _ORE = re.compile(r"\bin (crude )?ore\b|%", re.I)
 _NO_LT = re.compile(r"\bno LT$")
 _SAME_UNIT = {("m2*year", "m2*a"), ("m3*year", "m3*a")}
@@ -153,6 +167,41 @@ def _to_ef() -> dict[str, tuple[tuple[str, float], ...]]:
     return {u: tuple(v.items()) for u, v in out.items()}
 
 
+@lru_cache(maxsize=1)
+def _units() -> dict[str, str]:
+    """{ecoinvent UUID: unit} for the file's flows: ecoinvent's elementary flows 3.9 as bw2io ships them, else the flow
+    mapping's."""
+    out = {r["source"]["uuid"]: r["source"]["unit"] for r in _mapping() if r["source"].get("unit")}
+    p = path()
+    x = p.parent.parent / "lci" / FLOWS_39 if p else None
+    if x is None or not x.is_file():
+        return out
+    import xml.etree.ElementTree as ET
+
+    ns = "{http://www.EcoInvent.org/EcoSpold02}"
+    try:
+        for _ev, el in ET.iterparse(x):
+            if el.tag == ns + "elementaryExchange":
+                if u := (el.findtext(ns + "unitName") or "").strip():
+                    out[el.get("id")] = u
+                el.clear()
+    except ET.ParseError:
+        pass
+    return out
+
+
+def _scale(own: str | None, theirs: str | None, name: str) -> float | None:
+    """The factor per unit of the project's flow is the file's (per `theirs`) times this; None if the units do not go
+    together. A unit not known on either side: as it is."""
+    if not own or not theirs or own == theirs or (own, theirs) in _SAME_UNIT or (theirs, own) in _SAME_UNIT \
+            or (own in _GAS and theirs in _GAS):
+        return 1.0
+    per = {("Bq", "kBq"): 1e-3, ("kBq", "Bq"): 1e3}
+    if name.strip().lower().startswith("water"):  # 1000 kg per m3
+        per.update({("kg", "m3"): 1e-3, ("m3", "kg"): 1e3})
+    return per.get((own, theirs))
+
+
 def _metal(name) -> str:
     return str(name or "").split(",")[0].strip().lower()
 
@@ -199,9 +248,9 @@ def _bridge() -> tuple[dict[str, set[str]], dict[tuple, tuple]]:
 def _flows(uuids: set[str], named_dbs: frozenset = frozenset()) -> tuple[dict[str, list[int]], dict[str, list[int]], dict[tuple, list[int]],
                                      dict[tuple, list[int]]]:
     """The open project's flows: by ecoinvent UUID, by EF 3.1 UUID (the codes of the lists), those of lists with
-    ecoinvent's names but codes of their own by (name, compartments) in ecoinvent 3's words (of the lists in
-    `named_dbs` only), and the EF flows the mapping has no ecoinvent flow for by the ecoinvent (name, compartments)
-    they bridge to (_bridge)."""
+    ecoinvent's names but codes of their own by (name, compartments) in ecoinvent 3's words, with their unit (of the
+    lists in `named_dbs` only), and the EF flows the mapping has no ecoinvent flow for by the ecoinvent (name,
+    compartments) they bridge to (_bridge, SAME_PLACE)."""
     from bw2data.backends import ActivityDataset as AD
 
     from . import factor_files, flowmap
@@ -232,10 +281,13 @@ def _flows(uuids: set[str], named_dbs: frozenset = frozenset()) -> tuple[dict[st
             if code in pairs or not name:
                 continue
             ctx = _ctx((data or {}).get("categories"))
+            if same := SAME_PLACE.get((name.strip().lower(), (ctx or ("",))[0])):
+                bridged.setdefault(same, []).append(int(i))
+                continue
             ei = names.get((name.strip().lower(), (ctx or ("",))[0]), ())
             if len(ei) == 1 and (ei_ctx := to_ei.get(ctx)):
                 bridged.setdefault((next(iter(ei)), ei_ctx), []).append(int(i))
-    by_name: dict[tuple, list[int]] = {}
+    by_name: dict[tuple, list[tuple[int, str | None]]] = {}
     rest = sorted(flowmap.named()) if named_dbs else []
     for k in range(0, len(rest), 900):
         for i, db, name, data in (AD.select(AD.id, AD.database, AD.name, AD.data)
@@ -243,18 +295,20 @@ def _flows(uuids: set[str], named_dbs: frozenset = frozenset()) -> tuple[dict[st
             keys = flowmap.ei3_keys(name, data) if db in named_dbs else None
             if not keys:
                 continue
-            names, contexts, _unit = keys
+            names, contexts, unit = keys
             for n in names:
                 for c in contexts:
-                    by_name.setdefault((n, _ctx(c)), []).append(int(i))
+                    by_name.setdefault((n, _ctx(c)), []).append((int(i), unit))
     return by_ei, by_ef, by_name, bridged
 
 
 def rows_for(method: dict, flows) -> tuple[list[tuple[int, float]], dict]:
     """One method's rows for the open project, and what found a flow: {"factors", "found", "lists": {kind: n},
-    "missing": [names]}."""
+    "missing": [names], "units": [names found by name in a unit that does not go with the factor's]}."""
     by_ei, by_ef, by_name, bridged = flows
     to_ef = _to_ef()
+    units = _units() if by_name else {}
+    clash: dict[str, None] = {}
     direct: dict[int, float] = {}
     mapped: dict[int, list[float]] = {}
     found = 0
@@ -270,8 +324,12 @@ def rows_for(method: dict, flows) -> tuple[list[tuple[int, float]], dict]:
             for i in by_ef.get(t, ()):
                 mapped.setdefault(i, []).append(f * scale)
                 kinds.add("ef")
-        for i in by_name.get((name.lower(), cats), ()):
-            direct.setdefault(i, f)
+        for i, own in by_name.get((name.lower(), cats), ()):
+            scale = _scale(own, units.get(u), name)
+            if scale is None:
+                clash.setdefault(name)
+                continue
+            direct.setdefault(i, f * scale)
             kinds.add("named")
         for i in bridged.get((name.lower(), cats), ()):
             mapped.setdefault(i, []).append(f)
@@ -284,7 +342,8 @@ def rows_for(method: dict, flows) -> tuple[list[tuple[int, float]], dict]:
             if not kinds:
                 missing.setdefault(name)
     data = list(direct.items()) + [(i, sum(v) / len(v)) for i, v in mapped.items() if i not in direct]
-    return data, {"factors": factors, "found": found, "lists": lists, "missing": list(missing)[:20]}
+    return data, {"factors": factors, "found": found, "lists": lists, "missing": list(missing)[:20],
+                  "units": list(clash)[:20]}
 
 
 # ---------- the catalogue and writing ----------

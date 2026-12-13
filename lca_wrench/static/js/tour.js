@@ -18,17 +18,17 @@ const steps = () => {
     {
       target: ['#rail'],
       title: t('Sieben Ansichten'),
-      text: t('Von oben nach unten im Arbeitsablauf: Daten durchsuchen, eigene Produkte modellieren, Parameter für Formeln festlegen, mehrere Produkte und Methoden rechnen, ein Ergebnis im Detail ansehen, Projekte vergleichen.'),
+      text: t('Von oben nach unten im Arbeitsablauf: Daten durchsuchen, eigene Produkte modellieren, Parameter für Formeln festlegen, mehrere Produkte und Methoden rechnen, ein Ergebnis im Detail ansehen, Produkte vergleichen, über Projekte, Hintergrunddatenbanken und Szenarien.'),
     },
     {
       view: 'start', target: ['.hero .card:nth-child(2)'],
       title: t('Datenbanken nach Rolle'),
-      text: t('<b>Hintergrunddaten</b> sind die selbständigen Datenbanken wie BAFU oder ecoinvent; sie bleiben schreibgeschützt. <b>Eigene Modelle</b> sind Vordergrund-Datenbanken, die direkt bearbeitet werden. Beides sind normale Brightway-Datenbanken; der Activity Browser sieht sie auch.'),
+      text: t('<b>Hintergrunddaten</b> sind die selbständigen Datenbanken wie BAFU oder ecoinvent; sie bleiben schreibgeschützt. <b>Eigene Modelle</b> sind Vordergrund-Datenbanken, die direkt bearbeitet werden. Beides sind normale Brightway-Datenbanken; der Activity Browser sieht sie auch. «Datenbank hinzufügen …» holt weitere: BAFU 2026, ecoinvent, ein Zukunftsszenario von premise, EXIOBASE oder REX.'),
     },
     {
-      view: 'start', target: ['[data-act=odata-open]'],
-      title: t('Regionalisierte Methoden'),
-      text: t('Manche Faktoren hängen davon ab, wo ein Prozess liegt: Wasserknappheit, Landnutzung, Feinstaub, Versauerung, Eutrophierung, Toxizität. «Offene Daten herunterladen …» holt die Regionalisierungsschicht und die Faktoren von AWARE, LC-IMPACT, GLAM, Feinstaub und Landnutzung, einzeln oder alle auf einmal. Daraus werden Methoden in diesem Projekt; in der Auswahl der Methoden stehen sie unter «Regionalisierte Methoden». Ein Symbol bei jeder Methode zeigt ihre Auflösung: 🌐 global, 🏳 nach Land, 🗺 nach räumlicher Einheit.'),
+      view: 'start', target: [['[data-act=lcia-open]', '[data-act=odata-open]'], '#methCard'],
+      title: t('Wirkungsmethoden dazuholen'),
+      text: t('«Gängige Methoden …» schreibt ReCiPe 2016, die ökologische Knappheit 2021 (UBP), EPS 2020d, IMPACT 2002+, CML und weitere, wie ecoinvent sie umsetzt, auf die Stoffflüsse dieses Projekts. Manche Faktoren hängen davon ab, wo ein Prozess liegt: Wasserknappheit, Landnutzung, Feinstaub, Versauerung, Eutrophierung, Toxizität. «Offene Daten herunterladen …» holt dafür die Regionalisierungsschicht und die Faktoren von AWARE, LC-IMPACT, GLAM, Feinstaub und Landnutzung; in der Auswahl der Methoden stehen sie unter «Regionalisierte Methoden». Ein Symbol bei jeder Methode zeigt ihre Auflösung: 🌐 global, 🏳 nach Land, 🗺 nach räumlicher Einheit. «Faktoren von …» zeigt die Faktoren der gewählten Methode; eine Kopie lässt sich als eigene Methode bearbeiten.'),
     },
     {
       view: 'daten', prepare: 'sheet', target: ['.plist', '.dataview'],
@@ -56,6 +56,11 @@ const steps = () => {
       text: t('Eine Rechnung fasst mehrere Produkte und Methoden zusammen. Sie wird im Projekt als <i>calculation setup</i> gespeichert, im Format des Activity Browsers. «Gegenprobe mit bw2calc» rechnet jede Zahl unabhängig nach.'),
     },
     {
+      view: 'rechnen', prepare: 'setup', target: ['#mcCard', '.plist'],
+      title: t('Unsicherheit und Sensitivität'),
+      text: t('Unter der Rechnung zieht «Unsicherheit berechnen» die Unsicherheiten der Daten viele Male, für alle Produkte mit denselben Zufallszahlen: So bekommt «A besser als B» eine Wahrscheinlichkeit. Die Sensitivität zeigt, welche Eingaben die Streuung treiben: Rangkorrelation, Beitrag zur Varianz und Sobol-Indizes. In eigenen Modellen ergibt die Pedigree-Matrix die Unsicherheit einer Menge.'),
+    },
+    {
       view: 'ergebnis', prepare: 'result', target: ['.tabs', 'main .card'],
       title: t('Ergebnis im Detail'),
       text: t('Für ein Produkt: Beiträge nach Prozess oder Stoff, Sankey (jeder Prozess einmal, Rückkopplungen erkannt), Lieferkettenbaum, Inventar mit CSV-Export und das Umweltprofil nach ökologischer Knappheit. Methode und Wirkungskategorie lassen sich oben im Ergebnis wechseln, das Produkt wird gleich damit gerechnet. Ergebnisse stehen in wissenschaftlicher Schreibweise: 1.23E-04 heisst 1.23 × 10⁻⁴.'),
@@ -63,7 +68,17 @@ const steps = () => {
     {
       view: 'ergebnis', prepare: 'result', target: ['[data-act=contrib][data-k=loc]', '.tabs'],
       title: t('Ergebnis nach Ort'),
-      text: t('«nach Ort» zeigt, an welchen Orten die Prozesse liegen, die ausstossen oder Ressourcen nutzen; mit Faktoren nach Ort auch, was diese ändern und wie sie gefunden wurden. Eine Region bekommt das Mittel ihrer Länder, gewichtet nach Produktionsmenge oder nach dem Output ihrer Branche in EXIOBASE. Hat die Methode solche Faktoren, schaltet sie ein Schalter beim Ergebnis zum Vergleich aus. Der Reiter «Karte» zeigt es auf einer Karte der Länder.'),
+      text: t('«nach Ort» zeigt, an welchen Orten die Prozesse liegen, die ausstossen oder Ressourcen nutzen; mit Faktoren nach Ort auch, was diese ändern und wie sie gefunden wurden. Eine Region bekommt das Mittel ihrer Länder, gewichtet nach Produktionsmenge oder nach dem Output ihrer Branche in EXIOBASE. Hat die Methode solche Faktoren, schaltet sie ein Schalter beim Ergebnis zum Vergleich aus. Der Reiter «Karte» zeigt es auf einer Karte der Länder; ihre Farbskala lässt sich einstellen, und Länder unter einem wählbaren Anteil bleiben grau, so stechen die Hot Spots hervor.'),
+    },
+    {
+      view: 'ergebnis', prepare: 'result', target: [['[data-act=tab][data-k=kategorien]', '[data-act=tab][data-k=einzelwert]'], '.tabs'],
+      title: t('Alle Kategorien und Einzelwert'),
+      text: t('«Alle Kategorien» zeigt jede Kategorie einer oder zweier Methoden, oder eine Art von Wirkung über mehrere Methoden. «Einzelwert» fasst eine Methode in einer Zahl zusammen: EF 3.1 normalisiert und gewichtet (mPt), ReCiPe 2016 Endpoint mit den Gewichtungen I/I, H/A, H/H und E/E, das Total der ökologischen Knappheit 2021 in UBP oder EPS 2020d in Euro, jeweils mit dem gewichteten Anteil jeder Kategorie.'),
+    },
+    {
+      view: 'vergleich', target: ['main .card'],
+      title: t('Vergleichen'),
+      text: t('Dasselbe Produkt in mehreren Projekten, zum Beispiel die Arbeitskopie gegen das Original, oder auf jeder Hintergrunddatenbank und jedem Szenario eines Projekts. Beim Ergebnis zerlegen «Warum anders?» und «Versionen» einen Unterschied genau auf die geänderten Daten; «Andere Datenbank» rechnet das Produkt mit einer anderen Hintergrunddatenbank, mit einer Zuordnung der Datensätze zum Prüfen.'),
     },
     {
       view: 'start', target: [['#tourBtn', '#explainBtn']],

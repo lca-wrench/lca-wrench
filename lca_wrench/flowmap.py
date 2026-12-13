@@ -53,9 +53,17 @@ EI2_SUB = {("air", "high. pop."): "urban air close to ground", ("air", "low. pop
            ("air", "stratosphere + troposphere"): "lower stratosphere + upper troposphere",
            ("water", "river"): "surface water", ("water", "lake"): "surface water", ("water", "groundwater"): "ground-",
            ("water", "groundwater, long-term"): "ground-, long-term", ("water", "fossilwater"): "fossil well"}
-UNITS = {"kilogram": "kg", "kilo becquerel": "kBq", "square meter": "m2", "square meter-year": "m2*year",
-         "cubic meter": "m3", "megajoule": "MJ"}
-_COUNTRY = re.compile(r", [A-Z]{2}$")
+UNITS = {"kilogram": "kg", "kilo becquerel": "kBq", "becquerel": "Bq", "square meter": "m2",
+         "square meter-year": "m2*year", "cubic meter": "m3", "normal cubic meter": "Nm3", "cubic meter-year": "m3*year",
+         "megajoule": "MJ"}
+# a country or region at the end of a name: "Water, well, CH", "Water, RER", "Water, unspecified natural origin, GLO"
+_COUNTRY = re.compile(r", (?:[A-Z]{2}|GLO|RoW|R[A-Z]{2})$")
+# BAFU 2025's unit in a name: "Gas, natural/m3", "Wood, unspecified, standing/kg"
+_PER_UNIT = re.compile(r"/(?:m3|kg)$")
+# BAFU 2025's short names for ecoinvent's flows, as ecoinvent 3 names them ("Carbon dioxide" in air: BAFU's own
+# Ecological Scarcity 2021 gives it the factor of "Carbon dioxide, fossil")
+EI2_NAMES = {"coal, hard": "coal, hard, unspecified", "sand": "sand, unspecified", "clay": "clay, unspecified",
+             "water, well": "water, well, in ground", "carbon dioxide": "carbon dioxide, fossil"}
 
 _lock = threading.RLock()
 _pairs: list[tuple[str, str]] | None = None
@@ -326,9 +334,10 @@ def _by_source() -> tuple[dict, dict]:
 
 def ei3_keys(name, data) -> tuple[tuple[str, ...], list[tuple], str | None] | None:
     """A flow of a list with ecoinvent's names (BAFU 2025) in ecoinvent 3's words: its names in lower case (also
-    without a country at the end, "…, CH"), the compartments its own translate to (a land use flow in ecoinvent's
-    land; a top-level compartment as itself and as "unspecified", a resource there also in each kind of resource),
-    its unit as the mapping writes it. None without a name or compartment."""
+    without a country or region at the end, "…, CH", "…, RER", without a unit at the end, "Gas, natural/m3", and in
+    ecoinvent 3's words where BAFU's are short, EI2_NAMES), the compartments its own translate to (a land use flow in
+    ecoinvent's land; a top-level compartment as itself and as "unspecified", a resource there also in each kind of
+    resource), its unit as the mapping writes it (UNITS). None without a name or compartment."""
     cats = [str(c).strip().lower() for c in (data or {}).get("categories") or ()]
     if not name or not cats:
         return None
@@ -341,7 +350,9 @@ def ei3_keys(name, data) -> tuple[tuple[str, ...], list[tuple], str | None] | No
         contexts = [(top, "unspecified"), (top,)]
         if top == "natural resource":
             contexts += [(top, s) for s in ("in ground", "in water", "in air", "biotic")]
-    names = tuple(dict.fromkeys((name.strip().lower(), _COUNTRY.sub("", name.strip()).lower())))
+    plain = [name.strip(), _COUNTRY.sub("", name.strip())]
+    low = [n.lower() for n in dict.fromkeys(plain + [_PER_UNIT.sub("", n) for n in plain])]
+    names = tuple(dict.fromkeys(low + [EI2_NAMES[n] for n in low if n in EI2_NAMES]))
     return names, contexts, UNITS.get(str((data or {}).get("unit") or "").strip().lower())
 
 
