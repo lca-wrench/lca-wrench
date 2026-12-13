@@ -254,10 +254,9 @@ gives each dataset's GWP calculated in SimaPro on UVEK:2018, under the same name
 
 The spreadsheet lists a lifetime of 162,000 km; BAFU's datasets carry 200,000 km (5e-6 cars per km), as the report's
 text says. At 162,000 km the electric car's vehicle share (55.0 g) grows by 12.9 g, to 110.0 g, PSI's value; the
-gasoline car would grow by 9.0 g, to 256 g (1.05). The same inventories on ecoinvent 3.7.1 give 11 to 34 % more
-(electric car, NMC-622: 157.8 g), and [Sacchi et al. 2022](https://doi.org/10.1016/j.rser.2022.112475) (ecoinvent 3.8
-with premise) about 145 g for the electric and 270 g for the petrol car (read from SI Fig. 18). The background data
-explain those gaps, not the calculation.
+gasoline car would grow by 9.0 g, to 256 g (1.05). [Sacchi et al. 2022](https://doi.org/10.1016/j.rser.2022.112475)
+(ecoinvent 3.8 with premise) give about 145 g for the electric and 270 g for the petrol car (read from SI Fig. 18). The
+background data explain that gap, not the calculation.
 
 **4. Crops.** Agroscope's Swiss crops,
 [Nemecek et al. 2005](https://ira.agroscope.ch/de-CH/Page/Einzelpublikation/Download?einzelpublikationId=19329) (FAL
