@@ -15,7 +15,7 @@ from bw2data.backends.schema import ActivityDataset as AD
 from fastapi.testclient import TestClient
 
 from conftest import TEST_PROJECT
-from lca_wrench import analysis, engine, models, regional, regions, service as s
+from lca_wrench import analysis, engine, models, regional, regions, service as s, singlescore
 from lca_wrench import montecarlo as mc
 from lca_wrench.api import app
 
@@ -195,6 +195,50 @@ def test_parts_add_up(methods, co2, switch):
     regions_seen = [r for r in loc if r["kind"] == "region" and r["regional"]]
     assert regions_seen and all(r["how"] == "region" and r["weighting"] == "equal" for r in regions_seen)
     assert by["GLO"]["regional"] == 0.0 and by["GLO"]["how"] == "normal"
+
+
+EF_FAMILY = ("zz Regional Test", "EF v3.1")
+
+
+@pytest.fixture
+def ef_set(co2):
+    """An EF 3.1 single score of two categories with the same normal factors: water use with factors by location (as
+    the JRC's workbook gives EF 3.1's water use by country), climate change without."""
+    bd.projects.set_current(TEST_PROJECT)
+    data = {EF_FAMILY + ("Water use",): [(f, 1.0) for f in co2] + [(f, v, loc) for f in co2 for loc, v in TABLE.items()],
+            EF_FAMILY + ("Climate change",): [(f, 1.0) for f in co2]}
+    for mt, rows in data.items():
+        bd.Method(mt).register(unit="test")
+        bd.Method(mt).write(rows)
+    yield next(x for x in singlescore.sets() if x["family"] == EF_FAMILY)
+    bd.projects.set_current(TEST_PROJECT)
+    for mt in data:
+        bd.Method(mt).deregister()
+
+
+def test_single_score_parts_with_factors_by_location(co2, switch, ef_set):
+    """Each part of a single score is its category's result, factors by location included. The single score used to
+    characterize the inventory with the normal factors only (c . g): with the JRC's workbook loaded, EF 3.1's water use
+    part was not the water use result."""
+    node = bafu("Electricity, low voltage, at grid", "CH")
+    switch(True)
+    S = models.system_for(node)
+    out = singlescore.compute(S, {node: 2.0}, ef_set)
+    parts = {r["label"]: r for r in out["rows"]}
+    assert set(parts) == {"Water use", "Climate change"}
+    for r in out["rows"]:
+        c = analysis.contributions(S, node, 2.0, tuple(r["method"]))  # the category's result, as the Result tab has it
+        assert r["result"] == pytest.approx(c["score"], rel=1e-12)
+        assert r["result"] == pytest.approx(S.score({node: 2.0}, tuple(r["method"])), rel=1e-9)
+    water, climate = parts["Water use"], parts["Climate change"]
+    ref, gross, _lca = independent(node, 2.0, tuple(water["method"]), co2)
+    assert abs(water["result"] - ref) <= 1e-9 * gross
+    # the factors by location change the score: water use differs from climate change by their part
+    effect = analysis.contributions(S, node, 2.0, tuple(water["method"]))["regional"]["effect"]
+    assert abs(effect) > 1e-3 * abs(climate["result"])
+    assert water["result"] - climate["result"] == pytest.approx(effect, rel=1e-9)
+    assert water["score"] == pytest.approx(water["result"] / water["normalisation"] * water["weight"] / 100 * 1000)
+    assert out["total"] == pytest.approx(water["score"] + climate["score"], rel=1e-12)
 
 
 def test_factors_by_place(methods, co2):

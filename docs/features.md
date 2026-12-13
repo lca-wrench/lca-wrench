@@ -465,9 +465,9 @@ In the method choice at the top and in the dialog of a calculation setup, the fa
 section of their own, "With a single score", between the standard and the regionalized methods (a regionalized family
 stays with the regionalized ones).
 
-All numbers come from one inventory of the product, characterized with each method (including flow mapping and
-completed factors), so they are the same as calculating each method on its own. The factors, their sources and the
-points to check (mineral resources dominate RIVM's resource normalization) are in
+All numbers come from one supply of the product, characterized with each method (including flow mapping, completed
+factors and factors by location), so they are the same as calculating each method on its own. The factors, their
+sources and the points to check (mineral resources dominate RIVM's resource normalization) are in
 [../lca_wrench/data/nw/README.md](../lca_wrench/data/nw/README.md).
 
 A set whose methods are implemented on another list of elementary flows than the product's (sentier's EF 3.1 or the

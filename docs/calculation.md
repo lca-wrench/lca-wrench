@@ -119,7 +119,9 @@ If another program (Activity Browser, a script) changes the open project, the ap
 request the local web process compares size and modification time of `lci/databases.db` (and `-wal`), `databases.json`,
 `methods.json` and `setups.pickle`; its own writes are recorded as known after each request. The interface polls every
 3 s (and when returning to the tab) and then shows "Another program changed the project. The view has been reloaded."
-On reload, Brightway's data state is read again from disk. If only one of your own models was affected (timestamp
+On reload, Brightway's data state is read again from disk. A method another program changed (its entry in
+`methods.json` or its files in `intermediate/` and `processed/` differ) is calculated with its new factors: what is
+cached of it is dropped, as when it is edited in the app. If only one of your own models was affected (timestamp
 "modified" per database), the expensive background matrix stays in memory; for a changed or new background database it
 is rebuilt. The undo history is cleared when a model was changed from outside, so that an old step does not overwrite
 the foreign change. A write by another program while a request runs, or a database it writes in steps (the list, the

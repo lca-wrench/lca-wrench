@@ -6,6 +6,7 @@ import time
 
 import bw2calc as bc
 import bw2data as bd
+import numpy as np
 import pytest
 
 from conftest import TEST_PROJECT
@@ -54,6 +55,18 @@ bd.projects.set_current(sys.argv[1])
 bd.Database(sys.argv[2]).process()
 """
 
+# a method's factors changed as a script or the Activity Browser changes them: as many rows as before, so its entry in
+# methods.json stays as it was
+EXT_METHOD = """
+import sys, warnings
+warnings.filterwarnings("ignore")
+import bw2data as bd
+bd.projects.set_current(sys.argv[1])
+m = bd.Method(tuple(sys.argv[2].split("|")))
+m.write([(r[0], r[1] * float(sys.argv[3]), *r[2:]) for r in m.load()])
+"""
+M_EXT = ("zz Extern Test", "CO2 fossil, more in Switzerland")
+
 
 def outside(code, *args):
     r = subprocess.run([sys.executable, "-c", code, TEST_PROJECT, *map(str, args)], capture_output=True, text=True)
@@ -80,11 +93,33 @@ def model():
     s.acknowledge()
 
 
+@pytest.fixture()
+def method():
+    """Fossil CO2 with the factor 1, in Switzerland 3 (a factor by location, regional.py)."""
+    bd.projects.set_current(TEST_PROJECT)
+    co2 = [f.id for f in bd.Database("BAFU-2025-biosphere") if f["name"] == "Carbon dioxide, fossil"]
+    m = bd.Method(M_EXT)
+    m.register(unit="kg CO2")
+    m.write([(f, 1.0) for f in co2] + [(f, 3.0, "CH") for f in co2])
+    s.acknowledge()
+    yield M_EXT
+    bd.projects.set_current(TEST_PROJECT)
+    s.sync_external()
+    if M_EXT in bd.methods:
+        bd.Method(M_EXT).deregister()
+    s.acknowledge()
+
+
 def bw2calc_score(node_id, method):
     lca = bc.LCA({node_id: 1.0}, method)
     lca.lci()
     lca.lcia()
     return lca.score
+
+
+def by_location(S, node_id, method):
+    """The part of the score the factors by location make."""
+    return float(np.asarray(S.regional(method) @ S.supply({node_id: 1.0})).sum())
 
 
 def test_no_change_no_reload(model):
@@ -111,6 +146,27 @@ def test_outside_edit_is_noticed_and_recalculated(model):
     assert after == pytest.approx(2 * before, rel=1e-8)  # amount 3 -> 6
     assert after == pytest.approx(bw2calc_score(pid, method), rel=1e-8)
     assert models.system().bg is bg_before  # only a model changed: the slow background rebuild is skipped
+    s.acknowledge()
+    assert s.sync_external() is False
+
+
+def test_method_changed_outside_is_calculated_with_its_new_factors(model, method):
+    """Another program changes a method's factors (the Activity Browser, a script calling bd.Method(...).write): the
+    next calculation uses them. The calculation keeps a method's factors and unit scores by its name, and the old
+    ones counted until the app was restarted."""
+    pid = model[0]
+    S = models.system()
+    before, part = S.score({pid: 1.0}, method), by_location(S, pid, method)
+    assert abs(part) > 1e-3 * abs(before)  # the factor for Switzerland counts here
+    bg = S.bg
+    outside(EXT_METHOD, "|".join(method), 2.0)  # every factor doubled, that for Switzerland too
+    assert s.sync_external() is True
+    S = models.system()
+    assert S.bg is bg  # no database changed: the background matrix stays
+    after = S.score({pid: 1.0}, method)
+    assert after == pytest.approx(2 * before, rel=1e-9)
+    assert by_location(S, pid, method) == pytest.approx(2 * part, rel=1e-9)
+    assert after - 2 * part == pytest.approx(bw2calc_score(pid, method), rel=1e-8)  # bw2calc: the normal factors
     s.acknowledge()
     assert s.sync_external() is False
 
