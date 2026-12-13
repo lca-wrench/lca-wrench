@@ -97,6 +97,26 @@ def test_graph_shares():
         assert n["depth"] == g["nodes"][n["parent"]]["depth"] + 1
 
 
+def test_graph_step_down():
+    """The tree started at a process in it (root, its amount on the branch): its total is that node's impact, its
+    first level holds the node's suppliers with the same amounts, and "of" is the product's total."""
+    aid = s.examples()[0]["id"]
+    g = s.graph(aid, 3, s.CLIMATE_METHOD, cutoff=0.005, depth=3)
+    deeper = [n for n in g["nodes"] if n["depth"] and n["inputs"]]
+    assert deeper
+    for n in deeper:
+        sub = s.graph(aid, 3, s.CLIMATE_METHOD, cutoff=0.005, depth=3, root=n["id"], root_amount=n["amount"])
+        assert sub["total"] == pytest.approx(n["impact"], rel=1e-9, abs=1e-15)
+        assert sub["of"] == pytest.approx(g["total"], rel=1e-12)
+        top = sub["nodes"][0]
+        assert (top["id"], top["share"], top["depth"]) == (n["id"], pytest.approx(1.0), 0)
+        if abs(n["impact"]) <= abs(g["total"]):  # a lower threshold there: the suppliers shown before are all there
+            below = {k["id"]: k["amount"] for k in sub["nodes"] if k["parent"] == 0}
+            for k in g["nodes"]:
+                if k["parent"] == n["i"]:
+                    assert below[k["id"]] == pytest.approx(k["amount"], rel=1e-12)
+
+
 def test_original_is_read_only():
     a = s.activity(s.examples()[0]["id"], s.CLIMATE_METHOD)
     with pytest.raises(s.ReadOnlyError):

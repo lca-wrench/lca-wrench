@@ -1,7 +1,7 @@
 # Installation
 
-Two routes: the release packages (no terminal needed) and installation from source. For the short version see the
-[README](../README.md#install).
+Two routes: the release packages (no terminal needed on macOS and Windows) and installation from source. For the short
+version see the [README](../README.md#install).
 
 ## Release packages
 
@@ -80,7 +80,8 @@ The same on all three systems: LCA Wrench is closed, the program code of the old
 is removed, the new package goes over the folder, and the installer runs again. It keeps `.venv` and `.tools` (uv
 venv `--allow-existing`) and brings the packages to the versions of the new `requirements-lock.txt`, so an update
 takes a fraction of the first installation. The Brightway projects, the settings file `lca-wrench.json` next to them
-and the log are outside `lca_wrench` and stay.
+and the log are outside `lca_wrench` and stay. A premise environment (`.premise-venv`, future scenarios) stays too;
+the next scenario job first brings it to the versions of the new `lca_wrench/premise-requirements.txt`.
 
 - **macOS:** the new **Install LCA Wrench.app**, same folder: `bootstrap.sh` recognises an LCA Wrench folder (it has
   `VERSION`), deletes `lca_wrench` and copies the package over it. Without a signature by hand, as in `README.txt`.
@@ -132,7 +133,7 @@ grep -v '^#' requirements-lock.txt | grep -v '^\s*--hash' | sed 's/ *\\$//' > pi
 uv pip compile pins.txt --universal --python-version 3.12 --generate-hashes --no-annotate --no-header -o lock.txt
 ```
 
-Then put the four comment lines from the top of `requirements-lock.txt` before the new content.
+Then `lock.txt` replaces `requirements-lock.txt`.
 
 ## From source
 
@@ -158,13 +159,13 @@ Options: `python -m lca_wrench --port 8790 --no-browser`. On macOS `./start.sh` 
 
 The app shows all Brightway projects in the default Brightway folder (`~/Library/Application Support/Brightway3` on
 macOS). A project with ecoinvent can be selected at the top; its databases stay unchanged. At start the app opens the
-project last chosen in the app, otherwise `bafu-2025`, otherwise none: then the start page shows the project selection.
-With `LCA_WRENCH_PROJECT=<name>` it starts directly in a given project. Without a BAFU project only the example model
-and the two derived methods are missing.
+project last chosen in the app, otherwise `bafu-2025`, otherwise `bafu-2026`, otherwise none: then the start page shows
+the project selection. With `LCA_WRENCH_PROJECT=<name>` it starts directly in a given project. Without a BAFU project
+only the example model and the two derived methods are missing.
 
 ### Log file
 
-With `LCA_WRENCH_LOG=<file>` (the macOS and Windows start scripts set `lca-wrench.log` in their folder), errors, the
+With `LCA_WRENCH_LOG=<file>` (the packages' start scripts set `lca-wrench.log` in their folder), errors, the
 version, the Brightway folder and package versions are written to a file that can be attached to a bug report.
 
 ### Optional: faster factorization

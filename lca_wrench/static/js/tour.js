@@ -63,7 +63,7 @@ const steps = () => {
     {
       view: 'ergebnis', prepare: 'result', target: ['.tabs', 'main .card'],
       title: t('Ergebnis im Detail'),
-      text: t('Für ein Produkt: Beiträge nach Prozess oder Stoff, Sankey (jeder Prozess einmal, Rückkopplungen erkannt), Lieferkettenbaum, Inventar mit CSV-Export und das Umweltprofil nach ökologischer Knappheit. Methode und Wirkungskategorie lassen sich oben im Ergebnis wechseln, das Produkt wird gleich damit gerechnet. Ergebnisse stehen in wissenschaftlicher Schreibweise: 1.23E-04 heisst 1.23 × 10⁻⁴.'),
+      text: t('Für ein Produkt: Beiträge nach Prozess oder Stoff, der Lieferkettenbaum (ein Klick auf einen Prozess geht eine Stufe tiefer), Sankey (jeder Prozess einmal, Rückkopplungen erkannt), Inventar mit CSV-Export und das Umweltprofil nach ökologischer Knappheit. Methode und Wirkungskategorie lassen sich oben im Ergebnis wechseln, das Produkt wird gleich damit gerechnet. Ergebnisse stehen in wissenschaftlicher Schreibweise: 1.23E-04 heisst 1.23 × 10⁻⁴.'),
     },
     {
       view: 'ergebnis', prepare: 'result', target: ['[data-act=contrib][data-k=loc]', '.tabs'],
@@ -74,6 +74,11 @@ const steps = () => {
       view: 'ergebnis', prepare: 'result', target: [['[data-act=tab][data-k=kategorien]', '[data-act=tab][data-k=einzelwert]'], '.tabs'],
       title: t('Alle Kategorien und Einzelwert'),
       text: t('«Alle Kategorien» zeigt jede Kategorie einer oder zweier Methoden, oder eine Art von Wirkung über mehrere Methoden. «Einzelwert» fasst eine Methode in einer Zahl zusammen: EF 3.1 normalisiert und gewichtet (mPt), ReCiPe 2016 Endpoint mit den Gewichtungen I/I, H/A, H/H und E/E, das Total der ökologischen Knappheit 2021 in UBP oder EPS 2020d in Euro, jeweils mit dem gewichteten Anteil jeder Kategorie.'),
+    },
+    {
+      view: 'ergebnis', prepare: 'result', target: ['[data-act=tab][data-k=klima]', '.tabs'],
+      title: t('Klima über Zeit'),
+      text: t('«Klima über Zeit» lässt die Treibhausgase im Jahr, in dem sie entstehen. In eigenen Modellen bekommt ein Fluss einen Zeitpunkt (Spalte «Zeitpunkt», z.B. Nutzung über 20 Jahre, Entsorgung nach 50); daraus folgen der Strahlungsantrieb Jahr für Jahr und ein dynamisches GWP neben dem statischen.'),
     },
     {
       view: 'vergleich', target: ['main .card'],

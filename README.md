@@ -6,9 +6,10 @@
 
 LCA Wrench is a local web interface for [Brightway](https://docs.brightway.dev) 2.5 with its own calculation engine
 (Python 3.12, FastAPI, plain JavaScript). It builds product models, calculates several products and methods at once,
-and shows results as contributions, Sankey diagram, supply chain tree and inventory. It runs in the browser on the
-local computer only (127.0.0.1) and works on ordinary Brightway projects, so models and calculation setups can be
-opened in the [Activity Browser](https://github.com/LCA-ActivityBrowser/activity-browser) as well. Version 0.2.0.
+and shows results as contributions, supply chain tree, map, climate over time, Sankey diagram and inventory. It runs
+in the browser on the local computer only (127.0.0.1) and works on ordinary Brightway projects, so models and
+calculation setups can be opened in the [Activity Browser](https://github.com/LCA-ActivityBrowser/activity-browser) as
+well. Version 0.2.0.
 
 ![Result view: climate impact of a product with contributions](docs/screenshots/result.png)
 
@@ -64,16 +65,17 @@ Options: `python -m lca_wrench --port 8790 --no-browser`. `./start.sh` still wor
 
 | Feature | What it does |
 |---|---|
-| Start | Project selection, [a diagram of how LCA Wrench is organized](docs/features.md#start-how-lca-wrench-is-organized), databases by role (background, own models, biosphere flows), with many [the ones used last first](docs/features.md#start-the-databases-and-methods-used-last), example model with one click, [guided tour](docs/features.md#start-the-guided-tour) of 16 steps |
+| Start | Project selection, [a diagram of how LCA Wrench is organized](docs/features.md#start-how-lca-wrench-is-organized), databases by role (background, own models, biosphere flows), with many [the ones used last first](docs/features.md#start-the-databases-and-methods-used-last), example model with one click, [guided tour](docs/features.md#start-the-guided-tour) of 17 steps |
 | Data | Search across all databases (typo-tolerant; filters for unit group and location), data sheet with description, share of each input in the impact, uncertainty, copy of an activity into your own model |
 | Model | Own models (databases) and activities, inputs and emissions, amounts as numbers or formulas, credits, [waste treatments with their sign](docs/features.md#waste-treatments-the-sign), undo for every step, history, [moving a model to another region](docs/features.md#moving-a-model-to-another-region); a model made in the Activity Browser is read-only and [copied as an own model](docs/features.md#models-made-elsewhere-read-only-and-a-copy) with one click |
 | Several products | Processes with several products as the Activity Browser 3 stores them: allocation in equal parts, by a product property (mass, price …) or by hand, every allocation compared side by side ([docs](docs/features.md#several-products-and-allocation)) |
 | Parameters | Project, model and activity parameters with formulas, stored as in the Activity Browser ([docs](docs/features.md#parameters-and-formulas)) |
 | Calculate | Calculation setups with several products × methods, stored in the Activity Browser format; cross-check with bw2calc; export as Excel or CSV |
-| Result | Contributions by activity, flow or location; a [map by country](docs/features.md#factors-by-location-regionalized-impact-assessment) with a colour scale tuned to find the hot spots; all categories of one or two methods, or one kind of impact across methods; Sankey; supply chain tree; inventory with filter and CSV; environmental profile in UBP; Excel/CSV export. Another method or impact category is chosen in the result's head and calculated right away; results are in scientific notation (1.23E-04) |
+| Result | Contributions by activity, flow or location; a [supply chain tree](docs/features.md#result-supply-chain-tree-a-step-down) that goes a step down with a click on a process; a [map by country](docs/features.md#factors-by-location-regionalized-impact-assessment) with a colour scale tuned to find the hot spots; all categories of one or two methods, or one kind of impact across methods; Sankey; inventory with filter and CSV; environmental profile in UBP; Excel/CSV export. Another method or impact category is chosen in the result's head and calculated right away; results are in scientific notation (1.23E-04) |
+| Climate over time | Greenhouse gases in the year they are emitted: timing (delay, duration in years) for inputs and emissions of own models, radiative forcing per year, cumulative forcing and dynamic GWP up to a fixed end year or per emission, next to the static result (IPCC AR6, dynamic_characterization; [docs](docs/features.md#climate-over-time-dynamic-characterization)) |
 | Single scores | EF 3.1 normalized and weighted (mPt), ReCiPe 2016 endpoint points with the Eco-indicator 99 weighting sets (I/I, H/A, H/H, E/E), total UBP of Ecological Scarcity 2021, EPS 2020d in euro; each category's weighted share ([docs](docs/features.md#single-scores)) |
 | Common methods | ReCiPe 2016, Ecological Scarcity 2021, EPS 2020d, IMPACT 2002+, CML, USEtox and more (ecoinvent's implementation shipped with bw2io) written into any project, also onto BAFU 2026's EF 3.1 flows ([docs](docs/flow-mapping.md#common-methods-written-into-a-project)) |
-| Editing impact methods | A method's factors with flow, compartment, unit and location; a copy as an own method, where factors are changed, flows and factors per country added or removed, each step undoable and every result updated at once; export and import as CSV or Excel ([docs](docs/features.md#editing-impact-methods)) |
+| Editing impact methods | A method's factors listed with flow, compartment, unit and location (from the result or Start); "Copy to edit" makes an own method whose factors are changed, added or removed (also by country), each step with undo; CSV and Excel import and export ([docs](docs/features.md#editing-impact-methods)) |
 | Compare | Products across projects, for example original against working copy; calculation on every background database or scenario |
 | Excel exchange | Export and import of own models in the bw2io format, with parameters, exact linking of partners ([docs](docs/features.md#excel-exchanging-your-own-models)) |
 | Why different? | Difference between a working copy and its original, split exactly onto the changed exchanges |
@@ -90,9 +92,11 @@ Options: `python -m lca_wrench --port 8790 --no-browser`. `./start.sh` still wor
 
 ## Data
 
-Nothing is bundled except the flow mapping (CC BY 4.0, see `lca_wrench/data/flowmaps/README.md`) and the sector matching
-for EXIOBASE (Peng & Pfister 2023 and the EXIOBASE classification, see `lca_wrench/data/sectors/README.md`) and the
-country and industry labels of REX (CC BY 4.0, see `lca_wrench/data/rex/README.md`). All LCA data are
+Nothing is bundled except the flow mapping (CC BY 4.0, see `lca_wrench/data/flowmaps/README.md`), the sector matching
+for EXIOBASE (Peng & Pfister 2023 and the EXIOBASE classification, see `lca_wrench/data/sectors/README.md`), the
+country and industry labels of REX (CC BY 4.0, see `lca_wrench/data/rex/README.md`), GDP by country from the World Bank
+(CC BY 4.0, see `lca_wrench/data/regions/README.md`) and the normalization and weighting factors of the single scores
+(see `lca_wrench/data/nw/README.md`). All LCA data are
 downloaded or imported by the user: the BAFU 2025 template from files.brightway.dev, BAFU 2026 via sentier-brightway,
 ecoinvent with the user's own licence, premise scenarios, EXIOBASE and REX. Background data stays unchanged; changes happen in
 your own models or in a working copy of the project. Details, licences and citation wording for data sources:
@@ -105,7 +109,7 @@ automated tests use the free BAFU data and a miniature ecoinvent-shaped test dat
 
 `scripts/validate.py` reruns the comparison on the free BAFU 2025 data: LCA Wrench, asked through its HTTP API,
 against plain bw2calc and against an independent solver that builds the matrices from the SQLite exchange rows. For
-this release, scores agree with bw2calc to within 2.3e-9 (relative), inventory flows to within 4e-8, and both agree
+this release, scores agree with bw2calc to within 4e-9 (relative), inventory flows to within 4e-8, and both agree
 with the independent solver to within 6e-8, a gap that comes from Brightway storing matrix values in single precision
 (float32). The test suite checks the engine against bw2calc on every change. Details, conditions and tolerances:
 [docs/validation.md](docs/validation.md).
@@ -181,6 +185,8 @@ LCA Wrench builds on [Brightway](https://docs.brightway.dev) (bw2data, bw2calc, 
 [Activity Browser](https://github.com/LCA-ActivityBrowser/activity-browser). It uses
 [sentier-brightway](https://github.com/sentier-dev/sentier-brightway), the flow mapping from
 [randonneur_data](https://github.com/brightway-lca/randonneur_data) (UNEP GLAD mapping, CC BY 4.0),
+[bw_functional](https://github.com/LCA-ActivityBrowser/bw-functional) (processes with several products),
+[dynamic_characterization](https://github.com/brightway-lca/dynamic_characterization) (climate over time),
 [premise](https://github.com/polca/premise) and [EXIOBASE](https://www.exiobase.eu). The interface uses the IBM Plex
 fonts (SIL Open Font License 1.1, bundled in `lca_wrench/static/fonts/`).
 

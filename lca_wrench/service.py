@@ -18,6 +18,7 @@ from __future__ import annotations
 import gc
 import json
 import logging
+import os
 import pickle
 import re
 import shutil
@@ -36,9 +37,9 @@ from bw2data.project import ProjectDataset
 from bw2data.serialization import JsonWrapper
 from bw_processing import safe_filename
 
-from . import (analysis, backgrounds, bafu2026, beispiel, completion, engine, factor_files, flowmap, functional, geocode,
-               glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry, repair, setups,
-               spatial, unit_tables)
+from . import (analysis, backgrounds, bafu2026, beispiel, climate_time, completion, engine, factor_files, flowmap,
+               functional, geocode, glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry,
+               repair, setups, spatial, unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -518,7 +519,7 @@ def examples() -> list[dict]:
     found = {}
     if bg:
         for nid, name, loc in AD.select(AD.id, AD.name, AD.location).where(
-                AD.database << bg, AD.name << [n for n, _ in EXAMPLE_NAMES]).tuples():
+                AD.database << bg, AD.name << [n for n, _loc in EXAMPLE_NAMES]).tuples():
             found.setdefault((name, loc), nid)
     out = [_act_summary(bd.get_node(id=found[k])) for k in EXAMPLE_NAMES if k in found]
     _examples[bd.projects.current] = out
@@ -944,8 +945,16 @@ def verify(fus: list[dict], methods: list[tuple]) -> dict:
 
 
 def graph(activity_id: int | str, amount: float, method: tuple, cutoff: float = 0.01, depth: int = 4,
-          max_children: int = 5) -> dict:
-    return analysis.tree(models.system_for(activity_id), int(activity_id), amount, tuple(method), cutoff, depth, max_children)
+          max_children: int = 5, root: int | str | None = None, root_amount: float = 1.0) -> dict:
+    """The supply chain of a product as a tree (analysis.tree). With root, a process in that tree, and root_amount,
+    its amount on the branch, the tree starts there, in the product's own system: a step down the supply chain, its
+    shares and the cutoff taken of that process. "of" is then the product's total."""
+    S, method = models.system_for(activity_id), tuple(method)
+    if root is None:
+        return analysis.tree(S, int(activity_id), amount, method, cutoff, depth, max_children)
+    g = analysis.tree(S, int(root), float(root_amount), method, cutoff, depth, max_children)
+    g["of"] = S.score({int(activity_id): float(amount)}, method)
+    return g
 
 
 def sankey(activity_id: int | str, amount: float, method: tuple, cutoff: float = 0.02, max_nodes: int = 40) -> dict:
@@ -966,6 +975,19 @@ def result_map(activity_id: int | str, amount: float, method: tuple) -> dict:
 def inventory(activity_id: int | str, amount: float, method: tuple | None = None) -> list[dict]:
     method = tuple(method) if method and tuple(method) in bd.methods else None
     return analysis.inventory(models.system_for(activity_id), int(activity_id), amount, method)
+
+
+def climate_over_time(activity_id: int | str, amount: float, method: tuple, horizon: int = 100, fixed: bool = True,
+                      start_year: int | None = None) -> dict:
+    """Radiative forcing over the years and dynamic GWP of a product, with the timing of the models' exchanges
+    (climate_time.py), next to the static result of the climate method."""
+    method = tuple(method)
+    if not climate_time.is_climate_method(method):
+        raise ValueError(_("Klima über Zeit braucht eine Klimamethode in kg CO2-eq."))
+    S = models.system_for(activity_id)
+    out = climate_time.calculate(S, {int(activity_id): float(amount)}, method, horizon, fixed, start_year)
+    out["method_unit"] = short_unit(bd.methods[method].get("unit"))
+    return out
 
 
 # ---------- working copies: changing background data ----------
@@ -1392,9 +1414,11 @@ def sensitivity_start(fu: dict, method: tuple, n: int = 300, seed: int | None = 
 # Another program can change the project while the app is open. Brightway writes every change to
 # lci/databases.db and the database list (databases.json, with a "modified" time per database), so
 # those files are compared before every request. Our own writes are acknowledged after each request.
+# A method's write ends with the method list (methods.json); its factors are in files of its own.
 
 _WATCHED = ("lci/databases.db", "lci/databases.db-wal", "databases.json", "methods.json", "setups.pickle")
-_known: dict[str, dict] = {}  # project -> {"stamp", "mods", "roles"}
+_METHOD_LIST = _WATCHED.index("methods.json")
+_known: dict[str, dict] = {}  # project -> {"stamp", "mods", "roles", "methods"}
 EXTERNAL: dict = {"count": 0, "what": []}
 
 
@@ -1409,17 +1433,71 @@ def _stamp() -> tuple:
     return tuple(out)
 
 
-def _snapshot() -> dict:
-    return {"stamp": _stamp(), "mods": {n: str(m.get("modified")) for n, m in bd.databases.items()},
-            "roles": dict(models.roles())}
+def _snapshot(stamp: tuple | None = None, known: dict | None = None) -> dict:
+    """What this process holds of the project, with the stamp of the files it belongs to. The stamp is taken before
+    the files are read (sync_external) or our writes are counted (acknowledge): a write by another program after it
+    changes the files again, and the next check reloads. Taken after, such a write counted as known, and was never
+    read: Brightway writes a database in steps (the list, its rows, the list again when processed), and a model
+    written from outside stayed a background database until the app was restarted.
+
+    The methods' marks (_method_marks) are taken again only when the method list changed since `known`: the check
+    after each request stays a comparison of a few file times."""
+    stamp = _stamp() if stamp is None else stamp
+    same = known is not None and "methods" in known and known["stamp"][_METHOD_LIST] == stamp[_METHOD_LIST]
+    return {"stamp": stamp, "mods": {n: str(m.get("modified")) for n, m in bd.databases.items()},
+            "roles": dict(models.roles()), "methods": known["methods"] if same else _method_marks()}
+
+
+def _file_times(folder: Path) -> dict[str, tuple]:
+    """Time and size of each file in a folder, from one listing (on Windows without a call per file)."""
+    out = {}
+    try:
+        with os.scandir(folder) as entries:
+            for e in entries:
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                out[e.name] = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        pass
+    return out
+
+
+def _method_marks() -> dict:
+    """Per method what shows that its factors changed: its entry in methods.json, and time and size of its rows
+    (intermediate/, replaced in one step) and of the matrix bw2calc reads (processed/). Brightway keeps no time of
+    change for a method, and factors changed with as many rows as before leave its entry as it was."""
+    base = Path(bd.projects.dir)
+    rows, matrices = _file_times(base / "intermediate"), _file_times(base / "processed")
+    out = {}
+    for m, meta in bd.methods.items():
+        mm = bd.Method(m)
+        out[m] = (json.dumps(meta, sort_keys=True, default=str), rows.get(mm.filename + ".pickle"),
+                  matrices.get(mm.filename_processed()))
+    return out
+
+
+def _forget_changed_methods(known: dict | None, snap: dict) -> None:
+    """Drop what the calculation keeps of each method whose marks differ between two snapshots (method_editor.forget:
+    the factorized backgrounds stay). The calculation caches a method by its name, so a method another program
+    changed (the Activity Browser, a script) kept its old factors until the app was restarted. Our own writes are
+    dropped once more: little to do again, and a write by another program in the same moment is not taken for ours."""
+    if known is None or known.get("methods") is snap["methods"]:
+        return
+    old, new = known.get("methods") or {}, snap["methods"]
+    method_editor.forget(*(m for m in set(old) | set(new) if old.get(m) != new.get(m)))
 
 
 def _held(lst) -> bool:
-    """The list on disk (databases.json, methods.json) is what this process holds of it: the last write was ours."""
+    """The list on disk (databases.json, methods.json) is what this process holds of it: the last write was ours.
+    A list another program is replacing at this moment may not be readable: not ours, the next check reads it."""
     try:
         return JsonWrapper.load(lst.filepath) == JsonWrapper.loads(JsonWrapper.dumps(lst.pack(lst.data)))
+    except FileNotFoundError:
+        return not lst.data  # never written (a project without methods): ours as long as we hold none either
     except (OSError, ValueError):
-        return True
+        return False
 
 
 def acknowledge() -> None:
@@ -1429,9 +1507,12 @@ def acknowledge() -> None:
     if not project_open():
         return
     known = _known.get(bd.projects.current)
-    if known is not None and _stamp() != known["stamp"] and not (_held(bd.databases) and _held(bd.methods)):
+    stamp = _stamp()  # before the lists are compared: a write after them is seen at the next check
+    if known is not None and stamp != known["stamp"] and not (_held(bd.databases) and _held(bd.methods)):
         return
-    _known[bd.projects.current] = _snapshot()
+    snap = _snapshot(stamp, known)
+    _forget_changed_methods(known, snap)
+    _known[bd.projects.current] = snap
 
 
 def sync_external() -> bool:
@@ -1443,7 +1524,8 @@ def sync_external() -> bool:
     if known is None:
         _known[project] = _snapshot()
         return False
-    if _stamp() == known["stamp"]:
+    stamp = _stamp()  # before the files are read (_snapshot)
+    if stamp == known["stamp"]:
         return False
     _require_readable(project)  # emptied by a failed write elsewhere (repair.py): say so, not a JSON error
     if project not in bd.projects:  # deleted by another program: set_current would create it again, empty
@@ -1454,7 +1536,7 @@ def sync_external() -> bool:
         return True
     bd.projects.set_current(project, update=False)  # re-reads databases, methods and setups from disk
     engine.bump_foreground(project)
-    snap = _snapshot()
+    snap = _snapshot(stamp, known)
     changed = sorted(n for n in set(known["mods"]) | set(snap["mods"]) if known["mods"].get(n) != snap["mods"].get(n))
     role = lambda n: snap["roles"].get(n) or known["roles"].get(n)  # noqa: E731
     in_use = engine.backgrounds_in_use(project)
@@ -1465,7 +1547,8 @@ def sync_external() -> bool:
         reg = registry.load()
         if reg.get("journal", {}).pop(project, None) is not None:  # old undo steps could overwrite the outside change
             registry.save(reg)
-    _known[project] = _snapshot()
+    _forget_changed_methods(known, snap)  # a method changed from outside: calculated with its new factors
+    _known[project] = _snapshot(stamp, snap)
     EXTERNAL["count"] += 1
     EXTERNAL["what"] = changed
     return True

@@ -32,6 +32,7 @@ dependencies = [
   "bw-processing==1.6",
   "matrix-utils==0.9",
   "bw-functional==0.1.1",
+  "dynamic-characterization==2.0.1",
   "numpy",
   "scipy",
   "openpyxl",
@@ -44,7 +45,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6", "playwright>=1.40"]
+dev = ["pytest>=8", "httpx>=0.27", "ruff==0.17.7", "playwright>=1.40"]
 
 [project.scripts]
 lca-wrench = "lca_wrench.__main__:main"

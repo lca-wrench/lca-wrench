@@ -298,6 +298,7 @@ _PHASES = {
 def _start_external(name: str, source: str, opts: dict) -> dict:
     """Check the request, then run premise (or its setup) or the EXIOBASE import as a separate process."""
     roles = s.models.roles()
+    prep, phase = [], None  # commands before the job's own, without its task: premise's environment brought up to date
     if source == "premise-setup":
         cmds = scenarios.setup_command()
         task, env = None, None
@@ -311,13 +312,17 @@ def _start_external(name: str, source: str, opts: dict) -> dict:
             scenarios.remember_key(opts["key"])
         cmds = [[str(scenarios.env_python()), str(scenarios.WORKER)]]
         env = scenarios._env()
+        if old := scenarios.outdated():  # set up by an earlier LCA Wrench, e.g. bw2data 4.7 with deepdiff 7.0.1
+            log.info("premise environment to update: %s", ", ".join(old))
+            prep, phase = [scenarios.update_command()], msg("premise-Umgebung aktualisieren ({what}) …",
+                                                             what=", ".join(old))
     else:
         task = _exiobase_task(name, opts, roles)
         cmds = [[sys.executable, "-m", "lca_wrench.exiobase"]]
         env = None
     job = Job(project=name, source=source)
     JOBS[job.id] = job
-    threading.Thread(target=contextvars.copy_context().run, args=(_run_external, job, cmds, task, env),
+    threading.Thread(target=contextvars.copy_context().run, args=(_run_external, job, cmds, task, env, prep, phase),
                      daemon=True).start()
     return job.public()
 
@@ -399,7 +404,9 @@ def _rex_task(name: str, opts: dict, roles: dict | None = None) -> dict:
     return {"project": name, "path": path or None, "year": year, "name": db, "biosphere": bio}
 
 
-def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict | None) -> None:
+def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict | None,
+                  prep: list[list[str]] = (), phase: tuple | None = None) -> None:
+    """Run `prep` (without the task, shown as `phase`), then `cmds`, each given the task on stdin."""
     from pathlib import Path as _P
 
     with s.LOCK:
@@ -407,13 +414,16 @@ def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict 
     tail: deque = deque(maxlen=60)
     result, error = None, None
     try:
-        for cmd in cmds:
+        for cmd, given in [*((c, None) for c in prep), *((c, task) for c in cmds)]:
+            updating = given is None and phase is not None  # one of `prep`
             if job.source == "premise-setup":
                 job.phase = msg("premise einrichten: eigene Python-Umgebung mit premise (einmalig, etwa 1 GB) …")
+            elif updating:
+                job.phase = phase
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, env=env, cwd=str(_P(__file__).resolve().parent.parent), bufsize=1)
-            if task is not None:
-                proc.stdin.write(json.dumps(task))
+            if given is not None:
+                proc.stdin.write(json.dumps(given))
             proc.stdin.close()
             for line in proc.stdout:
                 line = line.rstrip()
@@ -427,6 +437,8 @@ def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict 
                     tail.append(line)
             if proc.wait() != 0:
                 error = error or (tail[-1] if tail else _("Abgebrochen."))
+                if updating:
+                    error = _("Die premise-Umgebung liess sich nicht aktualisieren: {e}", e=error)
                 break
         if job.source == "premise-setup" and not error:
             scenarios.forget_constants()
@@ -434,6 +446,8 @@ def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict 
                 error = _("premise liess sich nicht starten. Einzelheiten in lca-wrench.log.")
             else:
                 result = {"premise": scenarios.constants().get("version")}
+        elif prep:
+            scenarios.forget_constants()  # premise itself may be another version now
     except Exception as e:
         error = str(e) or e.__class__.__name__
     if error:

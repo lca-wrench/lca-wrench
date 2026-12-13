@@ -3,13 +3,14 @@
 import { S, esc, nf, sci, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, RES_SYMBOL, resolutionShort, resolutionText, resolutionOfSummary, mKey, api, noteUse, topicNames, t } from '../core.js';
 import { treeSvg, sankeySvg } from '../charts.js';
 import { loadCw, tCw } from './crosswalk.js';
+import { climateMethods, loadClimate, tKlima } from './klima.js';
 import { locale } from '../i18n.js';
 import { makeScale, isHot, fill as mapFill, mix, clean, bbox, needsRing, HOT_STEPS, DECADES } from '../mapscale.js';
 
 // the map of a result: the world in the 2:1 frame of the layer's map (place.js draws it the same way)
 const MAP_W = 960, MAP_H = 480;
 
-export const tabs = () => [['beitraege', t('Beiträge')], ['karte', t('Karte')], ['kategorien', t('Alle Kategorien')], ['einzelwert', t('Einzelwert')], ['sankey', t('Sankey')], ['lieferkette', t('Lieferkette')], ['inventar', t('Inventar')], ['profil', t('Umweltprofil')], ['warum', t('Warum anders?')], ['versionen', t('Versionen')], ['crosswalk', t('Andere Datenbank')]];
+export const tabs = () => [['beitraege', t('Beiträge')], ['lieferkette', t('Lieferkette')], ['karte', t('Karte')], ['kategorien', t('Alle Kategorien')], ['einzelwert', t('Einzelwert')], ['klima', t('Klima über Zeit')], ['sankey', t('Sankey')], ['inventar', t('Inventar')], ['profil', t('Umweltprofil')], ['warum', t('Warum anders?')], ['versionen', t('Versionen')], ['crosswalk', t('Andere Datenbank')]];
 
 export async function loadErgebnis() {
   if (!S.fu) return;
@@ -24,8 +25,11 @@ export async function loadErgebnis() {
   if (S.tab === 'sankey' && (!S.sankey || S.sankey._key !== now + S.skCut + S.skMax)) {
     const r = await ask('/api/sankey', { ...base, cutoff: S.skCut, max_nodes: S.skMax }); if (!r) return; S.sankey = r; S.sankey._key = now + S.skCut + S.skMax;
   }
-  if (S.tab === 'lieferkette' && (!S.graph || S.graph._key !== now + S.cutoff + S.depth)) {
-    const r = await ask('/api/graph', { ...base, cutoff: S.cutoff, depth: S.depth }); if (!r) return; S.graph = r; S.graph._key = now + S.cutoff + S.depth;
+  if (S.tab === 'lieferkette' && (!S.graph || S.graph._key !== now + gKey())) {
+    // a step down the supply chain (S.gpath): the tree starts at that process, with its amount on the branch
+    const at = S.gpath.at(-1), gk = gKey();
+    const r = await ask('/api/graph', { ...base, cutoff: S.cutoff, depth: S.depth, ...(at ? { root: at.id, root_amount: at.amount } : {}) });
+    if (!r || gk !== gKey()) return; S.graph = r; S.graph._key = now + gk;
   }
   if (S.tab === 'karte') {
     if (!S.rmap || S.rmap._key !== now) { const r = await ask('/api/map', base); if (!r) return; S.rmap = r; S.rmap._key = now; }
@@ -37,6 +41,7 @@ export async function loadErgebnis() {
   if (S.tab === 'warum' && (!S.why || S.why._key !== now)) { const r = await ask('/api/why', base); if (!r) return; S.why = r; S.why._key = now; }
   if (S.tab === 'kategorien') await loadCats();
   if (S.tab === 'einzelwert') await loadSS();
+  if (S.tab === 'klima') await loadClimate();
   if (S.tab === 'versionen') await loadTargets();
   if (S.tab === 'crosswalk') await loadCw();
   if (S.tab === 'inventar' && (!S.inv || S.inv._key !== now)) {
@@ -68,8 +73,9 @@ export async function loadCats() {
   }
 }
 
+const gKey = () => JSON.stringify([S.cutoff, S.depth, S.gpath.map(p => [p.id, p.amount])]);
 const key = () => JSON.stringify([S.fu.id, S.fu.amount, S.method, S.st.journal.length, S.st.changes.length, S.st.completion?.enabled, S.st.flowmap?.enabled, S.st.regional?.enabled]);
-export function resetErgebnis() { S.cats.res = null; S.calc = S.sankey = S.graph = S.inv = S.why = null; S.gsel = S.sksel = null; S.fuVerify = null; S.ver = { ...S.ver, res: null, detail: null, k: null, error: null }; S.cw = { ...S.cw, res: null, error: null, open: null, hits: null, trace: {} }; S.ss = { ...S.ss, res: null, error: null }; }
+export function resetErgebnis() { S.cats.res = null; S.calc = S.sankey = S.graph = S.inv = S.why = null; S.gsel = S.sksel = null; S.gpath = []; S.fuVerify = null; S.ver = { ...S.ver, res: null, detail: null, k: null, error: null }; S.cw = { ...S.cw, res: null, error: null, open: null, hits: null, trace: {} }; S.ss = { ...S.ss, res: null, error: null }; S.ct = { ...S.ct, res: null, error: null }; }
 
 // a method its source marks (GLAM's beta, regional species loss …): said where its result is shown
 function cautionNotice() {
@@ -181,9 +187,9 @@ export function vErgebnis() {
     <div class="row"><button class="btn small" data-act="add-setup" data-k="${S.fu.id}">${t('Zur Rechnung')}</button><button class="btn small" data-act="add-cmp-fu">${t('Zum Vergleich')}</button><button class="btn small" data-act="open" data-k="${S.fu.id}" data-db="${esc(S.fu.database || '')}">${t('Datenblatt')}</button><button class="btn small" data-act="me-open" title="${t('Die Faktoren der Methode ansehen; eine Kopie lässt sich bearbeiten')}">${methodInfo().own ? t('Methode bearbeiten') : t('Faktoren der Methode')}</button>
       <span class="row" style="margin-left:auto;gap:6px"><span class="muted" style="font-size:13px">${t('Exportieren')}</span><button class="btn small" data-act="export-result" data-k="xlsx" title="${t('Ergebnis, Beiträge, alle Kategorien und Inventar als Excel-Datei')}">Excel</button><button class="btn small" data-act="export-result" data-k="csv" title="${t('Dasselbe als eine CSV-Tabelle')}">CSV</button></span></div>
   </section>
-  <nav class="tabs" role="tablist" aria-label="${t('Auswertungen')}">${tabs().filter(([k]) => (k !== 'profil' || S.st.profile_family) && (k !== 'warum' || (S.st.is_copy && S.st.changes.length)) && (k !== 'versionen' || !r?.model)).map(([k, l]) => `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-k="${k}">${l}</button>`).join('')}</nav>`;
+  <nav class="tabs" role="tablist" aria-label="${t('Auswertungen')}">${tabs().filter(([k]) => (k !== 'profil' || S.st.profile_family) && (k !== 'warum' || (S.st.is_copy && S.st.changes.length)) && (k !== 'versionen' || r && !r.model) && (k !== 'klima' || climateMethods().length)).map(([k, l]) => `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-k="${k}">${l}</button>`).join('')}</nav>`;
   if (!r) return head;
-  return head + ({ beitraege: tBeitraege, karte: tKarte, kategorien: tKategorien, einzelwert: tEinzelwert, sankey: tSankey, lieferkette: tTree, inventar: tInventar, profil: tProfil, warum: tWarum, versionen: tVersionen, crosswalk: tCw })[S.tab]();
+  return head + ({ beitraege: tBeitraege, karte: tKarte, kategorien: tKategorien, einzelwert: tEinzelwert, klima: tKlima, sankey: tSankey, lieferkette: tTree, inventar: tInventar, profil: tProfil, warum: tWarum, versionen: tVersionen, crosswalk: tCw })[S.tab]();
 }
 
 // the method and its impact category, as in the head: another one runs the result again
@@ -408,7 +414,7 @@ function tSankey() {
 }
 
 function tTree() {
-  const g = S.graph;
+  const g = S.graph, at = S.gpath.at(-1);
   const controls = `${explain(t('Links steht dein Produkt, nach rechts geht es tiefer in die Lieferkette. Hier ist jeder Weg ein eigener Ast, darum kann derselbe Prozess mehrmals vorkommen. Die <b>Liniendicke</b> zeigt den Anteil an der Wirkung.'))}
   <section class="card row" style="justify-content:space-between">
     <span class="muted num" style="font-size:13.5px">${g ? t('{v} gesamt', { v: `${sci(g.total)} ${esc(U())}` }) : ''}</span>
@@ -416,13 +422,20 @@ function tTree() {
       <label class="f">${t('Ausblenden unter')}<select id="cutSel">${[0.005, 0.01, 0.02, 0.05, 0.1].map(c => `<option value="${c}" ${c === S.cutoff ? 'selected' : ''}>${pct(c)}</option>`).join('')}</select></label>
       <label class="f">${t('Tiefe')}<select id="depSel">${[2, 3, 4, 5, 6].map(c => `<option value="${c}" ${c === S.depth ? 'selected' : ''}>${t('{n} Stufen', { n: c })}</option>`).join('')}</select></label>
     </div></section>`;
-  if (!g) return controls + busy();
+  // the way down from the product to the process the tree starts at; each step leads back up
+  const path = at ? `<section class="card gpath"><nav class="row" aria-label="${t('Weg in der Lieferkette')}">
+    <button class="linkbtn" data-act="gup" data-k="0">${esc(S.fu.name || S.calc?.name || '')}</button>
+    ${S.gpath.map((p, i) => `<span class="muted" aria-hidden="true">›</span>${i === S.gpath.length - 1
+      ? `<b aria-current="location">${esc(p.name)} <span class="muted">${esc(p.location || '')}</span></b>`
+      : `<button class="linkbtn" data-act="gup" data-k="${i + 1}">${esc(p.name)}</button>`}`).join('')}</nav>
+    ${g?.of ? `<p class="muted" style="font-size:13.5px">${t('Ab hier {v}: {share} des ganzen Ergebnisses. Die Anteile im Baum gelten für diesen Prozess.', { v: `${sci(g.total)} ${esc(U())}`, share: pct(g.total / g.of) })}</p>` : ''}</section>` : '';
+  if (!g) return controls + path + busy();
   const sn = S.gsel !== null ? g.nodes[S.gsel] : null;
   const panel = sn ? `<section class="card" style="display:flex;flex-direction:column;gap:8px"><span class="eyebrow">${t('Ausgewählt')}</span><h3>${esc(sn.name)} <span class="muted">${esc(sn.location)}</span></h3>
     <p style="font-size:14px">${t('Auf diesem Ast braucht es <b class="num">{amount}</b> davon. Wirkung inklusive allem dahinter: <b class="num">{impact}</b> ({share}). Direkt in diesem Prozess: {direct}.', { amount: `${sci(sn.amount)} ${esc(sn.unit)}`, impact: `${sci(sn.impact)} ${esc(U())}`, share: pct(sn.share), direct: `${sci(sn.direct)} ${esc(U())}` })}</p>
     <div class="row"><button class="btn" data-act="open" data-k="${sn.id}" data-db="${esc(sn.database || '')}">${t('Datenblatt')}</button><button class="btn" data-act="calc-node" data-k="${sn.id}">${t('Als neues Ergebnis')}</button></div></section>`
-    : `<p class="muted" style="font-size:14px">${t('Klick auf einen Kasten, um Details zu sehen.')}</p>`;
-  return `${controls}<section class="card" style="padding:10px"><div class="gwrap">${treeSvg(g)}</div></section>${panel}`;
+    : `<p class="muted" style="font-size:14px">${t('Klick auf einen Prozess: Der Baum beginnt dann bei ihm, so gehst du Schritt für Schritt tiefer in die Lieferkette.')}</p>`;
+  return `${controls}${path}<section class="card" style="padding:10px"><div class="gwrap">${treeSvg(g)}</div></section>${panel}`;
 }
 
 const cfLabel = () => ({ own: t('bewertet'), mapped: t('bewertet (Flusszuordnung)'), completed: t('bewertet (ergänzt)'), none: t('nicht bewertet') });

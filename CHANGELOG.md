@@ -1,9 +1,49 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are part of this release.
+
+**Monte Carlo results with the same seed differ from 0.1.0.** This is intended: in 0.1.0 every database got the same
+random draws, so uncertain values in separate models were perfectly correlated, and comparing two alternatives
+("A better than B") was wrong. Deterministic results (scores, contributions, inventories) are unchanged, except
+where completed factors no longer apply (see Changed) and where a fix says so (see Fixes: EXIOBASE on EF 3.1 flows,
+"Other database", common methods on BAFU 2025 and 2026).
 
 ### New
 
+- **Several products and allocation**: processes with several products, stored as the Activity Browser 3 stores them
+  (bw_functional). Allocation in equal parts, by a property all products have (mass, energy, price …) or by hand, and
+  "Compare allocations" with every way side by side. "+ Product" on a process makes a model of this format; undo
+  stores it in the classic format again. Results equal to bw2calc on bw_functional's processing. New dependency:
+  bw_functional 0.1.1.
+- **Single scores**: EF 3.1 normalized and weighted, ReCiPe 2016 endpoint in points (normalization of RIVM v1.1, with
+  land use), the total of ecological scarcity in UBP and EPS 2020d's monetized total (ecoinvent's methods), each with
+  its parts by category; a warning when a set's methods do not cover a product's elementary flows. The method choice
+  and the method dialog of a calculation setup list the families with a single score in a section of their own.
+- **Factors by location** (regionalized impact assessment): a flow's factor where the process is.
+  - By country: EF 3.1's country factors from the JRC workbook, also for ecoinvent's EF 3.1 methods; a region
+    weighs its countries by EXIOBASE output, the rest of the world by GDP; EXIOBASE's rest-of-world regions as
+    locations.
+  - By spatial unit of the universal regionalization layer: AWARE 1.2 per watershed (also as a method of its own),
+    AWARE 2.0 and LC-IMPACT 1.3 per unit, health impacts of particulate matter (Oberschelp et al. 2020), land use per
+    ecoregion (Scherer et al. 2023), GLAM's toxicity by freshwater type.
+  - A process's place on a map of the layer, with a search for places and postcodes (OpenStreetMap, only when
+    allowed); new processes and copies take a point.
+  - The result by location, and a map of where the impact arises. Factors by location also apply in the sensitivity
+    analysis and on both sides of "Other database".
+- **Map of the result: hot spots.** The colour scale is tuned above the map: logarithmic with its range (1 to 8 powers
+  of ten), linear, or by rank (five steps with as many countries each); "Highlight" keeps only the countries from a
+  share of the impact (0.1 to 20 %) in colour, counts them with their share together and rings those too small to see.
+  The legend gives the values at both ends. The choice is kept in the browser. The countries are drawn without
+  borders (each outlined in its own colour), so the colours are easier to read; a country shows its outline only
+  under the mouse.
+- **Open data in the app**: Start → Impact methods → "Download open data …" fetches the regionalization layer and the
+  openly licensed factor data where they are published, checks size and checksum and loads them, one by one or all
+  at once. The methods are written into the open project.
+- **Methods**: each category shows the spatial resolution of its factors (🌐 global, 🏳 by country, 🗺 by spatial
+  unit); regionalized methods form a section of their own; methods their source does not recommend, or wants used
+  with care (GLAM beta), are marked.
 - **Editing impact methods**: a method's factors are listed with flow, compartment, unit and location (from the
   result, or Start → Impact methods). A method of the project is read-only and offers "Copy to edit": an own method
   ("Own methods" · category · indicator) with every row, also those by location and by spatial unit. In the copy,
@@ -19,13 +59,22 @@
   euro. Checked against sentier's EF 3.1: ecoinvent's EF v3.1 written this way gives the same in 12 of 16 categories,
   90–97 % for toxicity; water methods get only part of BAFU 2026's water consumption and are marked "use with care".
   A family the project has from elsewhere is not offered; written families can be removed again.
-- Single scores: EPS 2020d, its monetized total (ecoinvent's methods), next to EF 3.1, ReCiPe 2016 endpoint and UBP.
-- **Map of the result: hot spots.** The colour scale is tuned above the map: logarithmic with its range (1 to 8 powers
-  of ten), linear, or by rank (five steps with as many countries each); "Highlight" keeps only the countries from a
-  share of the impact (0.1 to 20 %) in colour, counts them with their share together and rings those too small to see.
-  The legend gives the values at both ends. The choice is kept in the browser.
-- The method choice and the method dialog of a calculation setup list the families with a single score in a section
-  of their own, "With a single score", besides the standard and the regionalized methods.
+- **Result**: method and impact category can be changed in the head of the result. Results are written in scientific
+  notation (1.23E-04).
+- **Climate over time**: a new tab in Result keeps every greenhouse gas in the year it is emitted and characterizes
+  it with the IPCC AR6 functions of dynamic_characterization (Levasseur et al. 2010): radiative forcing per year by gas,
+  cumulative forcing and the dynamic GWP for a chosen horizon, up to a fixed end year or per emission, next to the
+  static result of a climate method. Inputs and emissions of own models get a timing in the data sheet (column
+  "Timing": a delay and a duration in years, e.g. use over 20 years, end of life after 50), as a step that can be
+  undone and kept in the Excel export; background data count in the year of purchase, with the greenhouse gases of
+  their supply chain from the factorization the static result uses. Checked against dynamic_characterization called
+  directly. New dependency: dynamic_characterization 2.0.1 (with matplotlib).
+- **Supply chain, a step down**: a click on a process in the supply chain tree lets the tree start there, with its
+  amount on that branch; its shares and the cutoff then refer to that process, and the line above the tree gives its
+  share of the whole result. Step by step deeper than the depth chosen; the path back up is above the tree. The
+  product itself, or a process without inputs, is only selected, as before.
+- **Other database**: scenarios and EXIOBASE are scored on their own data, EXIOBASE with proxy sectors; the same name,
+  product, location and unit count as a sure match.
 - **Move a model to another background**: in "Other database", "Move model to this background …" relinks a model's
   inputs for good to the matches reviewed there (ecoinvent 3.10 → 3.12, BAFU ↔ ecoinvent, onto a premise scenario),
   as a copy "Model [target]" with the models it uses; the original stays, one undo step removes the copy. Sure and
@@ -33,9 +82,10 @@
   a counterpart stay and are listed; direct emissions move to the target's flow list. A preview comes first; the
   result checks the copy's score against the comparison. Models with parameters or several products per process are
   not moved yet.
-- **REX, the resolved EXIOBASE** (Cabernard & Pfister 2021): "Add a database" → REX, from Zenodo (2015, 4.9 GB) or a
-  downloaded `Year_<year>_RMRIO.zip` or folder. 189 countries × 163 industries in million euro, with REX's nine
-  indicators (climate, PM health, water stress, biodiversity loss, material, value added, workforce, blue water, land)
+- **REX, the resolved EXIOBASE** (Cabernard & Pfister 2021): "Add a database" → REX, from Zenodo (a year from 2006 to
+  2015, 4.1 to 4.9 GB) or a downloaded `Year_<year>_RMRIO.zip` or folder. 189 countries × 163 industries in million
+  euro, with REX's nine indicators (climate, PM health, water stress, biodiversity loss, material, value added,
+  workforce, blue water, land)
   and one method per indicator (family "REX"); climate also counts in the project's methods in kg CO2-eq. The table is
   too large to calculate like EXIOBASE, so the import computes every sector's footprint once and stores each sector
   with its main inputs (at least 1 % of a footprint) and the rest of its supply chain as one flow per indicator: every
@@ -46,97 +96,6 @@
   by location (AWARE, EF 3.1 water and land use, LC-IMPACT water, GLAM) value them where they arise: for REX 2015
   within 0.6 % (water) and 0.9 % (land) of the exact result by origin country, in the median over all sectors.
   Needs the package h5py (new dependency); the import of 2015 takes about 2.5 minutes and 3 GB of memory.
-- Faster factorization of matrices with many columns without inputs (REX's processes by origin country): they are
-  solved apart, exactly (REX 2015 with 4 million such inputs: 23 s instead of over 44 s).
-
-### Changed
-
-- **Tour**: 16 steps instead of 13. New: uncertainty and sensitivity (pointing at the uncertainty card of a setup), all
-  categories and single scores, and comparing (across projects, background databases and scenarios, with "Why
-  different?", "Versions" and "Other database"). The methods step covers the common methods, the open data for
-  regionalized methods and the method editor; the databases step names the imports (BAFU 2026, ecoinvent, premise,
-  EXIOBASE, REX); the map step its colour scale and hot spots.
-- Documentation: [docs/validation.md](docs/validation.md) checks factors, normalization and weighting against their
-  publications (IPCC AR6, RIVM's ReCiPe report, EPS 2020d, FOEN's Ecological Scarcity 2021, the JRC's EF 3.1 package)
-  and results against the KBOB list of Swiss construction data; the defects it found are fixed (below). It also
-  compares results with five published studies (IPCC AR5's electricity ranges, IEA PVPS rooftop PV, PSI's cars for
-  FOEN, Agroscope and Poore & Nemecek for crops, Dai et al. for Li-ion batteries) and names data errors in five BAFU
-  datasets: tunnel strawberries (18 to 126 kg of polyethylene incinerated per kg of strawberries) and Swiss heated
-  tomatoes (2.7 kg of steel and 1.7 kg of polypropylene per kg of tomatoes).
-- Start page: "New project" sits under the introduction, beside the current project; the box comparing the app with
-  the Activity Browser is gone.
-- Map of the result: the countries are drawn without borders (each outlined in its own colour), so the colours are
-  easier to read; a country shows its outline only under the mouse.
-
-### Fixed
-
-- **Common methods on BAFU 2025** (found by name): water emitted to air in kg took the factor per m3 and counted 1000
-  times (EF water use of the Swiss electricity mix 15.7 instead of 0.0157 m3 world eq.), and radionuclides in Bq took
-  the factor per kBq. The units are now compared, ecoinvent's from its elementary flows 3.9 as bw2io ships them; water
-  in kg and activity in Bq take a thousandth of the factor, natural gas in Nm3 that per Sm3 (as ecoinvent's table of
-  version 2 to 3 flows does), other units that differ none (listed with the method). Natural gas, hard coal, mine gas,
-  sand, clay and several water flows had no factor: BAFU's names are now also read without a unit or a region at the
-  end ("Gas, natural/m3", "Water, RER") and five short names in ecoinvent 3's ("Coal, hard"). Cumulative energy demand
-  of heat from natural gas: 1.25 MJ per MJ instead of 0.056. Methods written before keep the old factors until written
-  again. GLAM's methods, which find BAFU 2025's flows the same way, can now reach 22 more of them (1559 of 2678).
-- **Common methods on BAFU 2026**: the final repositories for radioactive waste (EF 3.1 under "land use", ecoinvent a
-  resource) had no factor in Ecological Scarcity 2021 and EDIP 2003; the Swiss electricity mix now has 497 UBP/kWh
-  instead of 270 (KBOB: 515).
-- **EXIOBASE linked to EF 3.1 flows** (BAFU 2026's `ef-3.1-biosphere`): no emission was linked, as bw2io looks for
-  ecoinvent's names ("Carbon dioxide, fossil"), so every EF method gave 0 for EXIOBASE. Now flows go through the flow
-  mapping ecoinvent ↔ EF 3.1 (444 of 1,113, characterized by every EF 3.1 category). An EXIOBASE imported that way
-  must be removed (Start) and imported again. PFC and HFC (in CO2-eq) now also count in methods that write the unit
-  "kg CO2 eq" (EF 3.1), not in the parts biogenic and land use; a method naming a flow that no longer exists is left
-  as it is, its matrix file too, instead of breaking the import. Flows without a counterpart keep EXIOBASE's unit (land in km² was scaled by
-  10⁶ to m² while the flow said km²).
-- **EXIOBASE from a file**: the dialog had only a path field, and its example looked like a value; with it empty,
-  "Import" asked for a version and a year. Now "Choose file …" picks the IOT_….zip: a web page does not get a file's
-  path, so it is copied into a temporary folder (with progress) and that copy is deleted after the import. A path
-  can still be typed, also of the unpacked folder, and may keep its quotes; year and table come from the file name.
-- **Other database**: a waste treatment stored with +1 (BAFU) and its counterpart stored with −1 (ecoinvent 3)
-  counted as a credit on the other side; the amount now changes its sign. Direct emissions are matched in the flow
-  list of the other database (in a project with BAFU and ecoinvent each flow found itself before, and an ecoinvent
-  method valued it with 0), with the unit converted.
-
-## 0.2.0
-
-Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are part of this release.
-
-**Monte Carlo results with the same seed differ from 0.1.0.** This is intended: in 0.1.0 every database got the same
-random draws, so uncertain values in separate models were perfectly correlated, and comparing two alternatives
-("A better than B") was wrong. Deterministic results (scores, contributions, inventories) are unchanged, except
-where completed factors no longer apply (see Changed).
-
-### New
-
-- **Several products and allocation**: processes with several products, stored as the Activity Browser 3 stores them
-  (bw_functional). Allocation in equal parts, by a property all products have (mass, energy, price …) or by hand, and
-  "Compare allocations" with every way side by side. "+ Product" on a process makes a model of this format; undo
-  stores it in the classic format again. Results equal to bw2calc on bw_functional's processing.
-- **Single scores**: EF 3.1 normalized and weighted, ReCiPe 2016 endpoint in points (normalization of RIVM v1.1, with
-  land use) and the total of ecological scarcity in UBP, each with its parts by category; a warning when a set's
-  methods do not cover a product's elementary flows.
-- **Factors by location** (regionalized impact assessment): a flow's factor where the process is.
-  - By country: EF 3.1's country factors from the JRC workbook, also for ecoinvent's EF 3.1 methods; a region
-    weighs its countries by EXIOBASE output, the rest of the world by GDP; EXIOBASE's rest-of-world regions as
-    locations.
-  - By spatial unit of the universal regionalization layer: AWARE 1.2 per watershed (also as a method of its own),
-    AWARE 2.0 and LC-IMPACT 1.3 per unit, health impacts of particulate matter (Oberschelp et al. 2020), land use per
-    ecoregion (Scherer et al. 2023), GLAM's toxicity by freshwater type.
-  - A process's place on a map of the layer, with a search for places and postcodes (OpenStreetMap, only when
-    allowed); new processes and copies take a point.
-  - The result by location, and a map of where the impact arises. Factors by location also apply in the sensitivity
-    analysis and on both sides of "Other database".
-- **Open data in the app**: Start → Impact methods → "Download open data …" fetches the regionalization layer and the
-  openly licensed factor data where they are published, checks size and checksum and loads them, one by one or all
-  at once. The methods are written into the open project.
-- **Methods**: each category shows the spatial resolution of its factors (🌐 global, 🏳 by country, 🗺 by spatial
-  unit); regionalized methods form a section of their own; methods their source does not recommend, or wants used
-  with care (GLAM beta), are marked.
-- **Result**: method and impact category can be changed in the head of the result. Results are written in scientific
-  notation (1.23E-04).
-- **Other database**: scenarios and EXIOBASE are scored on their own data, EXIOBASE with proxy sectors; the same name,
-  product, location and unit count as a sure match.
 - **Models made elsewhere** (Activity Browser) are marked read-only, with "Copy as own model" (processes, exchanges,
   parameters and formulas).
 - **Waste treatments** stored as in ecoinvent 3 (the waste as product, produced negative) are marked. Waste that
@@ -158,9 +117,31 @@ where completed factors no longer apply (see Changed).
 - **Completed factors** apply only to method families that leave most sub-compartments without a factor of their own
   (the BAFU 2025 template, as before). Families that characterize sub-compartments themselves (ecoinvent's LCIA
   methods) are no longer completed, so their results match the method again.
+- Start page: "New project" sits under the introduction, beside the current project; the box comparing the app with
+  the Activity Browser is gone.
+- Start page: "Add a database …" is one button, as large and green as "Apply" above it, instead of five small ones;
+  the source (ecoinvent, BAFU 2026, a premise scenario, EXIOBASE or REX) is chosen in the dialog.
+- Result: the tab "Supply chain" comes right after "Contributions", before "Map".
+- **Tour**: 17 steps instead of 10. New: getting impact methods (the common methods, the open data for regionalized
+  methods and the method editor), a process's place on the map, uncertainty and sensitivity (pointing at the
+  uncertainty card of a setup), the result by location, all categories and single scores, the climate over time, and
+  comparing (across projects, background databases and scenarios, with "Why different?", "Versions" and "Other
+  database"). The databases step names the imports (BAFU 2026, ecoinvent, premise, EXIOBASE, REX).
 
 ### Fixes
 
+- **Common methods on BAFU 2025** (found by name): water emitted to air in kg took the factor per m3 and counted 1000
+  times (EF water use of the Swiss electricity mix 15.7 instead of 0.0157 m3 world eq.), and radionuclides in Bq took
+  the factor per kBq. The units are now compared, ecoinvent's from its elementary flows 3.9 as bw2io ships them; water
+  in kg and activity in Bq take a thousandth of the factor, natural gas in Nm3 that per Sm3 (as ecoinvent's table of
+  version 2 to 3 flows does), other units that differ none (listed with the method). Natural gas, hard coal, mine gas,
+  sand, clay and several water flows had no factor: BAFU's names are now also read without a unit or a region at the
+  end ("Gas, natural/m3", "Water, RER") and five short names in ecoinvent 3's ("Coal, hard"). Cumulative energy demand
+  of heat from natural gas: 1.25 MJ per MJ instead of 0.056. Methods written before keep the old factors until written
+  again. GLAM's methods, which find BAFU 2025's flows the same way, can now reach 22 more of them (1559 of 2678).
+- **Common methods on BAFU 2026**: the final repositories for radioactive waste (EF 3.1 under "land use", ecoinvent a
+  resource) had no factor in Ecological Scarcity 2021 and EDIP 2003; the Swiss electricity mix now has 497 UBP/kWh
+  instead of 270 (KBOB: 515).
 - **Monte Carlo**: each resource group draws with its own seed, derived reproducibly from the run seed. Separate models
   are now independent; values both share (the background) stay common to them.
 - **Windows**: deleting a project or a background database failed with "WinError 32" because the calculation cache
@@ -169,30 +150,72 @@ where completed factors no longer apply (see Changed).
   removed with retries, and a folder left over by 0.1.0 no longer blocks a new copy. On Windows, opening a project also
   releases the files of the projects opened before, so the Activity Browser can delete or change them.
 - **Imports**: premise and EXIOBASE imports no longer drop or delete models created while they run.
+- **Changes from outside** (Activity Browser, a script): a database another program was still writing when LCA Wrench
+  looked could stay half-read. Brightway writes it in steps (the list, the rows, the list again when processed), and
+  a model written that way stayed a background database until LCA Wrench was restarted. The check now notes the
+  files' state before it reads them, so the last step is seen at the next check (the page asks every 3 s); a list that
+  cannot be read at that moment no longer counts as LCA Wrench's own write. A change another program made while a
+  request ran was taken for LCA Wrench's own and never read (a model from the Activity Browser appeared only after
+  a restart); it is now read at the next check too.
 - **Working copies** keep the background choice of their original, and a copy that reuses the name of a deleted one
   is not served from that copy's cached results.
 - **Amount set to 0** removes its uncertainty distribution (a lognormal kept sampling around the old amount); undo
   restores it.
 - **Installers**: started from the source code (a clone or "Source code (zip)"), the macOS and Windows installers now
   say so and point to the release packages instead of failing with a misleading network error (#1).
-- **`scripts/validate.py`** works again: it sends the header the stricter origin check requires. On Windows it
-  also deletes its temporary project copy at the end (its own bw2calc objects kept the files open).
-- **GLAM**: Namibia's rows were read as the world's (GLAM's files lose the code "NA"), so the global factors of
-  terrestrial acidification, land use and fine particulate matter were Namibia's.
+- **`scripts/validate.py`** on Windows deletes its temporary project copy at the end (its own bw2calc objects kept
+  the files open). It sends the header the stricter origin check (see Security) requires.
 - **Windows installer**: no red "NativeCommandError" lines in `installation-log.txt` when a step writes to its error
   output.
+- **EXIOBASE linked to EF 3.1 flows** (BAFU 2026's `ef-3.1-biosphere`): no emission was linked, as bw2io looks for
+  ecoinvent's names ("Carbon dioxide, fossil"), so every EF method gave 0 for EXIOBASE. Now flows go through the flow
+  mapping ecoinvent ↔ EF 3.1 (444 of 1,113, characterized by every EF 3.1 category). An EXIOBASE imported that way
+  must be removed (Start) and imported again. PFC and HFC (in CO2-eq) now also count in methods that write the unit
+  "kg CO2 eq" (EF 3.1), not in the parts biogenic and land use; a method naming a flow that no longer exists is left
+  as it is, its matrix file too, instead of breaking the import. Flows without a counterpart keep EXIOBASE's unit (land in km² was scaled by
+  10⁶ to m² while the flow said km²).
+- **EXIOBASE from a file**: the dialog had only a path field, and its example looked like a value; with it empty,
+  "Import" asked for a version and a year. Now "Choose file …" picks the IOT_….zip: a web page does not get a file's
+  path, so it is copied into a temporary folder (with progress) and that copy is deleted after the import. A path
+  can still be typed, also of the unpacked folder, and may keep its quotes; year and table come from the file name.
+- **Other database**: a waste treatment stored with +1 (BAFU) and its counterpart stored with −1 (ecoinvent 3)
+  counted as a credit on the other side; the amount now changes its sign. Direct emissions are matched in the flow
+  list of the other database (in a project with BAFU and ecoinvent each flow found itself before, and an ecoinvent
+  method valued it with 0), with the unit converted.
+- **Single scores with factors by location**: each part of a single score is now its category's result. The single
+  score characterized the inventory with the normal factors only, so with factors by location (EF 3.1's country
+  factors from the JRC's workbook, a process's place on the map …) a part such as EF 3.1's water use differed from the
+  water use result, and the single score with it.
+- **A method changed by another program** (the Activity Browser, a script calling `bd.Method(...).write`) was
+  calculated with its old factors until LCA Wrench was restarted, as the calculation keeps a method's factors and unit
+  scores by its name. The check for changes from outside now compares each method's entry in `methods.json` and its
+  files, and drops what is cached of a method that changed; the background matrix stays.
 
 ### Security
 
 - Brightway bw2data 4.8 with deepdiff 8.6.2 (CVE-2025-58367, CVE-2026-33155). LCA Wrench did not use the affected code
   path (bw2data revisions), but the packages shipped the vulnerable version. Results are unchanged.
+- The premise environment (future scenarios, `.premise-venv`) gets bw2data 4.8 and deepdiff 8.6.2 too: it still pinned
+  bw2data 4.7, which brought deepdiff 7.0.1. An environment set up earlier is brought up to date at the start of the
+  next scenario job.
 - Stricter check that requests come from LCA Wrench itself: the full origin including the port must match, and
   changes need the app's own header.
 
 ### Other
 
 - Faster background builds: production amounts are read in one vectorized step (results identical).
+- Faster factorization of matrices with many columns without inputs (REX's processes by origin country): they are
+  solved apart, exactly (REX 2015 with 4 million such inputs: 23 s instead of over 44 s).
 - Documentation: validation results per platform, what the CI checks, a release checklist, and how to update.
+- Documentation: [docs/validation.md](docs/validation.md) checks factors, normalization and weighting against their
+  publications (IPCC AR6, RIVM's ReCiPe report, EPS 2020d, FOEN's Ecological Scarcity 2021, the JRC's EF 3.1 package)
+  and results against the KBOB list of Swiss construction data; the defects it found are fixed (see Fixes). It also
+  compares results with five published studies (IPCC AR5's electricity ranges, IEA PVPS rooftop PV, PSI's cars for
+  FOEN, Agroscope and Poore & Nemecek for crops, Dai et al. for Li-ion batteries) and names data errors in five BAFU
+  datasets: tunnel strawberries (18 to 126 kg of polyethylene incinerated per kg of strawberries) and Swiss heated
+  tomatoes (2.7 kg of steel and 1.7 kg of polypropylene per kg of tomatoes).
+- Development: ruff is pinned to 0.17.7 (`requirements-dev.txt`, `pyproject.toml`), so a new ruff release with new
+  checks no longer fails the CI on unchanged code.
 
 Download `LCA-Wrench-Mac.zip`, `LCA-Wrench-Windows.zip` or `LCA-Wrench-Linux.tar.gz` from the release page.
 "Source code" is not the installer. To update from 0.1.0, close LCA Wrench and install the new package over the old

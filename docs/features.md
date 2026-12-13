@@ -383,13 +383,13 @@ search hit names its database.
 
 ## Start: the guided tour
 
-On the first visit a tour of 16 steps opens by itself; "Tour" at the top starts it again. Each step opens its view
+On the first visit a tour of 17 steps opens by itself; "Tour" at the top starts it again. Each step opens its view
 and points at the part it explains, with an example where one is needed (a data sheet, a model activity, a
 calculation setup, a result): project and impact method; the seven views; databases by role and the imports (BAFU
 2026, ecoinvent, premise, EXIOBASE, REX); impact methods (the common methods, open data for regionalized methods with
 their resolution 🌐 🏳 🗺, the method editor); data sheets; modelling calculated live; undo; a place on the map;
 calculation setups; uncertainty and sensitivity; one result in detail; the result by location and its map with hot
-spots; all categories and single scores; comparing; where help stays. A step whose part is not there yet (no setup,
+spots; all categories and single scores; the climate over time; comparing; where help stays. A step whose part is not there yet (no setup,
 nothing to undo) shows its text in the middle. The tour is in the interface language; that it was seen is kept in
 this browser.
 
@@ -398,10 +398,22 @@ this browser.
 The head of the result has the method and the impact category next to the amount: choosing another one calculates the
 product again with it, on every tab (the choice at the top of the window does the same). Results are shown in
 scientific notation with three significant digits, as a spreadsheet writes them: 1.23E-04 is 1.23 × 10⁻⁴, and zero
-stays 0. This holds for scores and contributions, the map, all categories, single scores, Sankey and tree, inventory
-amounts and factors, "Why different?", versions and other databases, the result in the data sheet, the table of a
-calculation, the comparison and the Monte Carlo statistics. Counts, shares, weights, prices and the amount of the product stay as they are; the Excel
-and CSV exports keep every digit.
+stays 0. This holds for scores and contributions, the map, all categories, single scores, climate over time, Sankey and
+tree, inventory amounts and factors, "Why different?", versions and other databases, the result in the data sheet, the
+table of a calculation, the comparison and the Monte Carlo statistics. Counts, shares, weights, prices and the amount of
+the product stay as they are; the Excel and CSV exports keep every digit.
+
+## Result: supply chain tree, a step down
+
+The tab "Supply chain" (right after "Contributions") shows the product's supply chain as a tree: each path is a branch
+of its own, hidden below the chosen share and cut at the chosen depth. A click on a process lets the tree start there:
+the process with its amount on that branch, so its total is exactly the part it had in the product's tree, calculated
+in the product's own system. The shares and the cutoff then refer to that process, and the line above the tree gives
+its share of the whole result. So one goes down the supply chain step by step, as deep as needed; the path above the
+tree leads back to any step, up to the product. A › at the edge of a box marks a process whose own inputs are not
+shown yet. A click on the product itself, or on a process without inputs, only selects it: below the tree it shows the
+amount, the impact with and without its supply chain, its data sheet, and "As new result" for the full analysis of
+one unit of it. A change to the model, the amount or the product starts the tree at the product again.
 
 ## Sankey definition
 
@@ -465,9 +477,9 @@ In the method choice at the top and in the dialog of a calculation setup, the fa
 section of their own, "With a single score", between the standard and the regionalized methods (a regionalized family
 stays with the regionalized ones).
 
-All numbers come from one inventory of the product, characterized with each method (including flow mapping and
-completed factors), so they are the same as calculating each method on its own. The factors, their sources and the
-points to check (mineral resources dominate RIVM's resource normalization) are in
+All numbers come from one supply of the product, characterized with each method (including flow mapping, completed
+factors and factors by location), so they are the same as calculating each method on its own. The factors, their
+sources and the points to check (mineral resources dominate RIVM's resource normalization) are in
 [../lca_wrench/data/nw/README.md](../lca_wrench/data/nw/README.md).
 
 A set whose methods are implemented on another list of elementary flows than the product's (sentier's EF 3.1 or the
@@ -482,6 +494,57 @@ methods (ReCiPe, UBP, EPS …) …": ecoinvent's implementation as bw2io ships i
 
 API: `GET /api/singlescore/sets` (with `?id=<product>`: a `coverage` per set: native, mapped or missing),
 `POST /api/singlescore` with `{"id", "amount", "set", "weighting"}`.
+
+## Climate over time (dynamic characterization)
+
+A static climate result adds up every greenhouse gas as if it were emitted at once and weighs it with a fixed factor
+(GWP100). Result → **Climate over time** keeps each emission in its year and characterizes it with the IPCC AR6
+functions of the package [dynamic_characterization](https://github.com/brightway-lca/dynamic_characterization)
+(radiative forcing of a pulse of each gas in every year after it), following Levasseur et al. 2010
+([doi 10.1021/es9030003](https://doi.org/10.1021/es9030003)).
+
+**Timing.** In an own model, the data sheet has a column "Timing" for inputs and emissions: a **delay** (whole years
+after the process) and a **duration** (the amount spread evenly over that many years from the delay on), 0 to 500
+years each. Examples: the electricity of a use phase "years 0–19" (duration 20), the end of life "after 50 years"
+(delay 50), a leak "years 10–14". The reference flow has no timing of its own: it is the process. Each change is a step
+that can be undone; the timing is stored with the exchange (`"timing": {"delay": 50, "spread": 0}`) and is kept in the
+Excel export and import (columns "timing delay" and "timing spread"). Timings chain: a process bought 50 years after
+the product, with an input 2 years after itself, has that input in year 52; a loop with a delay is followed until it
+dies out (at most 1000 years). Background data have no timing: a background product counts with the greenhouse gases
+of its whole supply chain in the year it is bought.
+
+**The tab** (there when the project has a climate method in kg CO2-eq) asks for such a method (the static reference,
+by default the one of the result), a time horizon (1–500 years, default 100), a start year (the year of purchase,
+default this year) and the kind of horizon:
+
+- **fixed end year**: every emission counts up to start year + horizon, so later emissions act for a shorter time and
+  count less; emissions after the end year do not count;
+- **per emission**: every emission counts its own horizon years, as the static GWP does.
+
+It shows the static result and both dynamic GWPs with their difference to the static one; the emissions per year
+(with the static method's factors, by gas: CO₂, CH₄, N₂O, other gases), the radiative forcing per year (W/m², the
+mean over the year and the Earth's surface) and the cumulative forcing (W·a/m²), whose last value divided by the AGWP
+of 1 kg CO₂ is the dynamic GWP; and a table by gas with amount, static result, AR6 GWP per emission and the dynamic
+GWP up to the end year. Without any timing everything happens in the start year: then the GWP per emission is the AR6
+GWP of the inventory, which can differ from the method's own factors: another IPCC report, CO₂ to the stratosphere,
+carbon monoxide, and the yearly steps of dynamic_characterization, whose GWP100 is 28.0 for fossil methane and 267 for
+N₂O against 29.8 and 273 in AR6's table (BAFU 2026 electricity: 0.6 % below IPCC 2021 GWP100).
+
+**Which flows.** Only flows with a factor in the chosen method count (also through flow mapping and completed
+factors). They are matched to AR6 by CAS number and name, as dynamic_characterization does, with additions for the
+names of BAFU and EF 3.1: halocarbons by their acronym ("Ethane, pentafluoro-, HFC-125" is HFC-125, not ethane),
+"Nitrogen fluoride", "Carbon dioxide, land transformation" as CO₂, carbon dioxide taken from the air (a resource in EF
+3.1, factor −1) as CO₂ uptake, methane and carbon monoxide by the origin in their name (biogenic or non-fossil; fossil
+or land use as fossil). Methane without an origin counts as fossil, with a note. Flows that AR6 has no function for
+(e.g. perfluorocyclopropane in BAFU 2025) are listed with their share of the static result and left out of the dynamic
+one.
+
+Not yet: timing in background data (bw_timex), biogenic carbon over time (e.g. Barbosa Watanabe & Cherubini 2026,
+[doi 10.1021/acs.est.5c12391](https://doi.org/10.1021/acs.est.5c12391)) and prospective radiative efficiencies
+(dynamic_characterization's `prospective` module). How it is calculated: [calculation.md](calculation.md#climate-over-time).
+
+API: `POST /api/models/exchange/timing` with `{"exchange", "delay", "spread"}`; `POST /api/climate-time` with
+`{"id", "amount", "method", "horizon", "fixed", "start_year"}`.
 
 ## Editing impact methods
 
@@ -569,7 +632,7 @@ ecoregion are loaded from a file: the PM health impacts of Oberschelp et al. (20
 name and compartment, withdrawals minus releases to freshwater; and on the EF 3.1 water use methods), the land use factors of Scherer et al. (2023) per ecoregion (the land use model of GLAM;
 four methods), or a table of your own keyed by BAS34S_ID or eco_code.
 
-**Open data for regionalized assessment**: Start → Add methods → Download open data … downloads the data on request
+**Open data for regionalized assessment**: Start → Impact methods → Download open data … downloads the data on request
 from where they are published (Zenodo, Mendeley Data, GitHub, WULCA), one by one or all missing ones in turn
 (**Download and load all missing**, the layer first), each file checked against its size and checksum, and loads it:
 the regionalization layer, PM per unit, land use per ecoregion (Scherer et al. 1.0.1), GLAM's public workbooks of all
@@ -585,7 +648,7 @@ resolution for LC-IMPACT and AWARE 2.0); the result shows it as a chip (`regiona
 `POST /api/methods/resolution`). Per impact category:
 [regional-data.md](regional-data.md).
 
-**GLAM by freshwater type and by country**: Start → Add methods reads GLAM's workbooks (UNEP Life Cycle Initiative,
+**GLAM by freshwater type and by country**: Start → Impact methods reads GLAM's workbooks (UNEP Life Cycle Initiative,
 beta) of every impact category into methods of the project, with GLAM's factors by country where it has them; with
 GLAM's researcher workbooks of toxicity, metal ions get factors for three
 kinds of receiving freshwater (neutral, alkaline, acidic), and a model process gets the factor of the type chosen in

@@ -58,6 +58,11 @@ def test_flow_search_activity_calc_graph(client):
     assert len(inv) > 10
     g = client.post("/api/graph", json={"id": aid, "amount": 2, "method": m, "cutoff": 0.02, "depth": 3}).json()
     assert g["nodes"][0]["share"] == pytest.approx(1.0)
+    n = next(n for n in g["nodes"] if n["depth"] and n["inputs"])  # a step down the supply chain
+    d = client.post("/api/graph", json={"id": aid, "amount": 2, "method": m, "cutoff": 0.02, "depth": 3,
+                                        "root": n["id"], "root_amount": n["amount"]}).json()
+    assert d["nodes"][0]["id"] == n["id"] and d["total"] == pytest.approx(n["impact"], rel=1e-9)
+    assert d["of"] == pytest.approx(g["total"], rel=1e-12)
     cmp = client.post("/api/compare", json={"items": [{"project": TEST_PROJECT, "id": aid, "amount": 1}], "method": m}).json()
     assert cmp[0]["score"] == pytest.approx(act["score"], rel=1e-9)
 

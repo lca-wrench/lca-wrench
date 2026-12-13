@@ -85,7 +85,7 @@ function backgroundCard() {
     ${notes.length ? `<p class="muted" style="font-size:13px">${notes.join(' ')}</p>` : ''}
     <div class="row" style="gap:12px 28px;align-items:flex-start">
       <div><div class="eyebrow" style="margin:6px 0 8px">${t('Datenbank hinzufügen')}</div>
-        <button class="btn small" data-act="add-db" title="${t('ecoinvent, BAFU 2026, ein Zukunftsszenario (premise), EXIOBASE oder REX: die Auswahl folgt im Dialog')}">${t('Datenbank hinzufügen …')}</button></div>
+        <button class="btn primary" data-act="add-db" title="${t('ecoinvent, BAFU 2026, ein Zukunftsszenario (premise), EXIOBASE oder REX: die Auswahl folgt im Dialog')}">${t('Datenbank hinzufügen …')}</button></div>
       ${removable.length ? `<div style="min-width:0"><div class="eyebrow" style="margin:6px 0 8px">${t('Hinzugefügte Datenbank entfernen')}</div>
         <div class="row" style="gap:8px;flex-wrap:nowrap"><select id="bgRemoveSel" aria-label="${t('Hinzugefügte Datenbank entfernen')}" style="flex:0 1 340px;min-width:0">${removable.map(o => `<option value="${esc(o.name)}">${esc(o.name)} · ${kindName(o.kind)}</option>`).join('')}</select>
           <button class="btn small" data-act="bg-remove">${t('Entfernen')}</button></div></div>` : ''}
@@ -144,7 +144,7 @@ function ownMethods() {
 function structureCard(st) {
   const name = Object.fromEntries(views());
   const what = { daten: t('Prozesse suchen, Inputs und Emissionen ansehen'), modell: t('Eigene Produkte aus Hintergrunddaten bauen'),
-    rechnen: t('Mehrere Produkte × mehrere Methoden'), ergebnis: t('Beiträge, Sankey, Lieferkette, Inventar') };
+    rechnen: t('Mehrere Produkte × mehrere Methoden'), ergebnis: t('Beiträge, Lieferkette, Karte, Klima über Zeit, Sankey, Inventar') };
   const view = k => `<button class="vchip" data-act="view" data-k="${k}"${what[k] ? ` title="${what[k]}"` : ''}>${icon(k)}<span>${name[k]}</span></button>`;
   const box = (title, chips, note, inner = '', cls = '') => `<div class="sbox ${cls}"><div class="shead"><span class="eyebrow sname">${title}</span>${chips}</div>${note ? `<p class="snote">${note}</p>` : ''}${inner}</div>`;
   const act = (note, chips = '') => `<div class="sact"><div class="shead"><span class="eyebrow sname">${t('Prozess')}</span>${chips}</div><p class="snote">${note}</p></div>`;

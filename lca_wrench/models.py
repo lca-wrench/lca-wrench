@@ -728,6 +728,40 @@ def set_uncertainty(exchange_id: int, spec: dict | None) -> None:
              {"op": "set_uncertainty", "exchange": int(exchange_id), "fields": old, "now": now})
 
 
+def timing(e) -> dict | None:
+    """The timing of an exchange for the data sheet: {"delay", "spread"} in years, or None (climate_time.py)."""
+    t = engine.exchange_timing(e)
+    return {"delay": t[0], "spread": t[1]} if t else None
+
+
+def set_timing(exchange_id: int, delay: float | None, spread: float | None) -> None:
+    """When an exchange of an own model happens, after the process that has it: `delay` years later, spread evenly
+    over `spread` years (0 or 1: in one year). 0 and 0 removes the timing. Used by the climate over time only."""
+    exc = Exchange(ExchangeDataset.get_by_id(int(exchange_id)))
+    out = exc.output
+    _require_model_node(out)
+    if exc["type"] == "production":
+        raise ValueError(_("Der Referenzfluss hat keinen eigenen Zeitpunkt: er ist der Prozess selbst."))
+    vals = []
+    for v in (delay, spread):
+        try:
+            x = float(v or 0)
+        except (TypeError, ValueError):
+            x = float("nan")
+        if not (x == x and 0 <= x <= engine.MAX_DELAY and x == int(x)):
+            raise ValueError(_("Verzögerung und Dauer sind ganze Jahre von 0 bis {n}.", n=engine.MAX_DELAY))
+        vals.append(int(x))
+    d, s = vals
+    old = {"timing": _plain(exc.get("timing"))}
+    new = {"delay": d, "spread": s} if (d, s) != (0, 0) and not (d == 0 and s == 1) else None
+    if new == old["timing"]:
+        return
+    _apply_fields(exc, {"timing": new})
+    exc.save()
+    _changed(msg("Zeitpunkt von «{input}» in «{name}» geändert", input=exc.input["name"], name=out["name"]),
+             {"op": "set_timing", "exchange": int(exchange_id), "fields": old, "now": {"timing": new}})
+
+
 def update_exchange(exchange_id: int, amount: float | None = None, kind: str | None = None) -> None:
     exc = Exchange(ExchangeDataset.get_by_id(int(exchange_id)))
     out = exc.output
@@ -1158,13 +1192,13 @@ def _check_undo(u: dict) -> None:
             return None
 
     if op in ("delete_process", "update_process", "restore_process", "restore_exchange", "update_exchange", "delete_exchange",
-              "set_uncertainty"):
+              "set_uncertainty", "set_timing"):
         db = (u.get("key") or (u.get("snapshot") or {}).get("key") or (u.get("snapshot") or {}).get("output") or [None])[0]
-        if op in ("update_exchange", "delete_exchange", "set_uncertainty"):
+        if op in ("update_exchange", "delete_exchange", "set_uncertainty", "set_timing"):
             try:
                 db = ExchangeDataset.get_by_id(u["exchange"]).output_database
             except ExchangeDataset.DoesNotExist:
-                if op in ("update_exchange", "set_uncertainty"):
+                if op in ("update_exchange", "set_uncertainty", "set_timing"):
                     raise UndoConflict() from None
                 return  # an added input that is gone already: nothing to undo
         if db is not None and db not in writable_databases():
@@ -1192,6 +1226,9 @@ def _check_undo(u: dict) -> None:
     elif op == "set_uncertainty" and u.get("now"):
         data = ExchangeDataset.get_by_id(u["exchange"]).data
         if any(not _same(_plain(data.get(k)), v) for k, v in u["now"].items()):
+            raise UndoConflict()
+    elif op == "set_timing":
+        if ExchangeDataset.get_by_id(u["exchange"]).data.get("timing") != u["now"]["timing"]:
             raise UndoConflict()
     elif op == "set_allocation":
         proc = node(u["key"])
@@ -1290,7 +1327,7 @@ def _apply_undo(u: dict) -> dict[int, int]:
         exc["type"] = u["type"]
         exc.save()
         _reallocate_after(exc)
-    elif op == "set_uncertainty":
+    elif op in ("set_uncertainty", "set_timing"):
         exc = Exchange(ExchangeDataset.get_by_id(u["exchange"]))
         _apply_fields(exc, u["fields"])
         exc.save()
@@ -1361,7 +1398,7 @@ def process_detail(node_id: int | str, method: tuple) -> dict:
         doc = getattr(e, "_document", None)  # input-output tables (EXIOBASE) give read-only exchanges without one
         row = {"exchange": str(doc.id) if doc is not None else None, "id": str(inp_id), "name": meta["name"], "location": meta["location"],
                "unit": meta["unit"], "database": meta["database"], "amount": amt, "type": e["type"],
-               "uncertainty": uncertainty(e), "formula": e.get("formula")}
+               "uncertainty": uncertainty(e), "formula": e.get("formula"), "timing": timing(e)}
         if e["type"] == "production":
             production.append(row)
         elif e["type"] in engine.BIOSPHERE:

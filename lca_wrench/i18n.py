@@ -143,6 +143,8 @@ EN = {
     "premise einrichten: eigene Python-Umgebung mit premise (einmalig, etwa 1 GB) …": "Setting up premise: its own Python environment (once, about 1 GB) …",
     "premise ist noch nicht eingerichtet.": "premise is not set up yet.",
     "premise liess sich nicht starten. Einzelheiten in lca-wrench.log.": "premise could not be started. Details in lca-wrench.log.",
+    "premise-Umgebung aktualisieren ({what}) …": "Updating premise's environment ({what}) …",
+    "Die premise-Umgebung liess sich nicht aktualisieren: {e}": "premise's environment could not be updated: {e}",
     "premise starten und ecoinvent lesen (mehrere Minuten) …": "Starting premise and reading ecoinvent (several minutes) …",
     "premise {v} kann ecoinvent {ei} nicht verarbeiten (nur {ok}).": "premise {v} cannot process ecoinvent {ei} (only {ok}).",
     "{what} rechnet mit den Verknüpfungen, wie sie gespeichert sind. Die Modelle beziehen hier {n} Inputs aus einem anderen Hintergrund ({dbs}); wähle unter Start die Hintergrunddaten, mit denen die Modelle verknüpft sind, oder verschiebe die Modelle dorthin.": "{what} uses the links as they are stored. Here the models take {n} inputs from another background ({dbs}); under Start, choose the background data the models are linked to, or move the models there.",
@@ -523,4 +525,17 @@ EN = {
         "No line of the file matches a biosphere flow of this project; nothing changed ({lines}).",
     "{n} Faktoren aus «{file}» in «{method}» übernommen": "{n} factors from “{file}” taken into “{method}”",
     "Unbekannte Wirkungsmethode.": "Unknown impact assessment method.",
+    # climate over time (climate_time.py)
+    "Klima über Zeit braucht eine Klimamethode in kg CO2-eq.": "Climate over time needs a climate method in kg CO2-eq.",
+    "Der Zeithorizont muss zwischen 1 und {n} Jahren liegen.": "The time horizon must be between 1 and {n} years.",
+    "Mit den Zeitpunkten ist das Modell nicht lösbar: in einem Jahr heben sich die Produktionsmengen auf.":
+        "With the timing the model cannot be solved: in one year the production amounts cancel each other out.",
+    "Die Modelle wurden {n} Jahre weit verfolgt; ein Kreislauf mit Verzögerung läuft noch weiter.":
+        "The models were followed for {n} years; a loop with a delay goes on beyond that.",
+    "Ohne Angabe der Herkunft als fossiles Methan gerechnet: {names}.":
+        "Counted as fossil methane, as the origin is not stated: {names}.",
+    "Der Referenzfluss hat keinen eigenen Zeitpunkt: er ist der Prozess selbst.":
+        "The reference flow has no timing of its own: it is the process itself.",
+    "Verzögerung und Dauer sind ganze Jahre von 0 bis {n}.": "Delay and duration are whole years from 0 to {n}.",
+    "Zeitpunkt von «{input}» in «{name}» geändert": "Timing of “{input}” in “{name}” changed",
 }
