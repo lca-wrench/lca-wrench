@@ -149,8 +149,8 @@ ecoregion, fishing area, urban or not, area), for the location picker.
 
 ## Tables of factors by spatial unit
 
-Start → **Add methods → Factors by spatial unit (CSV) …** loads a table of factors for the layer's units, watersheds or
-ecoregions and writes its methods into the open project. The table stays on this computer
+Start → **Impact methods → Factors by spatial unit (CSV) …** loads a table of factors for the layer's units, watersheds
+or ecoregions and writes its methods into the open project. The table stays on this computer
 (`lca-wrench-regional/units/`); each method is linked to it (metadata `lca_wrench_units`) and keeps only its normal
 factors in Brightway, so bw2calc gives the normal result. The layer must be loaded first. The upload is streamed to
 disk, so a table of several hundred MB does not sit in memory.
@@ -172,20 +172,21 @@ units are the loaded layer's (their watersheds agree).
   global counterpart of the table's location-unweighted factors. A process with coordinates gets its unit's factor, a
   country the area-weighted mean over its units, a region the average of its countries, GLO and RoW the global mean.
 
-**Water scarcity per watershed, AWARE 1.2** (WULCA; Boulay et al. 2018): "AWARE_watersheds_v12_….xlsx" (Start → Add
+**Water scarcity per watershed, AWARE 1.2** (WULCA; Boulay et al. 2018): "AWARE_watersheds_v12_….xlsx" (Start → Impact
 methods → **Download open data …** fetches it from WULCA's server, or **Factors by spatial unit (CSV) …** loads your own
 copy), sheet AWARE100, the annual factor for unspecified use (`YR_TOT`) of the 11,050 WaterGAP watersheds (`BAS34S_ID`, the
 layer's watersheds; 10,337 with data) and each watershed's water consumption. Loading writes the method
 "AWARE 1.2 · Water scarcity · Annual, unspecified use" (m3 world eq. deprived). Its flows and their signs are those
 of the project's water use method with AWARE's world factor ±42.95 (EF 3.1: withdrawals positive, releases negative;
-ecoinvent's EF 3.1: water evaporated); of several such methods the one with the most of these flows, as two methods
-may count consumption on different flows and both together would count it twice. The normal factor is the world
-factor 42.95. A process with coordinates gets its watershed's factor (near Zurich 0.761 instead of 42.95). A country
+ecoinvent's EF 3.1: water evaporated); for each list of elementary flows, of several such methods the one with the
+most of the list's flows, as two methods may count consumption on different flows and both together would count it
+twice (a project with two ecoinvent versions has a method per list). The normal factor is the world factor 42.95. A
+process with coordinates gets its watershed's factor (near Zurich 0.761 instead of 42.95). A country
 gets the mean over its units weighted by consumption, a watershed's consumption shared among its units by area
 (Switzerland 1.71). The method takes its factors from the AWARE table alone: the JRC's EF 3.1 country factors do not
 apply to it. **Add the methods of the tables to this project** (Start) writes it into a project opened after loading.
 
-Without such a water use method (BAFU 2025 has only Ecological Scarcity 2021), the flows are found by name and
+A list without such a water use method (BAFU 2025 has only Ecological Scarcity 2021) has its flows found by name and
 compartment, as AWARE counts consumption: water withdrawn (resources) +1, water released to freshwater (rivers, lakes,
 groundwater, unspecified) -1, per m3; a flow in kilograms or litres counts per 1000 (BAFU 2025 releases plain "Water"
 in kilograms). Water released to the sea, sea and salt water, long-term releases and water to air (the evaporation is
@@ -252,7 +253,7 @@ for each of the layer's 50,626 units, built from each source's native map: by id
 keys (AWARE 2.0's basins and LC-IMPACT's water for human health by `BAS34S_ID`, land stress by WWF `eco_code`), else
 as the area-weighted mean of the source's cells or polygons in the unit on a 0.05° grid. With them come each method's
 global factor, its own factors per country (AWARE 2.0 also per ecoinvent region and part of a country: RER, RAS,
-US-TX, CN-SGCC …) and LC-IMPACT's toxicity per substance, compartment and sub-continental zone. Start → Add methods →
+US-TX, CN-SGCC …) and LC-IMPACT's toxicity per substance, compartment and sub-continental zone. Start → Impact methods →
 **Download open data …** downloads the zip (checked by its SHA-256), or **Factors by spatial unit (CSV) …** loads your
 own copy (the zip is recognised). Three of its files are read, and of them only the 39 factor columns, the units'
 watershed and toxicity zone, the long-term toxicity and the global and country factors of these columns
@@ -361,8 +362,8 @@ malnutrition risk (Spain; Switzerland 1.9e-10 DALY/m³).
 ## GLAM toxicity: factors by freshwater type
 
 GLAM, the Global Impact Assessment Method of the UNEP Life Cycle Initiative (beta 1.1, Zenodo record 20630461, 24 June
-2026, CC BY 4.0), publishes a public and a researcher workbook per impact category. Start → **Add methods → GLAM
-toxicity (Excel) …** reads them and writes the methods (a few minutes per file; several files at once):
+2026, CC BY 4.0), publishes a public and a researcher workbook per impact category. Start → **Impact methods → GLAM
+(Excel) …** reads them and writes the methods (a few minutes per file; several files at once):
 
 - **The public workbooks** ("GLAM_HH_Human_Toxicity.xlsx", "GLAM_EQ_FW_Ecotoxicity.xlsx") become Brightway methods
   of the open project, family "GLAM": human toxicity midpoint (cancer, non-cancer general, non-cancer reproductive and
@@ -496,8 +497,9 @@ without factors by location has no R, and every number stays exactly what it was
 
 - **Result, Contributions, by location**: the impact by the location of the activities that cause it (their direct
   emissions and resource uses), with share, number of activities, and with factors by location what they change there
-  and how the factor was found (factor of the location, of the country, average of the countries by production volume
-  or weighted equally, normal factor). The rows add up to the score. Also in the Excel and CSV export.
+  and how the factor was found (factor of the location, of the country, average of the countries by production volume,
+  by the industry's output in EXIOBASE, by GDP or weighted equally, normal factor). The rows add up to the score. Also
+  in the Excel and CSV export.
 - **Switch**: "Apply factors by location" above the result, shown when the method has such factors. On by default;
   it applies to all calculations (registry key `regional`).
 - **Chip** "with factors by location" next to the score: how many activities use the factor of their location and by
@@ -511,9 +513,12 @@ without factors by location has no R, and every number stays exactly what it was
   "factor of the unit at the point", "area mean of the units" or "factor of the freshwater type".
 - **Data sheet of a model process**: the location from the list, **On the map …** (the point, the unit there and its
   ids), and the freshwater type (GLAM).
-- **Start → Add methods → GLAM toxicity (Excel) …**: the GLAM workbooks, with the methods they gave.
-- **Start → Add methods → Factors by spatial unit (CSV) …**: the PM table of Oberschelp et al., the site data zip or a
-  table of your own, with **remove**.
+- **Method choice**: the methods written from data by place (tables by spatial unit, GLAM) form the section
+  "Regionalized methods"; a symbol at each method gives the resolution of its factors (🌐 global, 🏳 by country, 🗺 by
+  spatial unit), shown as a chip in the result (`regional.resolution`).
+- **Start → Impact methods → GLAM (Excel) …**: the GLAM workbooks, with the methods they gave.
+- **Start → Impact methods → Factors by spatial unit (CSV) …**: the PM table of Oberschelp et al., the site data zip or
+  a table of your own, with **remove**.
 
 ## Validation
 

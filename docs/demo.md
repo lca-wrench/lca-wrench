@@ -12,7 +12,7 @@ A short tour with the free BAFU 2025 data.
 5. Under "Calculate", open the example's calculation setup (per kilometre), a setup with several products and methods. "Cross-check
    with bw2calc" recalculates with plain bw2calc and shows the largest deviation.
 6. Click a number in the table to open the result: "Contributions" by activity or flow; "Supply chain", where a click
-   on a process lets the tree start there, one level down (the path above the tree leads back); "Climate over time"
+   on a process lets the tree start there, a step down (the path above the tree leads back); "Climate over time"
    (the e-bike's greenhouse gases year by year; a timing for an input, say the electricity over ten years, is set in
    the data sheet's column "Timing"); "Sankey" and "Inventory" (with the factor status of each flow, filter and CSV).
 7. Under "Calculate", "Run uncertainty analysis" gives box plots and a matrix "A better than B" for the products of the

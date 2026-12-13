@@ -1,6 +1,6 @@
 """Open data for regionalized impact assessment, downloaded on request from where it is published.
 
-LCA Wrench bundles none of it. Start → Add methods → **Download open data …** lists the sources a regionalized
+LCA Wrench bundles none of it. Start → Impact methods → **Download open data …** lists the sources a regionalized
 assessment can use. These are downloaded from where they are published when the user asks, one by one or all missing
 ones in turn ("Download all", the layer first), each file checked against the size and checksum published with it
 (AWARE 1.2: those of the file WULCA serves), and loaded as a file the user chose would be:

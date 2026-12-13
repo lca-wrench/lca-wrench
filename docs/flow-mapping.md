@@ -1,6 +1,6 @@
 # Methods across lists of elementary flows (flow mapping)
 
-A project can hold data on two lists of elementary flows: ecoinvent's (`biosphere3`, also EXIOBASE as imported here) and
+A project can hold data on two lists of elementary flows: ecoinvent's (`biosphere3`, also EXIOBASE imported onto it) and
 the EF 3.1 reference list (BAFU 2026 through sentier-brightway, `ef-3.1-biosphere`). Each method is implemented on one
 list: the methods ecoinvent ships on `biosphere3`, sentier's EF 3.1 on `ef-3.1-biosphere`. On a product of the other
 list such a method finds no factor and gives 0, which looks like a result. In a project with ecoinvent 3.12 (with its
@@ -19,7 +19,9 @@ on `ef-3.1-biosphere` only, so no method covered a BAFU and an ecoinvent product
   other: an EF flow takes the mean factor of the ecoinvent flows matched to it, an ecoinvent flow the factor of its EF
   flow. Only flows of a list the method has no factor on at all are filled, so its own factors (and zeros) stay. The
   mapping is applied in the calculation (engine, cross-check with bw2calc, Monte Carlo and sensitivity) and never
-  written into the project. It is on by default; the switch is in Compare and applies to all calculations.
+  written into the project. It is on by default; the switch is in Compare and applies to all calculations. At their
+  import, EXIOBASE's emissions and REX's blue water and land reach the EF 3.1 list through the same mapping
+  ([data.md](data.md)).
 
 ## A list with ecoinvent's names but codes of its own (BAFU 2025)
 
@@ -36,21 +38,23 @@ the calculation does not fill methods through it.
 ## Only where it holds
 
 EF 3.1 is implemented on both lists in such a project, so each direction was checked against the native implementation
-(ratio mapped / native, 7 BAFU and 8 ecoinvent products: electricity, cement, steel, transport, heat, tap water,
-wheat, polyethylene):
+on electricity, cement, steel, transport, heat, tap water, wheat and polyethylene. The table gives the ratio mapped /
+native for ecoinvent's methods on 7 BAFU products. The other direction, EF methods on ecoinvent's flows, was checked the
+same way on 8 ecoinvent products. Those ratios are results on ecoinvent data and are not published; "Filled" takes both
+directions into account:
 
-| Kind of impact | ecoinvent methods on EF flows (BAFU) | EF methods on ecoinvent flows | Filled |
-|---|---|---|---|
-| Climate change (also fossil, biogenic, land use) | 1.00 | 1.00 (land use 1.00–1.03) | yes |
-| Acidification, eutrophication (freshwater, terrestrial), photochemical ozone, land use | 1.00 | 1.00 | yes |
-| Eutrophication marine | 0.97–1.00 | 1.00–1.21 | yes |
-| Ionising radiation | 0.96–0.99 | 1.00 | yes |
-| Ozone depletion | 0.32–0.93 | 1.00–1.05 | only EF → ecoinvent |
-| Mineral resources | 1.00 | 0.34–1.00 | only ecoinvent → EF |
-| Particulate matter | 0.77–0.98 | 0.85–0.94 | no |
-| Toxicity | 0.08–0.98 | 0.75–3.1 | no |
-| Water use | 0.00–0.28 | 0.98–298 | no |
-| Energy resources (kg against MJ) | 0 | 0 | no |
+| Kind of impact | ecoinvent methods on EF flows (BAFU) | Filled |
+|---|---|---|
+| Climate change (also fossil, biogenic, land use) | 1.00 | yes |
+| Acidification, eutrophication (freshwater, terrestrial), photochemical ozone, land use | 1.00 | yes |
+| Eutrophication marine | 0.97–1.00 | yes |
+| Ionising radiation | 0.96–0.99 | yes |
+| Ozone depletion | 0.32–0.93 | only EF → ecoinvent |
+| Mineral resources | 1.00 | only ecoinvent → EF |
+| Particulate matter | 0.77–0.98 | no |
+| Toxicity | 0.08–0.98 | no |
+| Water use | 0.00–0.28 | no |
+| Energy resources (kg against MJ) | 0 | no |
 
 The kind of impact is the topic of the category (`overview.topic`), so the rule applies to every method family (ReCiPe,
 IPCC, Ecological Scarcity and so on); single scores and endpoints that add up several kinds are never filled. On real
