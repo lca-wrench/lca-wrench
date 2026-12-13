@@ -1,6 +1,6 @@
 # Methods across lists of elementary flows (flow mapping)
 
-A project can hold data on two lists of elementary flows: ecoinvent's (`biosphere3`, also EXIOBASE as imported here) and
+A project can hold data on two lists of elementary flows: ecoinvent's (`biosphere3`, also EXIOBASE imported onto it) and
 the EF 3.1 reference list (BAFU 2026 through sentier-brightway, `ef-3.1-biosphere`). Each method is implemented on one
 list: the methods ecoinvent ships on `biosphere3`, sentier's EF 3.1 on `ef-3.1-biosphere`. On a product of the other
 list such a method finds no factor and gives 0, which looks like a result. In a project with ecoinvent 3.12 (with its
@@ -19,7 +19,9 @@ on `ef-3.1-biosphere` only, so no method covered a BAFU and an ecoinvent product
   other: an EF flow takes the mean factor of the ecoinvent flows matched to it, an ecoinvent flow the factor of its EF
   flow. Only flows of a list the method has no factor on at all are filled, so its own factors (and zeros) stay. The
   mapping is applied in the calculation (engine, cross-check with bw2calc, Monte Carlo and sensitivity) and never
-  written into the project. It is on by default; the switch is in Compare and applies to all calculations.
+  written into the project. It is on by default; the switch is in Compare and applies to all calculations. At their
+  import, EXIOBASE's emissions and REX's blue water and land reach the EF 3.1 list through the same mapping
+  ([data.md](data.md)).
 
 ## A list with ecoinvent's names but codes of its own (BAFU 2025)
 
