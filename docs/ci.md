@@ -21,7 +21,8 @@ On `ubuntu-latest`, `windows-latest` and `macos-latest`:
    **0.0970550 kg CO2-eq** with completed factors (relative tolerance 1e-5; the same values as
    `tests/test_completion.py` and [validation.md](validation.md)).
 5. **Lint and all tests** (`ruff`, `pytest`) on the packages of that installation, the browser tests in Chromium.
-   On macOS the browser tests run a second time in **WebKit**, the engine of Safari.
+   On macOS the browser tests run a second time in **WebKit**, the engine of Safari. The test tools come from
+   `requirements-dev.txt`, with ruff pinned (0.17.7): a new ruff release cannot fail Lint on unchanged code.
 6. **Update from the last release** (second job): the package of the last published release is installed (on Linux:
    v0.1.0 had no Linux package, so its app with today's Linux scripts), it sets up its data and must give the known
    result; then the package of this commit is installed over it, as the README of each package describes, and must
@@ -38,9 +39,14 @@ The run keeps for 14 days, as artifacts of the run:
   installation (`installation-log.txt`), of the app (`lca-wrench.log`) and of its start (`ci-server.log`).
 - `update-failure-<system>`: the logs of the update test.
 
+A macOS job can also end as "cancelled" after about 15 minutes without having started: "The job was not acquired
+by Runner of type hosted even after multiple attempts" (GitHub's notice: capacity constraints of its macOS arm64
+runners). That is no result of LCA Wrench. Re-run only the failed jobs, on the run's page ("Re-run failed jobs") or with
+`gh run rerun <run id> --failed`; the jobs that passed keep their result.
+
 ## Time and caches
 
-Expected per system: about 5 minutes for the installation, 15 to 20 for the tests (Windows is the slowest), 5 for the
+Expected per system: 1 to 2 minutes to install, 18 to 27 for the tests (on macOS 6 more for WebKit), 1 to 2 for the
 update test. Kept between runs: the Brightway folder with the BAFU data (per system, renewed when `setup_daten.py` or
 `requirements-lock.txt` change), the downloads of the test tools, and the Playwright browsers. The installation itself
 always downloads afresh, as on a user's computer.

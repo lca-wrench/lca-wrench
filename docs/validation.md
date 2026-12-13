@@ -40,6 +40,10 @@ in B. Versions besides bw2data: bw2calc 2.5.0, numpy 2.5.4, scipy 1.18.1, Python
 > input-free activities, as REX's do); the BAFU data does not take it, and the values on 18798a8 are those of 4a471b7
 > in every case. `tests/test_engine.py` checks `LeafLU` against SuperLU. If the release commit changes the calculation
 > after them, rerun `scripts/validate.py --output validation-report.md` on it (a minute or two) and replace the rows.
+> `main` at 20c0653 (#7 and #9 merged) leaves the static calculation of 18798a8 as it is: since then `engine.py`,
+> `analysis.py` and `service.py` gained only the climate over time (a calculation of its own), the supply chain
+> tree started at a process further down and the check for changes from outside; the lock only added
+> dynamic_characterization and the packages it needs.
 > (0.1.1 was not released; its Mac run was reported as passing, but its report never came in.)
 
 ### Largest relative gap per case

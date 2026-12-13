@@ -22,13 +22,16 @@ background job. Above 2,000 iterations the single draws are not sent to the page
   with σ = √(ln² U_b + Σ ln² U_i) / 2, with the Activity Browser's factors U_i per score (`models.PEDIGREE`). The scores
   and U_b are stored with the exchange (`pedigree`); the editor shows the GSD² while they change and, for ecoinvent
   data, which keep only the scores, works out U_b from σ. Typing a GSD² instead drops the scores. When an amount
-  changes, its distribution moves along with the same relative spread.
+  changes, its distribution moves along with the same relative spread; set to 0, it loses its distribution (undo
+  brings it back).
 - **Technique:** background job with progress bar, split over up to 8 processes (`lca_wrench/montecarlo.py`; seed +
-  index of the process; the same seed and the same number of cores give the same result). One LU factorization per
-  iteration (symmetric mode, with residual check and fallback), then one solve per product.
-- **Tests:** `tests/test_montecarlo.py` compares each iteration with a plain bw2calc loop with the same seed, also for an
-  own model; coupling (double amount gives exactly double result in every iteration), statistics against numpy,
-  reproducibility across processes.
+  index of the process, and from it a seed of its own for each resource group of the matrices, so that separate
+  databases draw independently while the values the products share stay common; the same seed and the same number
+  of cores give the same result). One LU factorization per iteration (symmetric mode, with residual check and
+  fallback), then one solve per product.
+- **Tests:** `tests/test_montecarlo.py` compares each iteration with a plain bw2calc loop with the same seeds, also
+  for an own model; coupling (double amount gives exactly double result in every iteration), statistics against
+  numpy, reproducibility across processes, two models in separate databases drawing independently.
 - Your own models are processed at the start of the job (bw2data `process()`); changes during the run no longer affect
   that run.
 
