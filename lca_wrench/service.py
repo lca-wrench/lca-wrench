@@ -18,6 +18,7 @@ from __future__ import annotations
 import gc
 import json
 import logging
+import os
 import pickle
 import re
 import shutil
@@ -1413,9 +1414,11 @@ def sensitivity_start(fu: dict, method: tuple, n: int = 300, seed: int | None = 
 # Another program can change the project while the app is open. Brightway writes every change to
 # lci/databases.db and the database list (databases.json, with a "modified" time per database), so
 # those files are compared before every request. Our own writes are acknowledged after each request.
+# A method's write ends with the method list (methods.json); its factors are in files of its own.
 
 _WATCHED = ("lci/databases.db", "lci/databases.db-wal", "databases.json", "methods.json", "setups.pickle")
-_known: dict[str, dict] = {}  # project -> {"stamp", "mods", "roles"}
+_METHOD_LIST = _WATCHED.index("methods.json")
+_known: dict[str, dict] = {}  # project -> {"stamp", "mods", "roles", "methods"}
 EXTERNAL: dict = {"count": 0, "what": []}
 
 
@@ -1430,14 +1433,60 @@ def _stamp() -> tuple:
     return tuple(out)
 
 
-def _snapshot(stamp: tuple | None = None) -> dict:
+def _snapshot(stamp: tuple | None = None, known: dict | None = None) -> dict:
     """What this process holds of the project, with the stamp of the files it belongs to. The stamp is taken before
     the files are read (sync_external) or our writes are counted (acknowledge): a write by another program after it
     changes the files again, and the next check reloads. Taken after, such a write counted as known, and was never
     read: Brightway writes a database in steps (the list, its rows, the list again when processed), and a model
-    written from outside stayed a background database until the app was restarted."""
-    return {"stamp": _stamp() if stamp is None else stamp,
-            "mods": {n: str(m.get("modified")) for n, m in bd.databases.items()}, "roles": dict(models.roles())}
+    written from outside stayed a background database until the app was restarted.
+
+    The methods' marks (_method_marks) are taken again only when the method list changed since `known`: the check
+    after each request stays a comparison of a few file times."""
+    stamp = _stamp() if stamp is None else stamp
+    same = known is not None and "methods" in known and known["stamp"][_METHOD_LIST] == stamp[_METHOD_LIST]
+    return {"stamp": stamp, "mods": {n: str(m.get("modified")) for n, m in bd.databases.items()},
+            "roles": dict(models.roles()), "methods": known["methods"] if same else _method_marks()}
+
+
+def _file_times(folder: Path) -> dict[str, tuple]:
+    """Time and size of each file in a folder, from one listing (on Windows without a call per file)."""
+    out = {}
+    try:
+        with os.scandir(folder) as entries:
+            for e in entries:
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                out[e.name] = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        pass
+    return out
+
+
+def _method_marks() -> dict:
+    """Per method what shows that its factors changed: its entry in methods.json, and time and size of its rows
+    (intermediate/, replaced in one step) and of the matrix bw2calc reads (processed/). Brightway keeps no time of
+    change for a method, and factors changed with as many rows as before leave its entry as it was."""
+    base = Path(bd.projects.dir)
+    rows, matrices = _file_times(base / "intermediate"), _file_times(base / "processed")
+    out = {}
+    for m, meta in bd.methods.items():
+        mm = bd.Method(m)
+        out[m] = (json.dumps(meta, sort_keys=True, default=str), rows.get(mm.filename + ".pickle"),
+                  matrices.get(mm.filename_processed()))
+    return out
+
+
+def _forget_changed_methods(known: dict | None, snap: dict) -> None:
+    """Drop what the calculation keeps of each method whose marks differ between two snapshots (method_editor.forget:
+    the factorized backgrounds stay). The calculation caches a method by its name, so a method another program
+    changed (the Activity Browser, a script) kept its old factors until the app was restarted. Our own writes are
+    dropped once more: little to do again, and a write by another program in the same moment is not taken for ours."""
+    if known is None or known.get("methods") is snap["methods"]:
+        return
+    old, new = known.get("methods") or {}, snap["methods"]
+    method_editor.forget(*(m for m in set(old) | set(new) if old.get(m) != new.get(m)))
 
 
 def _held(lst) -> bool:
@@ -1461,7 +1510,9 @@ def acknowledge() -> None:
     stamp = _stamp()  # before the lists are compared: a write after them is seen at the next check
     if known is not None and stamp != known["stamp"] and not (_held(bd.databases) and _held(bd.methods)):
         return
-    _known[bd.projects.current] = _snapshot(stamp)
+    snap = _snapshot(stamp, known)
+    _forget_changed_methods(known, snap)
+    _known[bd.projects.current] = snap
 
 
 def sync_external() -> bool:
@@ -1485,7 +1536,7 @@ def sync_external() -> bool:
         return True
     bd.projects.set_current(project, update=False)  # re-reads databases, methods and setups from disk
     engine.bump_foreground(project)
-    snap = _snapshot(stamp)
+    snap = _snapshot(stamp, known)
     changed = sorted(n for n in set(known["mods"]) | set(snap["mods"]) if known["mods"].get(n) != snap["mods"].get(n))
     role = lambda n: snap["roles"].get(n) or known["roles"].get(n)  # noqa: E731
     in_use = engine.backgrounds_in_use(project)
@@ -1496,7 +1547,8 @@ def sync_external() -> bool:
         reg = registry.load()
         if reg.get("journal", {}).pop(project, None) is not None:  # old undo steps could overwrite the outside change
             registry.save(reg)
-    _known[project] = _snapshot(stamp)
+    _forget_changed_methods(known, snap)  # a method changed from outside: calculated with its new factors
+    _known[project] = _snapshot(stamp, snap)
     EXTERNAL["count"] += 1
     EXTERNAL["what"] = changed
     return True

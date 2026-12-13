@@ -14,8 +14,9 @@
   ecoinvent's "total", else the sum of the categories.
 
 Methods are found by their names in the usual spellings (sentier, ecoinvent, the BAFU template, with or without
-long-term emissions); a set names the categories it could not find. All numbers come from one inventory of the
-product, characterized with each method: the same results as calculating each method on its own.
+long-term emissions); a set names the categories it could not find. All numbers come from one supply of the product,
+characterized with each method as its result is (factors mapped or completed, and by location, included): the same
+results as calculating each method on its own.
 
 A method implemented on another list of elementary flows than the product's (sentier's EF 3.1 on an ecoinvent
 product) gives 0 where the flow mapping does not fill it (between ecoinvent and EF 3.1: toxicity, particulate matter,
@@ -227,12 +228,15 @@ def coverage(s: dict, lists: set[str]) -> str:
 
 
 def compute(S, demand: dict[int, float], s: dict, weighting: str | None = None) -> dict:
-    """The single score of `demand` in system S, with its parts. One inventory, characterized per method."""
-    g = S.inventory(S.supply(demand))
+    """The single score of `demand` in system S, with its parts. One supply, characterized per method."""
+    x = S.supply(demand)
+    g = S.inventory(x)
     lists = flow_lists(S, g)
 
     def h(method) -> float:
-        return float(S.cvec(tuple(method)) @ g)
+        # as a category's result (analysis.contributions): the direct impacts of every activity, with the method's own
+        # factors, those mapped or completed, and the factors by location (regional.py), which c . g leaves out
+        return float((S.direct(tuple(method)) * x).sum())
 
     def cov(method) -> str:
         return _cover(method, lists)

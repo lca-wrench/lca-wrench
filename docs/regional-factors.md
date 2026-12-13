@@ -468,8 +468,9 @@ A code that is not in the table is "unknown" and keeps the normal factor.
 
 ## Where it applies
 
-Everywhere the engine calculates: scores, unit scores, contributions by activity and by flow, the supply chain tree
-and Sankey, the comparison of products, calculation setups, the data sheet of an activity (its emissions with the
+Everywhere the engine calculates: scores, unit scores, single scores (each part is its category's result),
+contributions by activity and by flow, the supply chain tree and Sankey, the comparison of products, calculation
+setups, the data sheet of an activity (its emissions with the
 factors of its location), "Why different?", the comparison of versions (a dataset that moved to another place shows
 the change of its factor as part of its contribution), "Other database" (on this side the factor each flow gets on
 average over the model's processes; on the other side the model's own emissions get the factors by location of the

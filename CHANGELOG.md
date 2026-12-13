@@ -160,6 +160,14 @@ where completed factors no longer apply (see Changed).
   counted as a credit on the other side; the amount now changes its sign. Direct emissions are matched in the flow
   list of the other database (in a project with BAFU and ecoinvent each flow found itself before, and an ecoinvent
   method valued it with 0), with the unit converted.
+- **Single scores with factors by location**: each part of a single score is now its category's result. The single
+  score characterized the inventory with the normal factors only, so with factors by location (EF 3.1's country
+  factors from the JRC's workbook, a process's place on the map …) a part such as EF 3.1's water use differed from the
+  water use result, and the single score with it.
+- **A method changed by another program** (the Activity Browser, a script calling `bd.Method(...).write`) was
+  calculated with its old factors until LCA Wrench was restarted, as the calculation keeps a method's factors and unit
+  scores by its name. The check for changes from outside now compares each method's entry in `methods.json` and its
+  files, and drops what is cached of a method that changed; the background matrix stays.
 
 ### Security
 
