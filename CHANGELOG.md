@@ -31,7 +31,7 @@ Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are par
 random draws, so uncertain values in separate models were perfectly correlated, and comparing two alternatives
 ("A better than B") was wrong. Deterministic results (scores, contributions, inventories) are unchanged, except
 where completed factors no longer apply (see Changed) and where a fix says so (see Fixes: EXIOBASE on EF 3.1 flows,
-"Other database").
+"Other database", common methods on BAFU 2025 and 2026).
 
 ### New
 
@@ -145,9 +145,26 @@ where completed factors no longer apply (see Changed) and where a fix says so (s
 - Start page: "Add a database …" is one button, as large and green as "Apply" above it, instead of five small ones;
   the source (ecoinvent, BAFU 2026, a premise scenario, EXIOBASE or REX) is chosen in the dialog.
 - Result: the tab "Supply chain" comes right after "Contributions", before "Map".
+- **Tour**: 17 steps instead of 10. New: getting impact methods (the common methods, the open data for regionalized
+  methods and the method editor), a process's place on the map, uncertainty and sensitivity (pointing at the
+  uncertainty card of a setup), the result by location, all categories and single scores, the climate over time, and
+  comparing (across projects, background databases and scenarios, with "Why different?", "Versions" and "Other
+  database"). The databases step names the imports (BAFU 2026, ecoinvent, premise, EXIOBASE, REX).
 
 ### Fixes
 
+- **Common methods on BAFU 2025** (found by name): water emitted to air in kg took the factor per m3 and counted 1000
+  times (EF water use of the Swiss electricity mix 15.7 instead of 0.0157 m3 world eq.), and radionuclides in Bq took
+  the factor per kBq. The units are now compared, ecoinvent's from its elementary flows 3.9 as bw2io ships them; water
+  in kg and activity in Bq take a thousandth of the factor, natural gas in Nm3 that per Sm3 (as ecoinvent's table of
+  version 2 to 3 flows does), other units that differ none (listed with the method). Natural gas, hard coal, mine gas,
+  sand, clay and several water flows had no factor: BAFU's names are now also read without a unit or a region at the
+  end ("Gas, natural/m3", "Water, RER") and five short names in ecoinvent 3's ("Coal, hard"). Cumulative energy demand
+  of heat from natural gas: 1.25 MJ per MJ instead of 0.056. Methods written before keep the old factors until written
+  again. GLAM's methods, which find BAFU 2025's flows the same way, can now reach 22 more of them (1559 of 2678).
+- **Common methods on BAFU 2026**: the final repositories for radioactive waste (EF 3.1 under "land use", ecoinvent a
+  resource) had no factor in Ecological Scarcity 2021 and EDIP 2003; the Swiss electricity mix now has 497 UBP/kWh
+  instead of 270 (KBOB: 515).
 - **Monte Carlo**: each resource group draws with its own seed, derived reproducibly from the run seed. Separate models
   are now independent; values both share (the background) stay common to them.
 - **Windows**: deleting a project or a background database failed with "WinError 32" because the calculation cache
@@ -213,6 +230,13 @@ where completed factors no longer apply (see Changed) and where a fix says so (s
 - Faster factorization of matrices with many columns without inputs (REX's processes by origin country): they are
   solved apart, exactly (REX 2015 with 4 million such inputs: 23 s instead of over 44 s).
 - Documentation: validation results per platform, what the CI checks, a release checklist, and how to update.
+- Documentation: [docs/validation.md](docs/validation.md) checks factors, normalization and weighting against their
+  publications (IPCC AR6, RIVM's ReCiPe report, EPS 2020d, FOEN's Ecological Scarcity 2021, the JRC's EF 3.1 package)
+  and results against the KBOB list of Swiss construction data; the defects it found are fixed (see Fixes). It also
+  compares results with five published studies (IPCC AR5's electricity ranges, IEA PVPS rooftop PV, PSI's cars for
+  FOEN, Agroscope and Poore & Nemecek for crops, Dai et al. for Li-ion batteries) and names data errors in five BAFU
+  datasets: tunnel strawberries (18 to 126 kg of polyethylene incinerated per kg of strawberries) and Swiss heated
+  tomatoes (2.7 kg of steel and 1.7 kg of polypropylene per kg of tomatoes).
 - Development: ruff is pinned to 0.17.7 (`requirements-dev.txt`, `pyproject.toml`), so a new ruff release with new
   checks no longer fails the CI on unchanged code.
 

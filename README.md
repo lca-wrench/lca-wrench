@@ -65,7 +65,7 @@ Options: `python -m lca_wrench --port 8790 --no-browser`. `./start.sh` still wor
 
 | Feature | What it does |
 |---|---|
-| Start | Project selection, [a diagram of how LCA Wrench is organized](docs/features.md#start-how-lca-wrench-is-organized), databases by role (background, own models, biosphere flows), with many [the ones used last first](docs/features.md#start-the-databases-and-methods-used-last), example model with one click, guided tour |
+| Start | Project selection, [a diagram of how LCA Wrench is organized](docs/features.md#start-how-lca-wrench-is-organized), databases by role (background, own models, biosphere flows), with many [the ones used last first](docs/features.md#start-the-databases-and-methods-used-last), example model with one click, [guided tour](docs/features.md#start-the-guided-tour) of 17 steps |
 | Data | Search across all databases (typo-tolerant; filters for unit group and location), data sheet with description, share of each input in the impact, uncertainty, copy of an activity into your own model |
 | Model | Own models (databases) and activities, inputs and emissions, amounts as numbers or formulas, credits, [waste treatments with their sign](docs/features.md#waste-treatments-the-sign), undo for every step, history, [moving a model to another region](docs/features.md#moving-a-model-to-another-region); a model made in the Activity Browser is read-only and [copied as an own model](docs/features.md#models-made-elsewhere-read-only-and-a-copy) with one click |
 | Several products | Processes with several products as the Activity Browser 3 stores them: allocation in equal parts, by a product property (mass, price …) or by hand, every allocation compared side by side ([docs](docs/features.md#several-products-and-allocation)) |
@@ -114,6 +114,15 @@ with the independent solver to within 6e-8, a gap that comes from Brightway stor
 (float32). The test suite checks the engine against bw2calc on every change. Details, conditions and tolerances:
 [docs/validation.md](docs/validation.md).
 
+The same document checks the data against publications: characterization factors against IPCC AR6, RIVM's ReCiPe
+report, EPS 2020d and FOEN's Ecological Scarcity 2021, EF 3.1 normalization and weighting against the JRC's package
+(all identical or within 2.1e-6, except three factors listed there), and results against the KBOB list of Swiss
+construction data (BAFU 2025 with BAFU's own method: concrete and both boilers within 1 %). Results are also compared
+with five published studies on electricity, PV, cars, crops and Li-ion batteries. Most results lie within the
+published ranges or near the source's own values; the gaps are named there, and five BAFU datasets have data errors
+(tunnel strawberries and Swiss heated tomatoes, see
+[docs/validation.md](docs/validation.md#data-errors-the-studies-revealed)).
+
 **Note on BAFU 2025 and Ecological Scarcity 2021.** The methods in the Brightway template carry most factors only on
 flows without sub-compartment, so emissions into sub-compartments count as zero (1 kWh Swiss low-voltage electricity:
 0.0142 kg CO2-eq). LCA Wrench completes these factors at calculation time and marks the result (same example:
@@ -136,6 +145,9 @@ flows without sub-compartment, so emissions into sub-compartments count as zero 
   Circular Footprint Formula.
 - The climate method derived from ecological scarcity (BAFU 2025) is not a standalone IPCC method; see
   [docs/data.md](docs/data.md).
+- Common methods written into a project (Start → Impact methods): ecoinvent's Ecological Scarcity 2021 gives Swiss
+  managed forest the factor of forests in general (FOEN: none), so on BAFU 2026 Swiss wood comes out 18 to 23 times
+  KBOB's value. See [docs/validation.md](docs/validation.md#results-against-the-kbob-list).
 - The Activity Browser and LCA Wrench working on the same project at the same time can overwrite each other's entries;
   close one of them first.
 

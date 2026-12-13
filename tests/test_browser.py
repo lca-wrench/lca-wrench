@@ -108,17 +108,21 @@ def page(server, request):
 
 
 def test_01_start_and_tour(page):
-    # the first-run tour opens by itself; walk through all 14 steps, with regionalization, the map and the climate
-    # over time among them
+    # the first-run tour opens by itself; walk through all 17 steps, with methods, the map, uncertainty, single
+    # scores, the climate over time and comparing among them
     tour = page.locator("#tourCard")
-    expect(tour).to_contain_text("1 / 14")
-    expect(tour).to_contain_text("in 14 kurzen Schritten")
+    expect(tour).to_contain_text("1 / 17")
+    expect(tour).to_contain_text("in 17 kurzen Schritten")
     titles = [tour.locator("h3").inner_text()]
-    for n in range(2, 15):
+    pointed = {"Wirkungsmethoden dazuholen", "Unsicherheit und Sensitivität", "Alle Kategorien und Einzelwert", "Vergleichen"}
+    for n in range(2, 18):
         page.click("[data-tour=next]")
-        expect(tour).to_contain_text(f"{n} / 14", timeout=30_000)  # a step can wait for the app (slow PCs)
+        expect(tour).to_contain_text(f"{n} / 17", timeout=30_000)  # a step can wait for the app (slow PCs)
         titles.append(tour.locator("h3").inner_text())
-    assert {"Regionalisierte Methoden", "Ort auf der Karte", "Ergebnis nach Ort", "Klima über Zeit"} <= set(titles), titles
+        if titles[-1] in pointed:  # these point at something on the screen (undo has nothing to point at yet)
+            expect(page.locator("#tourSpot")).to_be_visible()
+    assert {"Wirkungsmethoden dazuholen", "Ort auf der Karte", "Ergebnis nach Ort", "Unsicherheit und Sensitivität",
+            "Alle Kategorien und Einzelwert", "Klima über Zeit", "Vergleichen"} <= set(titles), titles
     page.click("[data-tour=skip]")
     expect(tour).to_have_count(0)
     expect(page.locator("#methSel")).to_contain_text("🌐")  # the resolution of the categories: global here
