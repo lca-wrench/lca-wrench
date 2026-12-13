@@ -9,7 +9,9 @@ themselves are untouched: the activities and exchanges in lci/databases.db, the 
 - backend "iotable" (EXIOBASE) when its exchanges live only in its processed datapackage, else "sqlite"
 - depends: the databases its exchanges come from (iotable: those of the rows of its matrices)
 - number, searchable, modified; sqlite databases are processed again (matrices, geocollections, processed)
-- LCA Wrench's tags: scenario for "<source> <model> <pathway> <year>" (premise), mrio for iotable
+- LCA Wrench's tags: scenario for "<source> <model> <pathway> <year>" (premise), mrio for iotable, background data
+  with HESTIA's licence and citation for a database whose datasets all carry HESTIA's mark (hestia.MARK, written by
+  its import and by a move onto another background), whatever its name
 
 Lost are only descriptive fields such as "format". The broken file is kept as databases.json.broken-<time>.
 
@@ -24,6 +26,7 @@ import argparse
 import datetime
 import json
 import os
+import pickle
 import re
 import sqlite3
 import sys
@@ -102,6 +105,7 @@ def survey(folder: Path, project: str) -> dict[str, dict]:
                         db_of = dict(con.execute("SELECT id, database FROM activitydataset"))
                     info.update(backend="iotable", depends=sorted({db_of[i] for i in rows if i in db_of} - {name}))
             found[name] = info
+        marks = _marks(con, [n for n, i in found.items() if i["backend"] == "sqlite"])
     finally:
         con.close()
     try:
@@ -118,7 +122,35 @@ def survey(folder: Path, project: str) -> dict[str, dict]:
         elif m and m["source"] in found:
             info["lca_wrench"] = {"kind": "scenario", "scenario": {
                 "model": m["model"], "pathway": m["pathway"], "year": int(m["year"]), "source": m["source"]}}
+        elif name in marks:  # HESTIA (on BAFU 2026, linked or moved elsewhere): background data, with its credit
+            from .hestia import restored
+
+            meta = restored(name, marks[name])
+            info["lca_wrench"] = meta.pop("lca_wrench")
+            info["metadata"] = meta  # its licence, citation and what was changed
     return found
+
+
+def _marks(con: sqlite3.Connection, names: list[str]) -> dict[str, dict]:
+    """The mark of background data LCA Wrench added (hestia.MARK), by database: only where every dataset carries the
+    same one, so a model with a dataset copied from HESTIA is no HESTIA."""
+    from .hestia import MARK
+
+    def mark(blob) -> dict | None:
+        try:
+            tag = pickle.loads(blob).get(MARK)  # the activity's data as bw2data stores them (its own project)
+        except Exception:  # noqa: BLE001 - not data bw2data wrote: no mark
+            return None
+        return tag if isinstance(tag, dict) and tag.get("background") else None
+
+    out = {}
+    for name in names:
+        first = con.execute("SELECT data FROM activitydataset WHERE database = ? LIMIT 1", (name,)).fetchone()
+        tag = mark(first[0]) if first else None
+        if tag and all(mark(b) == tag for (b,) in con.execute("SELECT data FROM activitydataset WHERE database = ?",
+                                                              (name,))):
+            out[name] = tag
+    return out
 
 
 def rebuild(project: str, write: bool = False, drop: tuple[str, ...] = (), out=print) -> dict[str, dict]:
@@ -147,7 +179,7 @@ def rebuild(project: str, write: bool = False, drop: tuple[str, ...] = (), out=p
     os.replace(listing, folder / f"databases.json.broken-{now:%Y%m%d-%H%M%S}")
     meta = {name: {"backend": info["backend"], "depends": info["depends"], "number": info["number"],
                    "searchable": True, "modified": now.isoformat(), "dirty": info["backend"] == "sqlite",
-                   **({"lca_wrench": info["lca_wrench"]} if "lca_wrench" in info else {})}
+                   **info.get("metadata", {}), **({"lca_wrench": info["lca_wrench"]} if "lca_wrench" in info else {})}
             for name, info in found.items()}
     for name in drop:  # registered for now, so bw2data removes it completely below
         meta[name]["dirty"] = False

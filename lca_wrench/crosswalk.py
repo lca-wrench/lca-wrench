@@ -48,7 +48,7 @@ from bw2data.backends.schema import ActivityDataset as AD
 from bw2data.backends.schema import ExchangeDataset as ED
 from scipy import sparse
 
-from . import engine, models, regional, regions, registry, sectors
+from . import backgrounds, engine, models, regional, regions, registry, sectors
 from .analysis import short_unit
 from .i18n import _
 from .versions import _node_attrs
@@ -575,7 +575,7 @@ def compare(node_id: int, amount: float, method: tuple, project: str, database: 
 
     node_id, method = int(node_id), tuple(method)
     cur = bd.projects.current
-    side_a = _demand(node_id, amount, method, system)
+    side_a = _demand(node_id, amount, method, system or _own_system(node_id))
     info = _node_attrs(side_a["ids"])
     finfo = _node_attrs(side_a["flow_ids"])
     extra = sectors.source_info(side_a["ids"])  # ISIC and price, for an input-output table on the other side
@@ -653,6 +653,14 @@ def compare(node_id: int, amount: float, method: tuple, project: str, database: 
             "counts": {"inputs": len(rows), "matched": sum(1 for r in rows if r["match"]),
                        "confirmed": sum(1 for r in rows if r["origin"] in ("user", "file", "same", "code", "exact") and r["match"]),
                        "unsure": sum(1 for r in rows if r["origin"] == "auto" and r["quality"] == "unsure")}}
+
+
+def _own_system(node_id: int) -> engine.System | None:
+    """A product of background data on top of another background (HESTIA on BAFU 2026) is compared as a model's is:
+    by what its database takes from the one below it, which is what a move relinks (relink.py). None for any other
+    product: the calculation's system."""
+    db = AD.select(AD.database).where(AD.id == node_id).scalar()
+    return models.system_with([db]) if db and backgrounds.on_top(db) else None
 
 
 def _target_background(database: str) -> engine.Background:

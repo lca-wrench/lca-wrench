@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **HESTIA's crops on BAFU 2026**: "Add a database → HESTIA" writes a prepared file of HESTIA's aggregated agri-food
+  data (CC BY 4.0; the release of 2026-04-30: 684 datasets of crops and processed crops by country, with their inputs
+  from BAFU 2026 and their emissions as EF 3.1 flows) into a project with BAFU 2026. Every link of the file is checked
+  against the project before anything is written, and a project without BAFU 2026 is refused with the reason; a failed
+  import removes what it wrote. The database counts as background data although it builds on BAFU 2026: read-only,
+  found by the search (also with BAFU 2026 alone chosen), part of the automatic choice, with BAFU 2026 below it however
+  it is chosen, and removable under Start. Its metadata carry HESTIA's licence and the citation the Registry of Open
+  Data on AWS asks for; `lca_wrench.repair` puts them back with the database's mark.
+- **HESTIA on another background**: "Other database" compares a HESTIA product by what HESTIA takes from BAFU 2026,
+  and "Move to this background" moves HESTIA as it moves a model, for example onto ecoinvent once its BAFU inputs are
+  reviewed there: the copy is background data on top of the target, with HESTIA's licence and citation; one undo
+  removes it.
+- **HESTIA linked to ecoinvent 3.13**: in a project with ecoinvent 3.13 cut-off, "Add a database → HESTIA" writes the
+  2026-04-30 file onto it by a link table LCA Wrench ships (codes only, no ecoinvent data): each BAFU input to the
+  ecoinvent dataset for the HESTIA dataset's country or region, emissions to ecoinvent's flows (670 of 730; the others,
+  substances ecoinvent's flow list lacks, are left out and counted). On-farm water counts as ecoinvent counts water:
+  60 % of the water taken evaporates, 40 % returns (an assumption, named in the dialog, the exchanges and the
+  database's `changes`). No BAFU 2026 needed.
+
 ## 0.2.0
 
 Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are part of this release.

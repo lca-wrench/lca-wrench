@@ -233,8 +233,10 @@ export function tCw() {
   ].filter(Boolean);
   const pctDiff = w.a.score ? w.difference / Math.abs(w.a.score) : 0;
   const exp = `/api/crosswalk/export?source_database=${encodeURIComponent(srcDb || '')}&target_database=${encodeURIComponent(w.b.database)}`;
-  // a product of an own model can be moved to the other database, if that is in this project
-  const movable = isModelDb(w.product.database), here = w.b.project === S.st.project;
+  // a product of an own model can be moved to the other database, if that is in this project; so can background data
+  // LCA Wrench added on top of another background (HESTIA on BAFU 2026), as a copy that is background data too
+  const onTop = (S.st.background?.options || []).some(o => o.name === w.product.database && o.movable);
+  const movable = isModelDb(w.product.database) || onTop, here = w.b.project === S.st.project;
   return intro + form + `<section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="justify-content:space-between;align-items:flex-end">
       <div><span class="eyebrow">${t('Hier')} · ${esc(srcDb || w.a.project)}</span><div class="kpi"><span class="big">${sci(w.a.score)}</span><span class="u">${esc(w.a.unit || '')}</span></div><span class="muted" style="font-size:12.5px">${esc(ml(w.a.method))}</span></div>
@@ -247,7 +249,7 @@ export function tCw() {
       ${good ? `<button class="btn small" data-act="cw-ok-all">${t('Gute Vorschläge bestätigen ({n})', { n: good })}</button>` : ''}
       <a class="btn small" href="${exp}" download>${t('Zuordnung exportieren (JSON)')}</a>
       <label class="btn small" style="cursor:pointer">${t('Zuordnung laden (JSON)')}<input type="file" id="cwFile" accept=".json,application/json" hidden></label>
-      ${movable ? `<button class="btn small" data-act="cw-move" ${here ? '' : 'disabled'} title="${t('Eine Kopie des Modells, deren Inputs aus dieser Datenbank kommen: sichere und bestätigte Zuordnungen. Das Original bleibt.')}">${t('Modell auf diesen Hintergrund verschieben …')}</button>` : ''}
+      ${movable ? `<button class="btn small" data-act="cw-move" ${here ? '' : 'disabled'} title="${onTop ? t('Eine Kopie der Datenbank, deren Inputs aus dieser Datenbank kommen: sichere und bestätigte Zuordnungen. Die Kopie zählt zu den Hintergrunddaten; das Original bleibt.') : t('Eine Kopie des Modells, deren Inputs aus dieser Datenbank kommen: sichere und bestätigte Zuordnungen. Das Original bleibt.')}">${onTop ? t('Datenbank auf diesen Hintergrund verschieben …') : t('Modell auf diesen Hintergrund verschieben …')}</button>` : ''}
     </div>
     ${movable && !here ? `<p class="muted" style="font-size:12.5px;margin:0">${t('Verschieben geht nur auf eine Hintergrund-Datenbank dieses Projekts: füge «{db}» unter Start bei «Datenbank hinzufügen» hinzu und vergleiche hier mit ihr.', { db: esc(w.b.database) })}</p>` : ''}
     <nav class="tabs" role="tablist" aria-label="${t('Ansicht des Vergleichs')}">${[['datasets', t('Zuordnung')], ['drivers', t('Grösste Unterschiede')]].map(([k, l]) => `<button role="tab" aria-selected="${(c.view || 'datasets') === k}" data-act="cw-view" data-k="${k}">${l}</button>`).join('')}</nav>
