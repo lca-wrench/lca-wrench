@@ -3,7 +3,8 @@
 ## How it calculates
 
 - **Background** (BAFU, ecoinvent …): self-contained databases. The matrix is loaded with bw2calc and LU-factorized
-  once; cumulative unit scores are cached per method.
+  once; cumulative unit scores are cached per method. Editing a method drops only what is cached of it
+  (`engine.forget_method`); the factorization stays.
 - **Foreground** (your own models): read directly from SQLite and solved separately, coupled through the unit scores of
   the background. Because the background never needs foreground products, the system is block-triangular and the
   result is exact:
@@ -19,7 +20,8 @@
   individual BAFU activities. Brightway stores matrix values as float32; bw2calc and LCA Wrench read the same stored
   values. Comparisons with bw2calc and an independent solver are in [validation.md](validation.md).
 - **Cross-check:** at the push of a button the app recalculates with plain bw2calc and shows the largest deviation,
-  relative to the sum of the contributions.
+  relative to the gross impact (the sum of the contributions' absolute values, so that credits and burdens that
+  cancel do not inflate it).
 - **Several background databases:** each calculation factorizes only the databases it uses. Databases that do not link
   to each other are solved block by block (`engine.BlockSolver`): sparse LU for process data, dense LU (LAPACK) for a
   dense input-output table, where it is much faster than a sparse one. EXIOBASE (9,800 sectors) needs about 0.8 GB for
@@ -31,8 +33,9 @@
 Result → Climate over time ([features.md](features.md#climate-over-time-dynamic-characterization)) needs the
 greenhouse gases year by year. Timing exists only in the foreground: each timed exchange of a model (delay d, spread
 over s years) is split into lagged parts, so that A_ff, A_bf and B_f become sums of matrices by lag, F_k, A_bf,k and
-B_f,k (lag 0 holds the untimed entries). With the demand in year 0, the activity of the models in year t, the
-purchases from the background and the emissions follow year by year:
+B_f,k (lag 0 holds the untimed entries and the first year's share of an exchange spread from delay 0). With the
+demand in year 0, the activity of the models in year t, the purchases from the background and the emissions follow
+year by year:
 
 ```text
 F_0 x_t = f_f δ_t − Σ_{k≥1} F_k x_{t−k}         activity of the models in year t
@@ -81,8 +84,11 @@ the synthetic matrices are rather pessimistic.
 "lokal": inputs mostly from nearby processes plus hubs; "zufall": inputs from any earlier process. These are the
 argument values of `bench_gross.py`.
 
-`fast_lu` (`engine.py`) chooses the ordering for symmetric patterns without pivot search. The result is checked
-(residual of two test systems after the usual refinement); otherwise the default factorization applies.
+`fast_lu` (`engine.py`) chooses the ordering for symmetric patterns without pivot search (`sparse_lu`). The result
+is checked (residual of two test systems after the usual refinement); otherwise the default factorization applies.
+Columns with a single entry (activities without inputs from the matrix, such as REX's processes by origin country)
+are solved apart, exactly (`LeafLU`), when the other columns take more than 10 % of the matrix's entries from their
+rows (`LEAF_SHARE`); the LU is then that of the matrix without them ([data.md](data.md)).
 
 After the one-time build, in the synthetic case with 25,000 products: unit scores of a method 0.3 to 0.5 s, result
 with contributions 0.15 s, Sankey 0.15 s, inventory 0.16 s; a change in your own model 20 ms (8,000 products).
@@ -110,11 +116,13 @@ profile). With 25,000 products expect over 30 minutes and 4 GB of memory.
 ## Changes from outside
 
 If another program (Activity Browser, a script) changes the open project, the app notices and reloads. Before every
-request the local web process compares size and modification time of `lci/databases.db`, `databases.json`,
+request the local web process compares size and modification time of `lci/databases.db` (and `-wal`), `databases.json`,
 `methods.json` and `setups.pickle`; its own writes are recorded as known after each request. The interface polls every
 3 s (and when returning to the tab) and then shows "Another program changed the project. The view has been reloaded."
 On reload, Brightway's data state is read again from disk. If only one of your own models was affected (timestamp
 "modified" per database), the expensive background matrix stays in memory; for a changed or new background database it
 is rebuilt. The undo history is cleared when a model was changed from outside, so that an old step does not overwrite
-the foreign change. Open: if another program writes exactly during a running request, this is only detected at the next
-change. Tested in `tests/test_external.py` and in the browser.
+the foreign change. A write by another program while a request runs, or a database it writes in steps (the list, the
+rows, the list again when processed), is read at the next check: the stamp of the files is taken before they are read,
+and a list that cannot be read at that moment is not taken as the app's own write. Tested in `tests/test_external.py`
+and in the browser.

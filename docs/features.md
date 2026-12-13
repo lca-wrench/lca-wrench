@@ -386,10 +386,10 @@ search hit names its database.
 The head of the result has the method and the impact category next to the amount: choosing another one calculates the
 product again with it, on every tab (the choice at the top of the window does the same). Results are shown in
 scientific notation with three significant digits, as a spreadsheet writes them: 1.23E-04 is 1.23 × 10⁻⁴, and zero
-stays 0. This holds for scores and contributions, the map, all categories, single scores, Sankey and tree, inventory
-amounts and factors, "Why different?", versions and other databases, the result in the data sheet, the table of a
-calculation, the comparison and the Monte Carlo statistics. Counts, shares, weights, prices and the amount of the product stay as they are; the Excel
-and CSV exports keep every digit.
+stays 0. This holds for scores and contributions, the map, all categories, single scores, climate over time, Sankey and
+tree, inventory amounts and factors, "Why different?", versions and other databases, the result in the data sheet, the
+table of a calculation, the comparison and the Monte Carlo statistics. Counts, shares, weights, prices and the amount of
+the product stay as they are; the Excel and CSV exports keep every digit.
 
 ## Result: supply chain tree, a step down
 
@@ -501,8 +501,9 @@ the product, with an input 2 years after itself, has that input in year 52; a lo
 dies out (at most 1000 years). Background data have no timing: a background product counts with the greenhouse gases
 of its whole supply chain in the year it is bought.
 
-**The tab** asks for a climate method in kg CO2-eq (the static reference, by default the one of the result), a time
-horizon (1–500 years, default 100), a start year (the year of purchase, default this year) and the kind of horizon:
+**The tab** (there when the project has a climate method in kg CO2-eq) asks for such a method (the static reference,
+by default the one of the result), a time horizon (1–500 years, default 100), a start year (the year of purchase,
+default this year) and the kind of horizon:
 
 - **fixed end year**: every emission counts up to start year + horizon, so later emissions act for a shorter time and
   count less; emissions after the end year do not count;
@@ -619,7 +620,7 @@ ecoregion are loaded from a file: the PM health impacts of Oberschelp et al. (20
 name and compartment, withdrawals minus releases to freshwater; and on the EF 3.1 water use methods), the land use factors of Scherer et al. (2023) per ecoregion (the land use model of GLAM;
 four methods), or a table of your own keyed by BAS34S_ID or eco_code.
 
-**Open data for regionalized assessment**: Start → Add methods → Download open data … downloads the data on request
+**Open data for regionalized assessment**: Start → Impact methods → Download open data … downloads the data on request
 from where they are published (Zenodo, Mendeley Data, GitHub, WULCA), one by one or all missing ones in turn
 (**Download and load all missing**, the layer first), each file checked against its size and checksum, and loads it:
 the regionalization layer, PM per unit, land use per ecoregion (Scherer et al. 1.0.1), GLAM's public workbooks of all
@@ -635,7 +636,7 @@ resolution for LC-IMPACT and AWARE 2.0); the result shows it as a chip (`regiona
 `POST /api/methods/resolution`). Per impact category:
 [regional-data.md](regional-data.md).
 
-**GLAM by freshwater type and by country**: Start → Add methods reads GLAM's workbooks (UNEP Life Cycle Initiative,
+**GLAM by freshwater type and by country**: Start → Impact methods reads GLAM's workbooks (UNEP Life Cycle Initiative,
 beta) of every impact category into methods of the project, with GLAM's factors by country where it has them; with
 GLAM's researcher workbooks of toxicity, metal ions get factors for three
 kinds of receiving freshwater (neutral, alkaline, acidic), and a model process gets the factor of the type chosen in

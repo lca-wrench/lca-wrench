@@ -7,14 +7,16 @@ Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are par
 **Monte Carlo results with the same seed differ from 0.1.0.** This is intended: in 0.1.0 every database got the same
 random draws, so uncertain values in separate models were perfectly correlated, and comparing two alternatives
 ("A better than B") was wrong. Deterministic results (scores, contributions, inventories) are unchanged, except
-where completed factors no longer apply (see Changed).
+where completed factors no longer apply (see Changed) and where a fix says so (see Fixes: EXIOBASE on EF 3.1 flows,
+"Other database").
 
 ### New
 
 - **Several products and allocation**: processes with several products, stored as the Activity Browser 3 stores them
   (bw_functional). Allocation in equal parts, by a property all products have (mass, energy, price …) or by hand, and
   "Compare allocations" with every way side by side. "+ Product" on a process makes a model of this format; undo
-  stores it in the classic format again. Results equal to bw2calc on bw_functional's processing.
+  stores it in the classic format again. Results equal to bw2calc on bw_functional's processing. New dependency:
+  bw_functional 0.1.1.
 - **Single scores**: EF 3.1 normalized and weighted, ReCiPe 2016 endpoint in points (normalization of RIVM v1.1, with
   land use), the total of ecological scarcity in UBP and EPS 2020d's monetized total (ecoinvent's methods), each with
   its parts by category; a warning when a set's methods do not cover a product's elementary flows. The method choice
@@ -80,9 +82,10 @@ where completed factors no longer apply (see Changed).
   a counterpart stay and are listed; direct emissions move to the target's flow list. A preview comes first; the
   result checks the copy's score against the comparison. Models with parameters or several products per process are
   not moved yet.
-- **REX, the resolved EXIOBASE** (Cabernard & Pfister 2021): "Add a database" → REX, from Zenodo (2015, 4.9 GB) or a
-  downloaded `Year_<year>_RMRIO.zip` or folder. 189 countries × 163 industries in million euro, with REX's nine
-  indicators (climate, PM health, water stress, biodiversity loss, material, value added, workforce, blue water, land)
+- **REX, the resolved EXIOBASE** (Cabernard & Pfister 2021): "Add a database" → REX, from Zenodo (a year from 2006 to
+  2015, 4.1 to 4.9 GB) or a downloaded `Year_<year>_RMRIO.zip` or folder. 189 countries × 163 industries in million
+  euro, with REX's nine indicators (climate, PM health, water stress, biodiversity loss, material, value added,
+  workforce, blue water, land)
   and one method per indicator (family "REX"); climate also counts in the project's methods in kg CO2-eq. The table is
   too large to calculate like EXIOBASE, so the import computes every sector's footprint once and stores each sector
   with its main inputs (at least 1 % of a footprint) and the rest of its supply chain as one flow per indicator: every
@@ -116,6 +119,8 @@ where completed factors no longer apply (see Changed).
   methods) are no longer completed, so their results match the method again.
 - Start page: "New project" sits under the introduction, beside the current project; the box comparing the app with
   the Activity Browser is gone.
+- Start page: "Add a database …" is one button, as large and green as "Apply" above it, instead of five small ones;
+  the source (ecoinvent, BAFU 2026, a premise scenario, EXIOBASE or REX) is chosen in the dialog.
 - Result: the tab "Supply chain" comes right after "Contributions", before "Map".
 
 ### Fixes
@@ -132,17 +137,17 @@ where completed factors no longer apply (see Changed).
   looked could stay half-read. Brightway writes it in steps (the list, the rows, the list again when processed), and
   a model written that way stayed a background database until LCA Wrench was restarted. The check now notes the
   files' state before it reads them, so the last step is seen at the next check (the page asks every 3 s); a list that
-  cannot be read at that moment no longer counts as LCA Wrench's own write.
+  cannot be read at that moment no longer counts as LCA Wrench's own write. A change another program made while a
+  request ran was taken for LCA Wrench's own and never read (a model from the Activity Browser appeared only after
+  a restart); it is now read at the next check too.
 - **Working copies** keep the background choice of their original, and a copy that reuses the name of a deleted one
   is not served from that copy's cached results.
 - **Amount set to 0** removes its uncertainty distribution (a lognormal kept sampling around the old amount); undo
   restores it.
 - **Installers**: started from the source code (a clone or "Source code (zip)"), the macOS and Windows installers now
   say so and point to the release packages instead of failing with a misleading network error (#1).
-- **`scripts/validate.py`** works again: it sends the header the stricter origin check requires. On Windows it
-  also deletes its temporary project copy at the end (its own bw2calc objects kept the files open).
-- **GLAM**: Namibia's rows were read as the world's (GLAM's files lose the code "NA"), so the global factors of
-  terrestrial acidification, land use and fine particulate matter were Namibia's.
+- **`scripts/validate.py`** on Windows deletes its temporary project copy at the end (its own bw2calc objects kept
+  the files open). It sends the header the stricter origin check (see Security) requires.
 - **Windows installer**: no red "NativeCommandError" lines in `installation-log.txt` when a step writes to its error
   output.
 - **EXIOBASE linked to EF 3.1 flows** (BAFU 2026's `ef-3.1-biosphere`): no emission was linked, as bw2io looks for
@@ -177,6 +182,8 @@ where completed factors no longer apply (see Changed).
 - Faster factorization of matrices with many columns without inputs (REX's processes by origin country): they are
   solved apart, exactly (REX 2015 with 4 million such inputs: 23 s instead of over 44 s).
 - Documentation: validation results per platform, what the CI checks, a release checklist, and how to update.
+- Development: ruff is pinned to 0.17.7 (`requirements-dev.txt`, `pyproject.toml`), so a new ruff release with new
+  checks no longer fails the CI on unchanged code.
 
 Download `LCA-Wrench-Mac.zip`, `LCA-Wrench-Windows.zip` or `LCA-Wrench-Linux.tar.gz` from the release page.
 "Source code" is not the installer. To update from 0.1.0, close LCA Wrench and install the new package over the old

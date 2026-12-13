@@ -226,6 +226,7 @@ async function refreshSheet() {
   else if (S.sel) S.act = await sheetFor(S.sel);
 }
 async function afterModelChange(st) {
+  S.gpath = []; S.gsel = null;  // a step down the supply chain kept the amount it had before the change: the tree starts at the product again
   await loadState(st);
   const a = currentSheet();
   if (a) S.prevScore = { id: a.id, v: a.score };

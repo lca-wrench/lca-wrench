@@ -1,12 +1,15 @@
 # Data and imports
 
 Nothing is bundled except the flow mapping (see [flow-mapping.md](flow-mapping.md)), the sector matching for EXIOBASE
-(`lca_wrench/data/sectors`, see [features.md](features.md#other-database-the-same-product-with-another-background-database))
-and GDP by country from the World Bank (`lca_wrench/data/regions`, CC BY 4.0, for the weights of factors by location,
-see [regional-factors.md](regional-factors.md)). The data for regionalized assessment (the universal regionalization
-layer, PM of Oberschelp et al. 2020, land use of Scherer et al. 2023, GLAM's workbooks, AWARE per watershed, the JRC's
-EF 3.1 workbook) are downloaded on request from their repository (the openly licensed ones: Start → Add methods →
-Download open data …) or loaded from the user's own copies, and kept on that computer only: see
+(`lca_wrench/data/sectors`, see [features.md](features.md#other-database-the-same-product-with-another-background-database)),
+GDP by country from the World Bank (`lca_wrench/data/regions`, CC BY 4.0, for the weights of factors by location, see
+[regional-factors.md](regional-factors.md)), the normalization and weighting factors of the single scores
+(`lca_wrench/data/nw`, EF 3.1 and ReCiPe 2016 endpoint) and REX's labels of countries and industries
+(`lca_wrench/data/rex`, CC BY 4.0). The data for regionalized assessment (the universal regionalization layer, PM of
+Oberschelp et al. 2020, land use of Scherer et al. 2023, GLAM's workbooks, LC-IMPACT 1.3 and AWARE 2.0 per unit of the
+layer, AWARE 1.2 per watershed, the JRC's EF 3.1 workbook) are downloaded on request from their repository (the
+openly licensed ones: Start → Impact methods → Download open data …) or loaded from the user's own copies, and kept
+on that computer only: see
 [regional-data.md](regional-data.md). The place search in the map dialog asks OpenStreetMap's Nominatim, only after
 the user allows it (the text typed, nothing else; © OpenStreetMap contributors, ODbL). All LCA data are downloaded or
 imported by the user, under the terms of their publisher. A new project is made from the start page or the project
@@ -77,10 +80,10 @@ Besides BAFU 2025, LCA Wrench can set up BAFU 2026 with the 25 categories of EF 
   saved only with the checkbox "Save the login on this computer (like the Activity Browser)", in the same place as the
   Activity Browser. LCA Wrench uses a login already saved there if the fields are left empty.
 - **New, empty, or added to the open project.** Start, "Background data for calculating", "Add a database" puts one
-  more database into the open project (ecoinvent, BAFU 2026, a premise scenario, EXIOBASE). Adding never overwrites: an
-  existing database of the same name is refused, and ecoinvent's methods are written only when the project does not
-  have those of that version yet. If something goes wrong, LCA Wrench removes the new project entirely or, in an
-  existing project, the databases and methods the import created.
+  more database into the open project (ecoinvent, BAFU 2026, a premise scenario, EXIOBASE or REX, chosen in the
+  dialog). Adding never overwrites: an existing database of the same name is refused, and ecoinvent's methods are
+  written only when the project does not have those of that version yet. If something goes wrong, LCA Wrench removes
+  the new project entirely or, in an existing project, the databases and methods the import created.
 - **Background job:** the dialog shows the steps (log in, download, read datasets, write, methods, prepare the
   calculation). The import takes a long time. While it runs, LCA Wrench holds all other requests (Brightway has one
   current project per process). Reloading the page shows the running job again. At the end the project is open and the
@@ -115,6 +118,10 @@ Besides BAFU 2025, LCA Wrench can set up BAFU 2026 with the 25 categories of EF 
   locked as soon as such databases have parameters.
 - **Undo checks first:** every step remembers the state after it. If another program has changed the data in the
   meantime, nothing is overwritten: the app reports it and clears the history. Steps already undone stay undone.
+- **Changes from outside** (Activity Browser, a script) are read: LCA Wrench compares the project's files before
+  every request (the page asks every 3 s) and reloads the view when they changed. A database another program writes
+  in steps (the list, the rows, the list again when processed) is read completely at the next check, also when a step
+  lands while LCA Wrench reads or answers a request. See [calculation.md](calculation.md#changes-from-outside).
 - **A project that cannot be loaded** (for example an unknown database backend) shows the error and the project
   selection instead of staying at "Loading Brightway project …"; it is not opened again at the next start. A project
   deleted from outside is not recreated.
@@ -163,9 +170,10 @@ years between 2005 and 2100. Each year becomes a database of its own, for exampl
   reached, it shows premise's full list with a note.
 - **Own environment:** premise 2.5.2 needs numpy 1.26, pandas 2.x and scipy 1.13, older than LCA Wrench. It therefore
   gets a Python environment of its own next to the app (`.premise-venv`, set up once from the dialog with uv from
-  `lca_wrench/premise-requirements.txt`, about 1 GB) with the same Brightway versions as the app, so both read and
-  write the project alike. When a new version of LCA Wrench asks for other versions there, the next scenario job
-  updates the environment first. It runs as a separate process (`lca_wrench/premise_worker.py`); the app stays usable.
+  `lca_wrench/premise-requirements.txt`, about 1 GB) with the same versions of Brightway (bw2data 4.8) and deepdiff
+  (8.6.2) as the app, so both read and write the project alike. When a new version of LCA Wrench asks for other
+  versions there, the next scenario job updates the environment first (one set up by 0.1.0 has bw2data 4.7). It runs
+  as a separate process (`lca_wrench/premise_worker.py`); the app stays usable.
 - **Key:** premise's scenario data are encrypted; the premise authors give out the key for free. It goes to the worker
   on stdin (not visible in the process list) and is stored only with "Save the key on this computer"
   (`premise-key.txt` next to `lca-wrench.json`). The scenario data may not be passed on.
@@ -177,7 +185,8 @@ years between 2005 and 2100. Each year becomes a database of its own, for exampl
 - **Tests:** the job, the worker, the cleanup and the use of the result are tested with a stand-in for premise with
   the same interface (`tests/fake_premise`, which also adds a path to the scenario descriptions and can fail after
   writing), in `tests/test_backgrounds.py` and in the browser. A real premise 2.5.2 run with ecoinvent 3.12 (IMAGE
-  SSP2-M) wrote its databases; it is not part of the automated tests.
+  SSP2-M) wrote its databases (documented with 0.1.0, whose environment pinned bw2data 4.7); one with the pins of
+  0.2.0 is still open. Neither is part of the automated tests.
 
 ## EXIOBASE (multi-regional input-output)
 
@@ -190,7 +199,7 @@ importer, as a separate process). About 200 products in 49 regions in million eu
   `ef-3.1-biosphere`) has other names ("Carbon Dioxide (fossil)"), so there the ecoinvent name, compartment and unit go
   through the flow mapping ecoinvent ↔ EF 3.1 ([flow-mapping.md](flow-mapping.md)) to an EF flow, found by its UUID: 444 of
   EXIOBASE's 1,113 flows, among them CO₂, CH₄, N₂O, particulates, NH₃, NOₓ, SO₂, metals, land occupation and blue
-  water, characterized by every EF 3.1 category (checked on a BAFU 2026 project). Until this fix (0.1.0 and 0.2.0) no
+  water, characterized by every EF 3.1 category (checked on a BAFU 2026 project). Until this fix (in 0.1.0) no
   flow was linked to the EF list: the emissions stayed on EXIOBASE's own flows, which no method knows, and an EXIOBASE
   imported that way gives 0 in every EF method (remove it under Start and import it again). bw2io's table of EXIOBASE
   flows becomes `<name> biosphere`; a flow without a counterpart in the chosen list stays there, in EXIOBASE's unit
@@ -217,7 +226,8 @@ importer, as a separate process). About 200 products in 49 regions in million eu
 ## REX (resolved EXIOBASE)
 
 "Add a database", **REX**: the resolved EXIOBASE of Cabernard & Pfister (2021), 189 countries × 163 industries in
-million euro, downloaded from Zenodo (2015, 4.9 GB, md5 checked) or from `Year_<year>_RMRIO.zip` or its unpacked
+million euro, downloaded from Zenodo (a year from 2006 to 2015, 4.1 to 4.9 GB, md5 checked) or from
+`Year_<year>_RMRIO.zip` or its unpacked
 folder (`lca_wrench/rex.py`, as a separate process; other years of the same record have the same files). REX carries
 nine indicators per sector instead of emissions: material extraction, climate change (kg CO₂-eq), particulate matter
 health impacts (DALY), water stress (m³ H₂O-eq), land-use related biodiversity loss (global PDF), value added,
@@ -343,6 +353,7 @@ The test data in `tests/` are made up. When publishing results, cite what was us
 | Regionalization layer (CC BY 4.0) | Sonderegger, T., Pfister, S., Oberschelp, C. (2020): Layer for regionalized LCA data (LCI) and characterization factors (LCIA). Mendeley Data, v2. https://doi.org/10.17632/8zxc3kzwxj.2 |
 | PM health impacts by unit | Oberschelp, C., Pfister, S., Hellweg, S. (2020): Globally regionalized monthly life cycle impact assessment of particulate matter. Environ Sci Technol 54(24), 16028–16038. https://doi.org/10.1021/acs.est.0c05691 |
 | AWARE 1.2 per watershed | Boulay, A.-M., Bare, J., Benini, L. et al. (2018): The WULCA consensus characterization model for water scarcity footprints: assessing impacts of water consumption based on available water remaining (AWARE). Int J Life Cycle Assess 23, 368–378. https://doi.org/10.1007/s11367-017-1333-8 |
+| LC-IMPACT 1.3 and AWARE 2.0 per unit of the layer (CC BY 4.0) | LC-IMPACT 1.3: Verones et al. (2020), https://doi.org/10.1111/jiec.13018, data https://doi.org/10.5281/zenodo.6200606. AWARE 2.0: Seitfudem, Berger, Müller Schmied, Boulay (2025), https://doi.org/10.1111/jiec.70023, data https://doi.org/10.5281/zenodo.15133241. Both as read from the LCA Wrench site data, release 2 |
 | Land use per ecoregion (CC BY 4.0) | Scherer, L., Rosa, F., Sun, Z. et al. (2023): Biodiversity impact assessment considering land use intensities and fragmentation. Data: Zenodo, https://doi.org/10.5281/zenodo.10114493 |
 | GLAM (CC BY 4.0, beta) | UNEP Life Cycle Initiative: Global Impact Assessment Method (GLAM), beta release of 24 June 2026. Zenodo, record 20630461. The beta "is not intended to be cited": name the release used. |
 | Common methods (ecoinvent's LCIA implementation 3.9, shipped with bw2io) | Cite each method's own publication, e.g. ReCiPe 2016: Huijbregts, M.A.J. et al. (2017): ReCiPe2016: a harmonised life cycle impact assessment method at midpoint and endpoint level. Int J Life Cycle Assess 22, 138–147. https://doi.org/10.1007/s11367-016-1246-y; Ecological Scarcity 2021 as above; and name the implementation: ecoinvent LCIA implementation v3.9 |
