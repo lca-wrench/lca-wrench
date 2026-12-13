@@ -38,21 +38,23 @@ the calculation does not fill methods through it.
 ## Only where it holds
 
 EF 3.1 is implemented on both lists in such a project, so each direction was checked against the native implementation
-(ratio mapped / native, 7 BAFU and 8 ecoinvent products: electricity, cement, steel, transport, heat, tap water,
-wheat, polyethylene):
+on electricity, cement, steel, transport, heat, tap water, wheat and polyethylene. The table gives the ratio mapped /
+native for ecoinvent's methods on 7 BAFU products. The other direction, EF methods on ecoinvent's flows, was checked the
+same way on 8 ecoinvent products. Those ratios are results on ecoinvent data and are not published; "Filled" takes both
+directions into account:
 
-| Kind of impact | ecoinvent methods on EF flows (BAFU) | EF methods on ecoinvent flows | Filled |
-|---|---|---|---|
-| Climate change (also fossil, biogenic, land use) | 1.00 | 1.00 (land use 1.00–1.03) | yes |
-| Acidification, eutrophication (freshwater, terrestrial), photochemical ozone, land use | 1.00 | 1.00 | yes |
-| Eutrophication marine | 0.97–1.00 | 1.00–1.21 | yes |
-| Ionising radiation | 0.96–0.99 | 1.00 | yes |
-| Ozone depletion | 0.32–0.93 | 1.00–1.05 | only EF → ecoinvent |
-| Mineral resources | 1.00 | 0.34–1.00 | only ecoinvent → EF |
-| Particulate matter | 0.77–0.98 | 0.85–0.94 | no |
-| Toxicity | 0.08–0.98 | 0.75–3.1 | no |
-| Water use | 0.00–0.28 | 0.98–298 | no |
-| Energy resources (kg against MJ) | 0 | 0 | no |
+| Kind of impact | ecoinvent methods on EF flows (BAFU) | Filled |
+|---|---|---|
+| Climate change (also fossil, biogenic, land use) | 1.00 | yes |
+| Acidification, eutrophication (freshwater, terrestrial), photochemical ozone, land use | 1.00 | yes |
+| Eutrophication marine | 0.97–1.00 | yes |
+| Ionising radiation | 0.96–0.99 | yes |
+| Ozone depletion | 0.32–0.93 | only EF → ecoinvent |
+| Mineral resources | 1.00 | only ecoinvent → EF |
+| Particulate matter | 0.77–0.98 | no |
+| Toxicity | 0.08–0.98 | no |
+| Water use | 0.00–0.28 | no |
+| Energy resources (kg against MJ) | 0 | no |
 
 The kind of impact is the topic of the category (`overview.topic`), so the rule applies to every method family (ReCiPe,
 IPCC, Ecological Scarcity and so on); single scores and endpoints that add up several kinds are never filled. On real
