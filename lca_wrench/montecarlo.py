@@ -495,13 +495,17 @@ def rank_candidates(meta, merged, k: int = CANDIDATES):
     return cands
 
 
-def _sens_main_chunk(project, fu, method, n, seed, a_idx, b_idx, sobol=()):
+def _sens_main_chunk(project, fu, method, n, seed, a_idx, b_idx, sobol=(), names=()):
     """n draws: score of the product and the sampled values of the tracked entries.
 
     The draws are also taken as pairs (draw 2p = sample a, 2p+1 = sample b). For every entry in `sobol`
     (("A"|"B", index into the matrix data)) the score with all values from a but this entry from b is returned
-    too, as an array (pairs, len(sobol))."""
+    too, as an array (pairs, len(sobol)). The nodes `names` are described from this project (analysis.node_info):
+    the server may have another project open by the time the job ends."""
+    from .analysis import node_info
+
     bd.projects.set_current(project)
+    nodes = node_info(names) if len(names) else {}
     nid, amount = fu
     lca = mc_lca({nid: amount}, method, seed)
     scores = np.empty(n)
@@ -554,7 +558,7 @@ def _sens_main_chunk(project, fu, method, n, seed, a_idx, b_idx, sobol=()):
                     fab[i // 2, k] = h - d * s[r] * xk[col] / (1.0 + d * u[r][col])
                 else:
                     fab[i // 2, k] = h + Fk[idx] * d * xk[col]
-    return scores, xa, xb, fab
+    return scores, xa, xb, fab, nodes
 
 
 def sobol_indices(fa: np.ndarray, fb: np.ndarray, fab: np.ndarray, n_boot: int = BOOTSTRAP, seed: int = 0) -> dict:
@@ -618,8 +622,11 @@ def sensitivity(project: str, fu: tuple[int, float], method: tuple, n: int, seed
     if progress_job is not None:
         progress_job.phase = msg("Schritt 2 von 2: {n} Ziehungen mit {k} verfolgten Datenwerten", n=n, k=len(cands))
     sizes = split(n, workers)
+    # the names of all candidates, from the job's project (by the first chunk, in its own process)
+    names = sorted({int(meta["prod_ids"][meta["Arow"][i]]) for i in a_idx} | {int(meta["bio_ids"][meta["Brow"][i]]) for i in b_idx}
+                   | {int(meta["act_ids"][meta["Acol"][i]]) for i in a_idx} | {int(meta["act_ids"][meta["Bcol"][i]]) for i in b_idx})
     with _pool(workers, len(sizes)) as ex:
-        futs = [ex.submit(_sens_main_chunk, project, fu, method, size, seed + w, a_idx, b_idx, sobol)
+        futs = [ex.submit(_sens_main_chunk, project, fu, method, size, seed + w, a_idx, b_idx, sobol, names if w == 0 else ())
                 for w, size in enumerate(sizes)]
         parts = [f.result() for f in futs]
     scores = np.concatenate([p[0] for p in parts])
@@ -674,7 +681,7 @@ def sensitivity(project: str, fu: tuple[int, float], method: tuple, n: int, seed
     shown = {id(r) for r in rows[:top]}
     extras = [r for r in by_st if id(r) not in shown and r["sobol"]["st_lo"] >= 0.05][:5]  # clearly above noise
     top_rows = rows[:top] + [{**r, "extra": True} for r in extras]
-    return {"scores": scores, "entries": top_rows, "candidates": len(rows), "noise_floor": floor,
+    return {"scores": scores, "entries": top_rows, "nodes": parts[0][4], "candidates": len(rows), "noise_floor": floor,
             "linear_share": lin_var / var if var > 0 else None,
             "ctv_top": float(sum(r["ctv"] for r in rows[:top])),
             "sobol": None if sob is None else {"pairs": len(fa), "k": len(sobol),

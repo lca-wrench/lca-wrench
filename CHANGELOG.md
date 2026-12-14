@@ -168,6 +168,9 @@ where completed factors no longer apply (see Changed) and where a fix says so (s
   uncertainties": 2,833 of its values have a lognormal with σ 0, and stats_arrays refuses a whole matrix for one of
   them. A value whose distribution cannot be drawn (σ 0, also bounds the wrong way round and the like) now counts with
   its amount in every draw, in the uncertainty and the sensitivity analysis; a lognormal with σ 0 has no spread.
+- **What drives the spread?** showed "? as input of ?" for every data value when the app had another project open
+  as the analysis ended (comparing across projects, "Versions" and imports switch it for a while): the names were
+  looked up in that project. They now come from the job's own project, like the numbers, which were not affected.
 - **Windows**: deleting a project or a background database failed with "WinError 32" because the calculation cache
   kept its processed files open. The cleanup after a failed import or test copy left a half-deleted project behind, and
   a new one of the same name failed with "Project directory already exists". Files are now closed first, folders are

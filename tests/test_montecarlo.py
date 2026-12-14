@@ -321,7 +321,7 @@ def test_tracked_samples_match_bw2calc(sens_pilot):
     a_idx = np.array([i for m, i, _ in cands if m == "A"], dtype=int)
     b_idx = np.array([i for m, i, _ in cands if m == "B"], dtype=int)
     n = 5
-    scores, xa, xb, _fab = mc._sens_main_chunk(TEST_PROJECT, fu, method, n, SEED, a_idx, b_idx)
+    scores, xa, xb, _fab, _nodes = mc._sens_main_chunk(TEST_PROJECT, fu, method, n, SEED, a_idx, b_idx)
     lca = reference_lca(fu, method, SEED)
     for it in range(n):
         if it:
@@ -342,7 +342,7 @@ def test_sobol_pick_freeze_by_rank_one_update_is_exact(sens_pilot):
     cands = mc.rank_candidates(meta, mc._merge([stats]), 8)
     sobol = [(m, i) for m, i, _ in cands]
     assert {m for m, _ in sobol} == {"A", "B"} or len(sobol) >= 2
-    _s, _xa, _xb, fab = mc._sens_main_chunk(TEST_PROJECT, fu, method, 4, SEED, np.array([], int), np.array([], int), sobol)
+    _s, _xa, _xb, fab, _nodes = mc._sens_main_chunk(TEST_PROJECT, fu, method, 4, SEED, np.array([], int), np.array([], int), sobol)
     lca = reference_lca(fu, method, SEED)
     draws = []
     for it in range(4):
@@ -392,6 +392,28 @@ def test_spearman_and_merge_against_scipy_numpy():
     mean, sd = mc._merge(parts)["A"]
     assert np.allclose(mean, data.mean(axis=0)) and np.allclose(sd, data.std(axis=0, ddof=1))
 
+
+def test_sensitivity_names_from_its_own_project(setup):
+    """The names of the data values come from the job's project, also when the app has another project open while
+    the job ends: comparing across projects, "Versions" and imports switch it for a while. They were looked up in the
+    project open at the end, and all came out as "?"."""
+    from lca_wrench import service
+
+    ids, methods = setup
+    st = service.sensitivity_start({"id": ids[0], "amount": 1}, methods[0], n=40, seed=4, workers=1)
+    bd.projects.set_current("default", update=False)
+    try:
+        job = mc.JOBS[st["id"]]
+        for _ in range(300):
+            if job.state != "läuft":
+                break
+            time.sleep(0.5)
+    finally:
+        bd.projects.set_current(TEST_PROJECT, update=False)
+    assert job.state == "fertig", job.error
+    es = job.result["entries"]
+    assert es and all(e["supplier"]["name"] != "?" and e["consumer"]["name"] != "?" for e in es)
+    assert job.result["fu"]["name"] != "?"
 
 def test_sensitivity_job_via_api(setup):
     ids, methods = setup
