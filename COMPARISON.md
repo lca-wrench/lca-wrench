@@ -38,6 +38,27 @@ are two interfaces on top of it. A model built in one opens in the others.
 | Reproducible pipelines, batch runs, papers | ✓ well suited: scripts, notebooks, version control | see its documentation | limited: CSV and Excel export |
 | Teaching, first steps without code | – | ✓ | ✓ guided tour, English and German |
 
+## What changed since 0.1.0
+
+LCA Wrench 0.1.0 (18 November 2026) left several of these rows to the other two. In 0.2.0:
+
+| Row | LCA Wrench 0.1.0 | LCA Wrench 0.2.0 |
+|---|---|---|
+| Multifunctional activities, allocation choices | – not handled specially | ✓ the format of the Activity Browser 3 (bw_functional): in equal parts, by a property or by hand, every allocation side by side |
+| Create or edit impact methods | – used the methods in the project | ✓ an own copy of a method, changed step by step with undo; common methods (ReCiPe, UBP, EPS …) written into any project |
+| Regionalized impact assessment | not available | ✓ by country and by spatial unit, the open data downloaded in the app, the result on a map |
+| Climate over time | not available | ✓ timing for own models, dynamic GWP with IPCC AR6 next to the static result |
+| Single scores | not available | ✓ EF 3.1, ReCiPe 2016 endpoint, UBP and EPS 2020d, each with its parts |
+| Several background databases | one chosen or several combined | also a model moved for good to another background, as a copy with a preview |
+| Input-output data | EXIOBASE 3 | also REX, the resolved EXIOBASE |
+| Imports | ecoinvent, BAFU 2026, premise scenarios, EXIOBASE | also REX, and HESTIA's crops on BAFU 2026 or ecoinvent 3.13 |
+| Installation | macOS and Windows packages | also a Linux package |
+
+Results are checked as in 0.1.0 (`scripts/validate.py`); [docs/validation.md](docs/validation.md) now also checks
+factors, normalization and weighting against their publications, and results against the KBOB list and five
+published studies. Still with Brightway or the Activity Browser: editing background data (LCA Wrench only in a working
+copy), reproducible pipelines and batch runs, and imports of SimaPro CSV and other formats.
+
 ## How each one calculates
 
 | | Brightway (bw2calc) | Activity Browser | LCA Wrench |
