@@ -105,10 +105,11 @@ async function submitNewProject() {
   }
   const years = String(n.years || '').split(/[^0-9]+/).filter(Boolean).map(Number);
   // EXIOBASE or REX from a file, or HESTIA's prepared file: the path typed in, else the copy of the file chosen with
-  // "Choose file …" (for this kind of data)
+  // "Choose file …" (for this kind of data). HESTIA's published file is downloaded by the server instead.
   const table = n.source === 'exiobase' || n.source === 'rex';
+  const hestiaDownload = n.source === 'hestia' && !!n.opts?.hestia_download && n.exio_mode !== 'file';
   let path = null;
-  if ((table && n.exio_mode === 'file') || n.source === 'hestia') {
+  if ((table && n.exio_mode === 'file') || (n.source === 'hestia' && !hestiaDownload)) {
     const up = uploadFits(n) ? n.upload : null;
     if (up?.busy && !n.path.trim()) throw new Error(t('Die Datei wird noch kopiert. Bitte warten, bis sie bereit ist.'));
     path = n.path.trim() || up?.path || null;
@@ -120,7 +121,7 @@ async function submitNewProject() {
     add: !!n.add, source_db: n.source_db || null, model: n.model || null, pathway: n.pathway || null, years, key: n.key || null,
     // REX may be left unlinked (''); EXIOBASE's list then shows, and takes, the first flow list
     path, biosphere: n.biosphere || (n.source === 'exiobase' ? n.opts?.biospheres?.[0] : null) || null, db_name: n.db_name.trim() || null,
-    link: n.source === 'hestia' ? (n.hestia_link || null) : null,
+    link: n.source === 'hestia' ? (n.hestia_link || null) : null, download: hestiaDownload,
     system: n.system, year: !table || n.exio_mode === 'file' ? null : n.source === 'rex' ? rexYear(n, n.opts || {}) : +n.exio_year });
   n.password = ''; n.key = '';  // not kept in the page longer than needed
   await followImport(job);

@@ -98,7 +98,7 @@ country and industry labels of REX (CC BY 4.0, see `lca_wrench/data/rex/README.m
 (CC BY 4.0, see `lca_wrench/data/regions/README.md`) and the normalization and weighting factors of the single scores
 (see `lca_wrench/data/nw/README.md`). All LCA data are
 downloaded or imported by the user: the BAFU 2025 template from files.brightway.dev, BAFU 2026 via sentier-brightway,
-ecoinvent with the user's own licence, premise scenarios, EXIOBASE, REX and HESTIA (CC BY 4.0, a prepared file). Background data stays unchanged; changes happen in
+ecoinvent with the user's own licence, premise scenarios, EXIOBASE, REX and HESTIA (CC BY 4.0, a prepared file LCA Wrench publishes). Background data stays unchanged; changes happen in
 your own models or in a working copy of the project. Details, licences and citation wording for data sources:
 [docs/data.md](docs/data.md).
 

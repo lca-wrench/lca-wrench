@@ -323,8 +323,14 @@ BAFU 2026 (`lca_wrench/hestia.py`).
   to fresh water), manure and compost carry no burden. The file is made outside LCA Wrench by a pipeline of the
   authors, from HESTIA's aggregated cycles and BAFU 2026 only (no ecoinvent). Its format is Brightway's write format
   as gzipped JSON, `{"<database>|<code>": dataset}`; the links to BAFU carry name, product, unit and location besides
-  the key. Where the app will download it from is not decided yet: for now the file is chosen in the dialog ("Choose
-  file …", copied to the server like EXIOBASE's) or its path is typed in.
+  the key.
+- **Downloaded in the app:** LCA Wrench publishes the prepared file with its site data, as a GitHub release
+  ([stephan-pfister/lca-wrench-site-data, release hestia-2026-04-30](https://github.com/stephan-pfister/lca-wrench-site-data/releases/tag/hestia-2026-04-30),
+  CC BY 4.0, with a README on how it was made and how to cite it). "Download" in the dialog fetches it (3,180,082
+  bytes), checks its size and SHA-256 before it is read (`hestia.DOWNLOAD`; another file is refused and nothing is
+  written) and removes the download after the import. The same checksum is the one the link table onto ecoinvent 3.13
+  and the citation's access date are made for. A file of one's own can still be chosen ("Own prepared file": "Choose
+  file …", copied to the server like EXIOBASE's) or its path typed in.
 - **Checked before anything is written:** the file (one database named `hestia…`, each dataset with exchanges, each
   exchange a link, a type and a finite amount); the project (BAFU 2026 as LCA Wrench imports it: `bafu-2026` and
   `ef-3.1-biosphere`, and no database of the file's name yet); every link (the dataset is in the project or in the
@@ -386,7 +392,8 @@ BAFU 2026 (`lca_wrench/hestia.py`).
   file of the 2026-04-30 release, known by its checksum, DATE is filled in: 2026-12-11 (`hestia.ACCESSED`); another
   file keeps DATE for the user to fill in. See the table at the end.
 - **Tests:** `tests/test_hestia.py`, on a miniature of BAFU 2026 with a made-up file in the same format: the import as
-  a job and through the API (with the file chosen in the browser), metadata, the roles of HESTIA and of databases
+  a job and through the API (with the file chosen in the browser, and downloaded: checked against its size and
+  checksum, a wrong file refused, nothing downloaded for a project without BAFU 2026), metadata, the roles of HESTIA and of databases
   around it, the automatic, single and combined choices (also HESTIA pulled in by a model under another background,
   with BAFU 2026 below it named for the factors by location), search, scores by hand and against bw2calc, the refusals (no
   BAFU 2026, links that do not fit, not a prepared file, a database that exists), a failed write leaves nothing,

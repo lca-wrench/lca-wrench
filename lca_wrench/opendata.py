@@ -380,6 +380,13 @@ def _fetch(f: File, folder: Path, job: Job) -> Path:
     return path
 
 
+def fetch(f: File, folder: Path) -> Path:
+    """One file downloaded into `folder` outside a download of this module (an import's: HESTIA's prepared file),
+    checked against its published size and checksum like a source's files; nothing is kept if it is not that file."""
+    folder.mkdir(parents=True, exist_ok=True)
+    return _fetch(f, folder, Job(f.name, total=f.size))
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:

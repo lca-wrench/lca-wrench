@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import TEST_PROJECT
-from lca_wrench import backgrounds, crosswalk, engine, hestia, imports, models, regional, relink, repair
+from lca_wrench import backgrounds, crosswalk, engine, hestia, imports, models, opendata, regional, relink, repair
 from lca_wrench import service as s
 from lca_wrench.api import app
 
@@ -735,3 +735,88 @@ def test_api_upload_import_and_remove(project, tmp_path):
 
             shutil.rmtree(d, ignore_errors=True)
         imports._uploads.clear()
+
+
+def _published(monkeypatch, content: bytes, sent: bytes | None = None) -> list:
+    """The published file stands for `content` (its size and checksum); the network sends `sent` (else `content`).
+    The URLs asked for are listed in the answer."""
+    monkeypatch.setattr(hestia, "DOWNLOAD", opendata.File(hestia.DOWNLOAD.name, hestia.DOWNLOAD.url, len(content),
+                                                          "sha256:" + hashlib.sha256(content).hexdigest()))
+    asked = []
+
+    def chunks(url):
+        asked.append(url)
+        yield content if sent is None else sent
+    monkeypatch.setattr(opendata, "_chunks", chunks)
+    return asked
+
+
+def _clear_uploads():
+    import shutil
+
+    for d in imports._uploads:
+        shutil.rmtree(d, ignore_errors=True)
+    imports._uploads.clear()
+
+
+def test_published_file_downloaded_and_imported(project, monkeypatch):
+    """"Download" in the dialog: the server downloads the file LCA Wrench publishes, checks it against its size and
+    checksum, imports it like a chosen file and removes the download."""
+    s.set_project(PROJECT)
+    if DB in bd.databases:
+        s.remove_background(DB)
+    content = gzip.compress(json.dumps(_hestia()).encode("utf-8"))
+    asked = _published(monkeypatch, content)
+    c = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
+    try:
+        assert c.get("/api/import/options").json()["hestia_download"] == {
+            "name": "hestia-2026-04-30.json.gz", "size": len(content), "release": "2026-04-30",
+            "url": hestia.DOWNLOAD_PAGE}
+        st = _wait(c, c.post("/api/import/start", json={"name": PROJECT, "source": "hestia", "download": True}).json())
+        assert st["state"] == "fertig", st
+        assert asked == [hestia.DOWNLOAD.url] and st["result"]["datasets"] == 2
+        assert not imports._uploads  # the download is gone with its folder
+        assert bd.Database(DB).metadata["license"] == "CC BY 4.0"
+    finally:
+        _clear_uploads()
+
+
+def test_download_that_is_not_the_published_file_writes_nothing(project, monkeypatch):
+    s.set_project(PROJECT)
+    if DB in bd.databases:
+        s.remove_background(DB)
+    content = gzip.compress(json.dumps(_hestia()).encode("utf-8"))
+    try:
+        _published(monkeypatch, content, sent=content[:-1] + b"x")  # the same size, another checksum
+        st = _job({"download": True})
+        assert st["state"] == "fehler" and "nicht die veröffentlichte Datei (andere Prüfsumme)" in st["error"], st
+        assert DB not in bd.databases and not imports._uploads
+        _published(monkeypatch, content, sent=content[:100])
+        st = _job({"download": True})
+        assert st["state"] == "fehler" and f"100 statt {len(content)} Bytes" in st["error"], st
+        assert DB not in bd.databases and not imports._uploads
+    finally:
+        _clear_uploads()
+
+
+def test_download_refused_at_once_without_bafu_2026(project, monkeypatch):
+    """Nothing is downloaded for a project HESTIA cannot go into, and no folder is made for it."""
+    asked = _published(monkeypatch, b"never sent")
+    s.set_project(TEST_PROJECT)
+    try:
+        with pytest.raises(ValueError, match="baut auf BAFU 2026 auf"):
+            imports.start(TEST_PROJECT, "hestia", {"download": True})
+        assert not asked and not imports._uploads
+    finally:
+        s.set_project(PROJECT)
+        _clear_uploads()
+
+
+def test_published_file_is_the_one_linked_and_cited():
+    """The file the app downloads is the one the link tables are made for and whose access date the citation names:
+    a file published anew needs all three changed together."""
+    sha = hestia.DOWNLOAD.checksum.removeprefix("sha256:")
+    assert hestia.DOWNLOAD.checksum.startswith("sha256:") and sha in hestia.ACCESSED
+    assert {t["file_sha256"] for t in hestia.link_tables()} == {sha}
+    assert hestia.DOWNLOAD.url == f"{hestia.DOWNLOAD_PAGE.replace('/tag/', '/download/')}/{hestia.DOWNLOAD.name}"
+    assert hestia.release(hestia.DOWNLOAD.name) == "2026-04-30"

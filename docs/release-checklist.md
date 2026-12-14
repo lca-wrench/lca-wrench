@@ -58,4 +58,7 @@ since then, the fixes of 0.1.1 included. Version, changelog, `CITATION.cff` and 
   Stephan's manual test with real data, see "Manual tests" in [ci.md](ci.md). For HESTIA: the prepared file of
   2026-04-30 imported into a test copy of a project with BAFU 2026, and into one with ecoinvent 3.13 cut-off (the
   link table), a product calculated, "Other database" and "Move to this background" tried once.
+- HESTIA's prepared file is downloaded in the app from the release `hestia-2026-04-30` of
+  `stephan-pfister/lca-wrench-site-data` (`hestia.DOWNLOAD`, size and checksum of the file tested). Before the tag:
+  that release published with the file and its README, and "Download" in the dialog tried once.
 - Then the tag `v0.2.0` on the release commit, and the packages built from it, the Mac app signed and notarized.

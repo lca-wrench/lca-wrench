@@ -470,6 +470,7 @@ class ImportIn(BaseModel):
     # EXIOBASE, REX, HESTIA
     path: str | None = Field(default=None, max_length=1000)
     link: str | None = Field(default=None, max_length=200)  # HESTIA onto this background, by a shipped link table
+    download: bool = False  # HESTIA: the prepared file LCA Wrench publishes, downloaded, instead of `path`
     biosphere: str | None = None
     db_name: str | None = Field(default=None, max_length=200)
     system: str = "pxp"
