@@ -81,9 +81,67 @@ def _reseed(lca, seed: int, labels=("technosphere_mm", "biosphere_mm", "characte
         lca.characterization_matrix = lca.characterization_mm.matrix
 
 
+def undrawable(d: np.ndarray) -> np.ndarray:
+    """The rows of a distributions array that stats_arrays refuses, and with any one of them the whole matrix: a
+    lognormal or normal without a real μ or a positive, finite σ (BAFU 2026 has 2,833 lognormals with σ 0), bounds
+    the wrong way round, a bounded distribution without its bounds, a type stats_arrays does not know."""
+    from stats_arrays import uncertainty_choices
+
+    t = d["uncertainty_type"]
+    bad = np.isin(t, (2, 3)) & ~(np.isfinite(d["loc"]) & np.isfinite(d["scale"]) & (d["scale"] > 0))
+    bad |= (t > 1) & (d["minimum"] >= d["maximum"])
+    for k in np.unique(t[(t > 1) & ~bad]):
+        rows = np.flatnonzero((t == k) & ~bad)
+        cls = uncertainty_choices.id_dict.get(int(k))
+        if cls is None:
+            bad[rows] = True
+            continue
+        try:
+            cls.validate(d[rows])
+        except Exception:
+            for r in rows:  # rare: only a type whose rows are not all valid is checked row by row
+                try:
+                    cls.validate(d[r:r + 1])
+                except Exception:
+                    bad[r] = True
+    return bad
+
+
+def drawable(packages: list) -> list:
+    """The datapackages with each value whose distribution cannot be drawn (`undrawable`) as a fixed value, its amount:
+    a lognormal with σ 0 is a value without spread. The arrays are replaced in these package objects, never written."""
+    for dp in packages:
+        for i, res in enumerate(dp.resources):
+            if not res["name"].endswith(".distributions"):
+                continue
+            d, _meta = dp.get_resource(i)
+            bad = undrawable(d)
+            if not bad.any():
+                continue
+            amounts, _meta = dp.get_resource(res["name"][: -len("distributions")] + "data")
+            d = d.copy()
+            d["uncertainty_type"][bad] = 0  # bw2data's "no distribution": loc is the amount, with its sign
+            d["loc"][bad] = amounts[bad]
+            for f in ("scale", "shape", "minimum", "maximum"):
+                d[f][bad] = np.nan
+            dp.data[i] = d
+    return packages
+
+
+def switch_method(lca, method: tuple) -> None:
+    """lca.switch_method with the method's factors made drawable."""
+    _demand, packages, _remap = bd.prepare_lca_inputs(method=tuple(method))
+    lca.switch_method(drawable(packages))
+    lca.method = tuple(method)
+
+
 def mc_lca(demand: dict, method: tuple, seed: int):
-    """bw2calc LCA with distributions, independent seeds per resource group (see _reseed), first draw solved."""
-    lca = bc.LCA(demand, tuple(method), use_distributions=True, seed_override=seed)
+    """bw2calc LCA with distributions, independent seeds per resource group (see _reseed), first draw solved. Values
+    whose distribution cannot be drawn count as fixed (`drawable`)."""
+    demand, packages, remapping = bd.prepare_lca_inputs(demand=demand, method=tuple(method))
+    lca = bc.LCA(demand, data_objs=drawable(packages), remapping_dicts=remapping, use_distributions=True,
+                 seed_override=seed)
+    lca.method = tuple(method)
     lca.lci()
     lca.lcia()
     _reseed(lca, seed)
@@ -101,7 +159,7 @@ def run_chunk(project: str, fus: list[tuple[int, float]], methods: list[tuple], 
     lca = mc_lca({node: 1 for node in nodes.values()}, methods[0], seed)
     cms = [lca.characterization_mm]
     for k, m in enumerate(methods[1:], start=1):
-        lca.switch_method(tuple(m))
+        switch_method(lca, m)
         _reseed(lca, seed + 100_003 * k, ("characterization_mm",))
         cms.append(lca.characterization_mm)
     demands = []
@@ -437,13 +495,17 @@ def rank_candidates(meta, merged, k: int = CANDIDATES):
     return cands
 
 
-def _sens_main_chunk(project, fu, method, n, seed, a_idx, b_idx, sobol=()):
+def _sens_main_chunk(project, fu, method, n, seed, a_idx, b_idx, sobol=(), names=()):
     """n draws: score of the product and the sampled values of the tracked entries.
 
     The draws are also taken as pairs (draw 2p = sample a, 2p+1 = sample b). For every entry in `sobol`
     (("A"|"B", index into the matrix data)) the score with all values from a but this entry from b is returned
-    too, as an array (pairs, len(sobol))."""
+    too, as an array (pairs, len(sobol)). The nodes `names` are described from this project (analysis.node_info):
+    the server may have another project open by the time the job ends."""
+    from .analysis import node_info
+
     bd.projects.set_current(project)
+    nodes = node_info(names) if len(names) else {}
     nid, amount = fu
     lca = mc_lca({nid: amount}, method, seed)
     scores = np.empty(n)
@@ -496,7 +558,7 @@ def _sens_main_chunk(project, fu, method, n, seed, a_idx, b_idx, sobol=()):
                     fab[i // 2, k] = h - d * s[r] * xk[col] / (1.0 + d * u[r][col])
                 else:
                     fab[i // 2, k] = h + Fk[idx] * d * xk[col]
-    return scores, xa, xb, fab
+    return scores, xa, xb, fab, nodes
 
 
 def sobol_indices(fa: np.ndarray, fb: np.ndarray, fab: np.ndarray, n_boot: int = BOOTSTRAP, seed: int = 0) -> dict:
@@ -560,8 +622,11 @@ def sensitivity(project: str, fu: tuple[int, float], method: tuple, n: int, seed
     if progress_job is not None:
         progress_job.phase = msg("Schritt 2 von 2: {n} Ziehungen mit {k} verfolgten Datenwerten", n=n, k=len(cands))
     sizes = split(n, workers)
+    # the names of all candidates, from the job's project (by the first chunk, in its own process)
+    names = sorted({int(meta["prod_ids"][meta["Arow"][i]]) for i in a_idx} | {int(meta["bio_ids"][meta["Brow"][i]]) for i in b_idx}
+                   | {int(meta["act_ids"][meta["Acol"][i]]) for i in a_idx} | {int(meta["act_ids"][meta["Bcol"][i]]) for i in b_idx})
     with _pool(workers, len(sizes)) as ex:
-        futs = [ex.submit(_sens_main_chunk, project, fu, method, size, seed + w, a_idx, b_idx, sobol)
+        futs = [ex.submit(_sens_main_chunk, project, fu, method, size, seed + w, a_idx, b_idx, sobol, names if w == 0 else ())
                 for w, size in enumerate(sizes)]
         parts = [f.result() for f in futs]
     scores = np.concatenate([p[0] for p in parts])
@@ -616,7 +681,7 @@ def sensitivity(project: str, fu: tuple[int, float], method: tuple, n: int, seed
     shown = {id(r) for r in rows[:top]}
     extras = [r for r in by_st if id(r) not in shown and r["sobol"]["st_lo"] >= 0.05][:5]  # clearly above noise
     top_rows = rows[:top] + [{**r, "extra": True} for r in extras]
-    return {"scores": scores, "entries": top_rows, "candidates": len(rows), "noise_floor": floor,
+    return {"scores": scores, "entries": top_rows, "nodes": parts[0][4], "candidates": len(rows), "noise_floor": floor,
             "linear_share": lin_var / var if var > 0 else None,
             "ctv_top": float(sum(r["ctv"] for r in rows[:top])),
             "sobol": None if sob is None else {"pairs": len(fa), "k": len(sobol),

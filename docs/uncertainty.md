@@ -3,7 +3,9 @@
 ## Monte Carlo
 
 In "Calculate", the button "Run uncertainty analysis" computes n iterations (100 to 10,000, default 500) as a
-background job. Above 2,000 iterations the single draws are not sent to the page, only the statistics. Run times:
+background job. It runs for a calculation setup and sits below its results; in "Result", the button "Uncertainty"
+leads there (to the open setup if it has the product with that amount, else the product goes into a setup chosen in a
+dialog or a new one). Above 2,000 iterations the single draws are not sent to the page, only the statistics. Run times:
 [calculation.md](calculation.md).
 
 - **Coupled:** in each iteration the technosphere and biosphere matrices are sampled once (bw2calc/matrix_utils,
@@ -31,7 +33,14 @@ background job. Above 2,000 iterations the single draws are not sent to the page
   fallback), then one solve per product.
 - **Tests:** `tests/test_montecarlo.py` compares each iteration with a plain bw2calc loop with the same seeds, also
   for an own model; coupling (double amount gives exactly double result in every iteration), statistics against
-  numpy, reproducibility across processes, two models in separate databases drawing independently.
+  numpy, reproducibility across processes, two models in separate databases drawing independently; values without
+  spread (σ 0 in an input, an emission, a negative emission and a factor) exactly fixed in every draw while the
+  others spread, the rules against stats_arrays' own, valid data reaching bw2calc unchanged.
+- **Values without spread:** a value whose distribution stats_arrays cannot draw counts with its amount in every
+  draw (`montecarlo.drawable`, before bw2calc gets the datapackages; nothing is written). Mostly lognormals with
+  σ 0 (BAFU 2026: 1,774 inputs and 1,059 emissions); also a normal without a positive σ, an infinite σ, bounds the
+  wrong way round, a bounded distribution without its bounds and a type stats_arrays does not know. stats_arrays
+  would refuse the whole matrix for one of them ("Real, positive scale (sigma) values are required …").
 - Your own models are processed at the start of the job (bw2data `process()`); changes during the run no longer affect
   that run.
 

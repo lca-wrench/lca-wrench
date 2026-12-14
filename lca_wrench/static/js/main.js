@@ -688,6 +688,24 @@ const A = {
     const [i, j] = k.split(':').map(Number);
     fuFromSetup(i, j); S.tab = 'beitraege'; await go('ergebnis');
   },
+  // from a result to the uncertainty analysis, which runs for a calculation: the open one if it has this product, else
+  // the product goes into a calculation of the user's choice (as "Zur Rechnung", with the result's amount)
+  async 'fu-uncertainty'() {
+    const toCard = () => document.getElementById('mcCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (S.setup && setupIndex() >= 0) { await go('rechnen'); toCard(); return; }
+    const fu = { id: S.fu.id, amount: S.fu.amount };
+    openChooser({
+      title: t('In welcher Rechnung die Unsicherheit berechnen?'), options: S.st.setups.map(c => ({ value: c.name, label: c.name, meta: setupMeta(c) })),
+      newLabel: t('Neue Rechnung'), newPlaceholder: t('Name der neuen Rechnung'),
+      choose: async (name, isNew) => {
+        const cs = isNew ? { name, fus: [], methods: [S.method] } : await api(`/api/setups/get?name=${encodeURIComponent(name)}`);
+        if (!cs.fus.some(f => String(f.id) === String(fu.id) && f.amount === fu.amount)) cs.fus.push(fu);
+        if (!cs.methods.length) cs.methods.push(S.method);
+        S.setup = cs; await saveSetup(isNew ? null : name); closeDialog();
+        await A['open-setup'](S.setup.name); toCard();
+      },
+    });
+  },
   async 'add-setup'(k) {
     openChooser({
       title: t('Zu welcher Rechnung hinzufügen?'), options: S.st.setups.map(c => ({ value: c.name, label: c.name, meta: setupMeta(c) })),

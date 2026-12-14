@@ -1399,7 +1399,7 @@ def sensitivity_start(fu: dict, method: tuple, n: int = 300, seed: int | None = 
 
     def describe(raw):
         sc = raw["scores"]
-        nodes = analysis.node_info([e[k] for e in raw["entries"] for k in ("supplier", "consumer")])
+        nodes = raw["nodes"]  # from the job's project: the open one may have changed meanwhile (compare, versions)
         entries = [{**e, "supplier": nodes.get(e["supplier"], {"name": "?"}), "consumer": nodes.get(e["consumer"], {"name": "?"})}
                    for e in raw["entries"]]
         return {**meta, "n": len(sc), "entries": entries, "candidates": raw["candidates"], "noise_floor": raw["noise_floor"],

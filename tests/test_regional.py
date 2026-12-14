@@ -405,7 +405,7 @@ def test_sensitivity_uses_factors_by_location(methods, co2):
     el = bafu("Electricity, low voltage, at grid", "CH")
     n, seed, none = 3, 11, np.array([], int)
     draws = mc.run_chunk(TEST_PROJECT, [(el, 1.0)], [M_ROWS], n, seed)
-    scores, _xa, _xb, _fab = mc._sens_main_chunk(TEST_PROJECT, (el, 1.0), M_ROWS, n, seed, none, none)
+    scores, _xa, _xb, _fab, _nodes = mc._sens_main_chunk(TEST_PROJECT, (el, 1.0), M_ROWS, n, seed, none, none)
     assert scores == pytest.approx(draws[:, 0, 0], rel=1e-10)
     stats, meta = mc._sens_pilot_chunk(TEST_PROJECT, (el, 1.0), M_ROWS, 1, seed)
     bd.projects.set_current(TEST_PROJECT)
