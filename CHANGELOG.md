@@ -103,7 +103,9 @@ where completed factors no longer apply (see Changed) and where a fix says so (s
   import removes what it wrote. The database counts as background data although it builds on BAFU 2026: read-only,
   found by the search (also with BAFU 2026 alone chosen), part of the automatic choice, with BAFU 2026 below it however
   it is chosen, and removable under Start. Its metadata carry HESTIA's licence and the citation the Registry of Open
-  Data on AWS asks for; `lca_wrench.repair` puts them back with the database's mark.
+  Data on AWS asks for; `lca_wrench.repair` puts them back with the database's mark. The prepared file is downloaded
+  in the dialog from LCA Wrench's site data (a GitHub release, CC BY 4.0, 3 MB), checked against its size and
+  checksum; a file of one's own can still be chosen.
 - **HESTIA on another background**: "Other database" compares a HESTIA product by what HESTIA takes from BAFU 2026,
   and "Move to this background" moves HESTIA as it moves a model, for example onto ecoinvent once its BAFU inputs are
   reviewed there: the copy is background data on top of the target, with HESTIA's licence and citation; one undo

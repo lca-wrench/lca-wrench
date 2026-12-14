@@ -6,7 +6,8 @@ file makes one release a Brightway database: a dataset per crop or processed cro
 as EF 3.1 elementary flows (`ef-3.1-biosphere`), its inputs (fertilisers, fuels, electricity, machinery, pesticides …)
 from BAFU 2026 (`bafu-2026`), multi-output cycles split by economic allocation. The file is JSON (gzipped or not) in
 Brightway's write format, {"<database>|<code>": dataset}; its links to BAFU 2026 carry name, product, unit and location
-besides the key. It is prepared outside LCA Wrench (docs/data.md).
+besides the key. It is prepared outside LCA Wrench (docs/data.md); LCA Wrench publishes the file of the release
+2026-04-30 with its site data and downloads it, checked against its size and checksum (`DOWNLOAD`).
 
 "Add database → HESTIA" (imports.py) writes it into the open project, which needs BAFU 2026 as LCA Wrench imports it
 (sentier-brightway: the same database names and codes). Before anything is written:
@@ -47,7 +48,7 @@ from pathlib import Path
 import bw2data as bd
 from bw2data.backends.schema import ActivityDataset as AD
 
-from . import engine, models
+from . import engine, models, opendata
 from .i18n import _, msg, q
 
 REQUIRED = ("bafu-2026", "ef-3.1-biosphere")  # what the prepared files link into, named as LCA Wrench imports BAFU 2026
@@ -62,6 +63,13 @@ CITATION = ("HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was ac
 ACCESSED = {
     "996cfcf100610f0cbfdf81500dfd67cc73310282c401762bb8ca5d67fbf8d7b3": "2026-12-11",  # hestia-2026-04-30.json.gz
 }
+# the prepared file of the release 2026-04-30 as LCA Wrench publishes it with its site data (a GitHub release, CC BY 4.0,
+# with a README on how it was made): "Add a database → HESTIA" downloads it, checked against this size and checksum.
+# The same file as the link tables' and ACCESSED's (its sha256).
+DOWNLOAD_PAGE = f"{opendata.SITE_DATA}/tag/hestia-2026-04-30"
+DOWNLOAD = opendata.File(
+    "hestia-2026-04-30.json.gz", f"{opendata.SITE_DATA}/download/hestia-2026-04-30/hestia-2026-04-30.json.gz", 3180082,
+    "sha256:996cfcf100610f0cbfdf81500dfd67cc73310282c401762bb8ca5d67fbf8d7b3")
 CHANGES = ("Prepared for BAFU 2026 from HESTIA's aggregated cycles: on-farm emissions as EF 3.1 elementary flows, "
            "inputs linked to bafu-2026, multi-output cycles split by economic allocation (PEF).")
 MAX_BYTES = 2 * 1024**3  # unpacked; the release of 2026-04-30 is 24 MB
@@ -90,6 +98,16 @@ def require_base() -> None:
 def release(name: str) -> str | None:
     m = RELEASE.search(name or "")
     return m[1] if m else None
+
+
+def offered() -> dict:
+    """The published prepared file, for the dialog: its name, size, release and the page it is published on."""
+    return {"name": DOWNLOAD.name, "size": DOWNLOAD.size, "release": release(DOWNLOAD.name), "url": DOWNLOAD_PAGE}
+
+
+def download(folder: str | Path) -> Path:
+    """The published prepared file downloaded into `folder`, checked against its size and checksum."""
+    return opendata.fetch(DOWNLOAD, Path(folder))
 
 
 def looks_like_file(path: str | Path) -> bool:

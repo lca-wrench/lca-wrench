@@ -392,13 +392,23 @@ function rexHtml(n, o) {
 }
 
 // HESTIA's crops on BAFU 2026, from a prepared file (hestia.py): offered when the project has BAFU 2026, or a background
-// a shipped link table puts the file onto (the user's own ecoinvent): then a choice of what to link to
+// a shipped link table puts the file onto (the user's own ecoinvent): then a choice of what to link to. The file LCA
+// Wrench publishes is downloaded (checked against its size and checksum), or a file of the user's own is chosen.
 function hestiaHtml(n, o) {
   const links = o.hestia_links || [];
+  const d = o.hestia_download, local = !d || n.exio_mode === 'file';
+  const mb = d ? (d.size / 1e6).toFixed(1) : '';
+  const how = d ? `<div class="row" style="gap:14px;font-size:13.5px;flex-wrap:wrap">
+      <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="download" ${local ? '' : 'checked'}> ${t('Herunterladen ({mb} MB, Ausgabe {release})', { mb, release: esc(d.release || '') })}</label>
+      <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="file" ${local ? 'checked' : ''}> ${t('Eigene vorbereitete Datei')}</label>
+    </div>` : '';
+  const file = local ? fileBlock(n, t('Vorbereitete Datei (….json.gz)'), '~/Downloads/hestia-2026-04-30.json.gz', '.gz,.json', false)
+    : `<p class="muted" style="font-size:12.5px">${t('Die Datei {name}, von LCA Wrench mit einer Beschreibung veröffentlicht, wie sie gemacht ist; vor dem Lesen mit Grösse und Prüfsumme verglichen.', { name: esc(d.name) })} <a href="${esc(d.url)}" target="_blank" rel="noopener">${t('Seite öffnen')}</a></p>`;
   const choice = links.length ? `<label class="f">${t('Verknüpfen mit')}<select data-np="hestia_link">${o.hestia ? `<option value="" ${n.hestia_link ? '' : 'selected'}>${t('BAFU 2026, wie vorbereitet')}</option>` : ''}${links.map(l => `<option value="${esc(l)}" ${n.hestia_link === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
     <p class="muted" style="font-size:12.5px">${t('Mit ecoinvent setzt die Verknüpfungstabelle von LCA Wrench jeden Input auf den Datensatz deines ecoinvent für das Land oder die Region des HESTIA-Datensatzes und die Emissionen auf seine Stoffflüsse; Stoffe ohne Gegenstück fallen weg und werden gezählt. LCA Wrench liefert keine Daten von ecoinvent mit, nur die Codes der Verknüpfung. Bewässerungswasser zählt zu 60 % als verdunstet, 40 % fliessen zurück (Annahme): ecoinvent zählt als Wasserverbrauch, was verdunstet.')}</p>` : '';
   return `<p class="muted" style="font-size:13.5px">${t('HESTIA (Universität Oxford) veröffentlicht aggregierte Ökobilanzdaten der Landwirtschaft: Ackerkulturen und verarbeitete Produkte (Mehl, Öl, Schrot …) nach Land, mit den Emissionen auf dem Feld. Die vorbereitete Datei macht daraus eine Datenbank auf BAFU 2026: Dünger, Treibstoffe, Strom, Maschinen und Pflanzenschutzmittel kommen aus bafu-2026, die Emissionen sind Flüsse von EF 3.1, Kuppelprodukte sind ökonomisch alloziert. Sie zählt zu den Hintergrunddaten wie BAFU: in der Suche, in der automatischen Wahl, unter Start wieder entfernbar.')}</p>
-    ${fileBlock(n, t('Vorbereitete Datei (….json.gz)'), '~/Downloads/hestia-2026-04-30.json.gz', '.gz,.json', false)}
+    ${how}
+    ${file}
     ${choice}
     <p class="muted" style="font-size:12.5px">${t('Vor dem Schreiben prüft LCA Wrench jede Verknüpfung der Datei mit diesem Projekt; passt eine nicht, wird nichts geschrieben. Quelle: HESTIA, aggregierte Daten (s3://hestia-aggregated-data), CC BY 4.0; zitieren wie in der Registry of Open Data on AWS angegeben (registry.opendata.aws/hestia-aggregated-data).')}</p>`;
 }

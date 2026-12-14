@@ -77,7 +77,7 @@ def running() -> Job | None:
 
 # An EXIOBASE, REX or HESTIA file chosen in the browser: a web page does not get the path of a file, so the file
 # (EXIOBASE 0.6 to 1 GB, REX 4.9 GB, HESTIA a few MB) is copied into a temporary folder of its own and imported from
-# there (api.post_import_upload).
+# there (api.post_import_upload). HESTIA's published file is downloaded into such a folder too.
 # The folder goes once its import has worked, when another file is chosen, or after a day; until then a failed import
 # can be retried.
 UPLOAD_PREFIX = "lca-wrench-exiobase-upload-"
@@ -127,7 +127,8 @@ def options() -> dict:
     out = {"bafu2026": bafu2026.available(), "ecoinvent": ecoinvent.available(),
            "ecoinvent_login": ecoinvent.saved_login(), "system_models": list(ecoinvent.SYSTEM_MODELS),
            "exiobase_versions": list(exiobase.VERSIONS), "exiobase_years": exiobase.YEARS,
-           "rex": rex.available(), "rex_years": rex.YEARS, "rex_sizes": rex.SIZE}
+           "rex": rex.available(), "rex_years": rex.YEARS, "rex_sizes": rex.SIZE,
+           "hestia_download": hestia.offered()}
     c = scenarios.constants()  # a separate process, the first time a few seconds: outside the lock
     av = scenarios.offered(c)  # asks Zenodo which scenario files there are: outside the lock too
     if not s.LOCK.acquire(timeout=1.0):  # an import holds it: the basic options are enough to show its progress
@@ -253,6 +254,10 @@ def _run(job: Job, opts: dict) -> None:
                 phase(msg("BAFU 2026 laden und schreiben (etwa eine Minute) …"))
                 info = bafu2026.install(name)
             elif job.source == "hestia":
+                if opts.get("download"):  # into the folder kept for it (_hestia_path), checked before it is read
+                    phase(msg("Die vorbereitete Datei von HESTIA herunterladen ({mb} MB) …",
+                              mb=round(hestia.DOWNLOAD.size / 1e6, 1)))
+                    hestia.download(Path(opts["path"]).parent)
                 info = hestia.install(opts["path"], phase, opts.get("link"))
             elif job.source == "ecoinvent-account":
                 info = ecoinvent.install_remote(opts["version"], opts["system_model"], opts.get("username"),
@@ -277,6 +282,8 @@ def _run(job: Job, opts: dict) -> None:
             job.error, state = str(e) or e.__class__.__name__, "fehler"
             _undo(name, created, before, dbs0, methods0)
         finally:
+            if job.source == "hestia" and opts.get("download"):
+                drop_upload(opts["path"])  # downloaded: nothing to retry from, a new try downloads it again
             s.acknowledge()
             # the state last: whoever waits for the job sees the project cleaned up (or opened) and the lock free soon
             job.seconds = time.time() - job.started
@@ -286,14 +293,21 @@ def _run(job: Job, opts: dict) -> None:
 def _hestia_path(opts: dict) -> str:
     """The prepared HESTIA file to add to the open project, checked as far as it can be at once: it exists, and the
     project has BAFU 2026, which HESTIA builds on, or (with "link") the background a shipped link table puts it onto
-    (the links themselves are checked by the job, hestia.check)."""
+    (the links themselves are checked by the job, hestia.check). With "download": where the published file will be
+    downloaded to, a temporary folder of its own like a chosen file's."""
+    link = (opts.get("link") or "").strip()
+    if opts.get("download"):
+        if link:
+            hestia.require_target(link)
+        else:
+            hestia.require_base()
+        return str(upload_folder() / hestia.DOWNLOAD.name)
     # a path copied with its quotes (Windows "Copy as path", or by hand) is still the path
     path = (opts.get("path") or "").strip().strip("\"'").strip()
     if not path:
         raise ValueError(_("Bitte die vorbereitete HESTIA-Datei wählen oder ihren Pfad eingeben (….json.gz)."))
     if not Path(path).expanduser().is_file():
         raise ValueError(_("Datei nicht gefunden: {path}", path=path))
-    link = (opts.get("link") or "").strip()
     if link:
         hestia.require_target(link)
     else:

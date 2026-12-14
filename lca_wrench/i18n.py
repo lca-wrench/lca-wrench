@@ -331,6 +331,7 @@ EN = {
     "Bitte die vorbereitete HESTIA-Datei wählen oder ihren Pfad eingeben (….json.gz).":
         "Please choose the prepared HESTIA file or type its path (….json.gz).",
     "Bitte die vorbereitete HESTIA-Datei wählen (….json.gz).": "Please choose the prepared HESTIA file (….json.gz).",
+    "Die vorbereitete Datei von HESTIA herunterladen ({mb} MB) …": "Downloading HESTIA’s prepared file ({mb} MB) …",
     "«{name}» ist weder gzip noch JSON.": "“{name}” is neither gzip nor JSON.",
     "LCA Wrench hat keine Verknüpfung von HESTIA mit «{target}».": "LCA Wrench has no link table from HESTIA to “{target}”.",
     "Diesem Projekt fehlt {missing}, worauf die Verknüpfung zeigt.": "This project lacks {missing}, which the links point to.",
