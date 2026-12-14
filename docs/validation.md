@@ -34,6 +34,7 @@ in B. Versions besides bw2data: bw2calc 2.5.0, numpy 2.5.4, scipy 1.18.1, Python
 | Windows AMD64, Python 3.12.12 | 2026-12-07 | 0.2.0 candidate (4a471b7) | 4.8 | All cases within the bounds below; residual 3.1e-15 |
 | Windows AMD64, Python 3.12.12 | 2026-12-09 | 0.2.0 candidate (18798a8) | 4.8 | The values of 4a471b7 in every case; residual 3.1e-15 |
 | macOS, Darwin arm64, Python 3.12.12 | 2026-12-07 | 0.2.0 candidate (64b47f5) | 4.8 | All cases within the bounds below; residual 1.8e-15 |
+| macOS, Darwin arm64, Python 3.12.12 | 2026-12-13 | 0.2.0, `main` at 7d8be0f (all of 0.2.0 merged) | 4.8 | The values of 64b47f5 in every case; residual 1.8e-15 |
 
 > The 0.2.0 rows are runs of release candidates (4a471b7 and 18798a8 on Windows, 64b47f5 on macOS). Between them the
 > engine got a second way to solve (`LeafLU` in `lca_wrench/engine.py`, for matrices where many columns draw on
@@ -44,6 +45,9 @@ in B. Versions besides bw2data: bw2calc 2.5.0, numpy 2.5.4, scipy 1.18.1, Python
 > `analysis.py` and `service.py` gained only the climate over time (a calculation of its own), the supply chain
 > tree started at a process further down and the check for changes from outside; the lock only added
 > dynamic_characterization and the packages it needs.
+> `main` at 7d8be0f, with everything of 0.2.0 merged (#10, #11, HESTIA in #8, the common methods' units in #12), gives
+> the values of 64b47f5 in every case on macOS: the column "macOS, 0.2.0" below holds for both. The release commit
+> changes only the date and the docs after it.
 > (0.1.1 was not released; its Mac run was reported as passing, but its report never came in.)
 
 ### Largest relative gap per case
