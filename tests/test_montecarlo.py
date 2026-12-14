@@ -2,6 +2,7 @@
 
 import time
 
+import bw2calc as bc
 import bw2data as bd
 import numpy as np
 import pytest
@@ -27,7 +28,14 @@ def setup():
 
 
 def bw2calc_scores(node_id, amount, method, n, seed):
-    lca = mc.mc_lca({bd.get_node(id=node_id): amount}, method, seed)
+    """Plain bw2calc with the app's seeds per resource group (mc._reseed), without mc.drawable."""
+    lca = bc.LCA({bd.get_node(id=node_id): amount}, tuple(method), use_distributions=True, seed_override=seed)
+    lca.lci()
+    lca.lcia()
+    mc._reseed(lca, seed)
+    lca._delete_solver_state()
+    lca.lci_calculation()
+    lca.lcia_calculation()
     out = [lca.score]
     for _ in range(n - 1):
         next(lca)
@@ -175,6 +183,86 @@ def test_separate_databases_draw_independently():
         if ("mc-indep",) in bd.methods:
             bd.Method(("mc-indep",)).deregister()
 
+
+
+def test_undrawable_rows_as_stats_arrays_refuses_them():
+    from stats_arrays import MCRandomNumberGenerator, UncertaintyBase
+
+    nan = np.nan
+    rows = [  # (type, loc, scale, minimum, maximum, refused)
+        (0, 1.0, nan, nan, nan, False),
+        (2, 0.0, 0.0, nan, nan, True),  # lognormal with σ 0 (BAFU 2026)
+        (2, 0.0, nan, nan, nan, True),
+        (2, nan, 0.5, nan, nan, True),
+        (2, 0.0, np.inf, nan, nan, True),  # stats_arrays draws inf or 0 from it, the result becomes inf or nan
+        (2, 0.0, 0.5, nan, nan, False),
+        (3, 1.0, 0.0, nan, nan, True),
+        (3, 1.0, 0.1, nan, nan, False),
+        (4, nan, nan, 2.0, 1.0, True),  # bounds the wrong way round
+        (4, nan, nan, nan, 2.0, True),  # uniform without a minimum
+        (4, nan, nan, 1.0, 2.0, False),
+        (5, 3.0, nan, 1.0, 2.0, True),  # triangular, mode outside its bounds
+        (5, 1.5, nan, 1.0, 2.0, False),
+    ]
+    a = UncertaintyBase.from_dicts(*[{"uncertainty_type": t, "loc": loc, "scale": sc, "minimum": lo, "maximum": hi}
+                                     for t, loc, sc, lo, hi, _ in rows])
+    refused = np.array([r[-1] for r in rows])
+    assert np.array_equal(mc.undrawable(a), refused)
+    for i in np.flatnonzero(refused & ~np.isinf(a["scale"])):  # each one alone stops a whole matrix
+        with pytest.raises(Exception):
+            MCRandomNumberGenerator(a[[0, i]])
+    assert len(MCRandomNumberGenerator(a[~refused]).next()) == (~refused).sum()  # the rest is drawn
+    a["uncertainty_type"][0] = 99  # a type stats_arrays does not know
+    assert mc.undrawable(a)[0]
+
+
+def test_values_without_spread_count_as_fixed():
+    """BAFU 2026: 2,833 lognormals with σ 0. stats_arrays refused the whole matrix ("Real, positive scale (sigma)
+    values are required"); they are values without spread and count with their exact amount, with their sign."""
+    bd.projects.set_current(TEST_PROJECT)
+    flows = [f.key for f in list(bd.Database("BAFU-2025-biosphere"))[:3]]
+    db, method, spread = "mc-sigma-0", ("mc-sigma-0",), ("mc-sigma-0", "spread")
+    s0 = {"uncertainty type": 2, "scale": 0.0}
+    try:
+        bd.Database(db).write({
+            (db, "p"): {"name": "p", "type": "process", "unit": "kg", "exchanges": [
+                {"input": (db, "p"), "amount": 1, "type": "production"},
+                {"input": (db, "q"), "amount": 0.5, "type": "technosphere", "loc": np.log(0.5), **s0},
+                {"input": flows[0], "amount": 2.0, "type": "biosphere", "loc": np.log(2.0), **s0},
+                {"input": flows[1], "amount": -0.25, "type": "biosphere", "loc": np.log(0.25), "negative": True,
+                 **s0},
+                {"input": flows[2], "amount": 3.0, "type": "biosphere", "uncertainty type": 2, "loc": np.log(3.0),
+                 "scale": 0.3}]},
+            (db, "q"): {"name": "q", "type": "process", "unit": "kg", "exchanges": [
+                {"input": (db, "q"), "amount": 1, "type": "production"},
+                {"input": flows[0], "amount": 1.0, "type": "biosphere"}]}})
+        bd.Method(method).write([(flows[0], {"amount": 1.0, "uncertainty type": 2, "loc": 0.0, "scale": 0.0}),
+                                 (flows[1], 1.0)])
+        bd.Method(spread).write([(flows[2], 1.0)])
+        p = bd.get_node(database=db, code="p")
+        with pytest.raises(Exception, match="positive scale"):
+            bc.LCA({p: 1}, method, use_distributions=True).lci()  # what bw2calc alone does
+        d = mc.run_chunk(TEST_PROJECT, [(p.id, 1.0), (p.id, 2.0)], [method, spread], 50, SEED)
+        assert np.allclose(d[:, 0, 0], 2.0 + 0.5 * 1.0 - 0.25, rtol=1e-12, atol=0)  # every draw, fixed
+        assert np.allclose(d[:, 1, 0], 2 * 2.25, rtol=1e-12, atol=0)
+        assert d[:, 0, 1].std() > 0.3 and np.isclose(np.median(d[:, 0, 1]), 3.0, rtol=0.2)  # the rest still spreads
+        r = mc.sensitivity(TEST_PROJECT, (p.id, 1.0), spread, 60, SEED, 1)
+        assert r["entries"] and np.isfinite(r["scores"]).all()
+    finally:
+        if db in bd.databases:
+            del bd.databases[db]
+        for m in (method, spread):
+            if m in bd.methods:
+                bd.Method(m).deregister()
+
+
+def test_drawable_leaves_valid_data_alone(setup):
+    """Data whose distributions can all be drawn (BAFU 2025) reach bw2calc unchanged: the same arrays."""
+    ids, methods = setup
+    _demand, packages, _remap = bd.prepare_lca_inputs(demand={bd.get_node(id=ids[0]): 1}, method=methods[0])
+    before = [[dp.get_resource(i)[0] for i in range(len(dp.resources))] for dp in packages]
+    assert mc.drawable(packages) is packages
+    assert all(a is b for dp, arrays in zip(packages, before) for a, b in zip(dp.data, arrays))
 
 # ---------- sensitivity ----------
 

@@ -7,6 +7,7 @@ through the API and removes it at the end. Skip with LCA_WRENCH_SKIP_BROWSER=1 (
 
 import json
 import os
+import urllib.parse
 import urllib.request
 
 import pytest
@@ -196,6 +197,32 @@ def test_loading_line_and_one_calculation_per_click(open_page, example):
     expect(pg.locator("[data-act=run-setup]")).not_to_have_attribute("aria-busy", "true")
     assert pg.evaluate("nResults") == 1
 
+
+def test_result_leads_to_the_uncertainty_analysis(open_page, example):
+    """Result, «Unsicherheit»: a product of the open calculation goes straight to its uncertainty card; another one
+    (here: another amount) first goes into a calculation the user chooses, once, and that calculation opens there."""
+    pg = open_page(1280, 800)
+    open_result(pg, example["setup"])
+    pg.click("[data-act=fu-uncertainty]")
+    expect(pg.locator("#rail [data-k=rechnen]")).to_have_attribute("aria-current", "page")
+    expect(pg.locator("#mcCard [data-act=mc-start]")).to_be_in_viewport()
+    expect(pg.locator("#sensCard")).to_be_visible()
+
+    open_result(pg, example["setup"])
+    pg.locator("#fuAmt").fill("3")
+    pg.locator("#fuAmt").dispatch_event("change")
+    expect(pg.locator("#fuSetup")).to_have_count(0)  # no longer the calculation's product
+    name = "Unsicherheit aus dem Ergebnis"
+    try:
+        pg.click("[data-act=fu-uncertainty]")
+        expect(pg.locator("#dlgTitle")).to_have_text("In welcher Rechnung die Unsicherheit berechnen?")
+        pg.fill("#chNew", name)
+        pg.press("#chNew", "Enter")
+        expect(pg.locator("#mcCard [data-act=mc-start]")).to_be_in_viewport()
+        cs = json.load(urllib.request.urlopen(f"{URL}/api/setups/get?name={urllib.parse.quote(name)}"))
+        assert [f["amount"] for f in cs["fus"]] == [3] and cs["methods"]
+    finally:
+        post("/api/setups/delete", {"name": name})
 
 def test_result_tabs_one_row_on_phone(open_page, example):
     pg = open_page(390, 800)

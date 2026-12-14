@@ -81,9 +81,67 @@ def _reseed(lca, seed: int, labels=("technosphere_mm", "biosphere_mm", "characte
         lca.characterization_matrix = lca.characterization_mm.matrix
 
 
+def undrawable(d: np.ndarray) -> np.ndarray:
+    """The rows of a distributions array that stats_arrays refuses, and with any one of them the whole matrix: a
+    lognormal or normal without a real μ or a positive, finite σ (BAFU 2026 has 2,833 lognormals with σ 0), bounds
+    the wrong way round, a bounded distribution without its bounds, a type stats_arrays does not know."""
+    from stats_arrays import uncertainty_choices
+
+    t = d["uncertainty_type"]
+    bad = np.isin(t, (2, 3)) & ~(np.isfinite(d["loc"]) & np.isfinite(d["scale"]) & (d["scale"] > 0))
+    bad |= (t > 1) & (d["minimum"] >= d["maximum"])
+    for k in np.unique(t[(t > 1) & ~bad]):
+        rows = np.flatnonzero((t == k) & ~bad)
+        cls = uncertainty_choices.id_dict.get(int(k))
+        if cls is None:
+            bad[rows] = True
+            continue
+        try:
+            cls.validate(d[rows])
+        except Exception:
+            for r in rows:  # rare: only a type whose rows are not all valid is checked row by row
+                try:
+                    cls.validate(d[r:r + 1])
+                except Exception:
+                    bad[r] = True
+    return bad
+
+
+def drawable(packages: list) -> list:
+    """The datapackages with each value whose distribution cannot be drawn (`undrawable`) as a fixed value, its amount:
+    a lognormal with σ 0 is a value without spread. The arrays are replaced in these package objects, never written."""
+    for dp in packages:
+        for i, res in enumerate(dp.resources):
+            if not res["name"].endswith(".distributions"):
+                continue
+            d, _meta = dp.get_resource(i)
+            bad = undrawable(d)
+            if not bad.any():
+                continue
+            amounts, _meta = dp.get_resource(res["name"][: -len("distributions")] + "data")
+            d = d.copy()
+            d["uncertainty_type"][bad] = 0  # bw2data's "no distribution": loc is the amount, with its sign
+            d["loc"][bad] = amounts[bad]
+            for f in ("scale", "shape", "minimum", "maximum"):
+                d[f][bad] = np.nan
+            dp.data[i] = d
+    return packages
+
+
+def switch_method(lca, method: tuple) -> None:
+    """lca.switch_method with the method's factors made drawable."""
+    _demand, packages, _remap = bd.prepare_lca_inputs(method=tuple(method))
+    lca.switch_method(drawable(packages))
+    lca.method = tuple(method)
+
+
 def mc_lca(demand: dict, method: tuple, seed: int):
-    """bw2calc LCA with distributions, independent seeds per resource group (see _reseed), first draw solved."""
-    lca = bc.LCA(demand, tuple(method), use_distributions=True, seed_override=seed)
+    """bw2calc LCA with distributions, independent seeds per resource group (see _reseed), first draw solved. Values
+    whose distribution cannot be drawn count as fixed (`drawable`)."""
+    demand, packages, remapping = bd.prepare_lca_inputs(demand=demand, method=tuple(method))
+    lca = bc.LCA(demand, data_objs=drawable(packages), remapping_dicts=remapping, use_distributions=True,
+                 seed_override=seed)
+    lca.method = tuple(method)
     lca.lci()
     lca.lcia()
     _reseed(lca, seed)
@@ -101,7 +159,7 @@ def run_chunk(project: str, fus: list[tuple[int, float]], methods: list[tuple], 
     lca = mc_lca({node: 1 for node in nodes.values()}, methods[0], seed)
     cms = [lca.characterization_mm]
     for k, m in enumerate(methods[1:], start=1):
-        lca.switch_method(tuple(m))
+        switch_method(lca, m)
         _reseed(lca, seed + 100_003 * k, ("characterization_mm",))
         cms.append(lca.characterization_mm)
     demands = []

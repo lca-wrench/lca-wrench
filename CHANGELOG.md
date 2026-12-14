@@ -140,6 +140,8 @@ where completed factors no longer apply (see Changed) and where a fix says so (s
 - Start page: "Add a database …" is one button, as large and green as "Apply" above it, instead of five small ones;
   the source (ecoinvent, BAFU 2026, a premise scenario, EXIOBASE or REX) is chosen in the dialog.
 - Result: the tab "Supply chain" comes right after "Contributions", before "Map".
+- Result: the button "Uncertainty" leads to the uncertainty and sensitivity analysis of a calculation setup with the
+  product (the open one if it has it, else one to choose or a new one).
 - **Tour**: 17 steps instead of 10. New: getting impact methods (the common methods, the open data for regionalized
   methods and the method editor), a process's place on the map, uncertainty and sensitivity (pointing at the
   uncertainty card of a setup), the result by location, all categories and single scores, the climate over time, and
@@ -162,6 +164,10 @@ where completed factors no longer apply (see Changed) and where a fix says so (s
   instead of 270 (KBOB: 515).
 - **Monte Carlo**: each resource group draws with its own seed, derived reproducibly from the run seed. Separate models
   are now independent; values both share (the background) stay common to them.
+- **Uncertainty on BAFU 2026** stopped with "Real, positive scale (sigma) values are required for lognormal
+  uncertainties": 2,833 of its values have a lognormal with σ 0, and stats_arrays refuses a whole matrix for one of
+  them. A value whose distribution cannot be drawn (σ 0, also bounds the wrong way round and the like) now counts with
+  its amount in every draw, in the uncertainty and the sensitivity analysis; a lognormal with σ 0 has no spread.
 - **Windows**: deleting a project or a background database failed with "WinError 32" because the calculation cache
   kept its processed files open. The cleanup after a failed import or test copy left a half-deleted project behind, and
   a new one of the same name failed with "Project directory already exists". Files are now closed first, folders are

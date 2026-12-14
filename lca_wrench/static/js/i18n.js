@@ -599,6 +599,8 @@ const EN = {
   'Das Archiv der Szenariodaten bei Zenodo war nicht erreichbar. Nicht jeden Pfad gibt es für jedes Modell.': 'The archive of scenario data on Zenodo could not be reached. Not every pathway exists for every model.',
   '{n} Inputs der Modelle kommen aus dem gewählten Hintergrund statt aus der Datenbank, mit der sie verknüpft sind (gleicher Datensatz dort).': '{n} inputs of the models come from the chosen background instead of the database they are linked to (the same dataset there).',
   'Was treibt die Streuung?': 'What drives the spread?',
+  'Monte Carlo und was die Streuung treibt (Beitrag zur Varianz, Sobol): unter «Rechnen», für eine Rechnung mit diesem Produkt': 'Monte Carlo and what drives the spread (contribution to variance, Sobol): in “Calculate”, for a calculation setup with this product',
+  'In welcher Rechnung die Unsicherheit berechnen?': 'In which calculation setup should the uncertainty be computed?',
   'Neu analysieren': 'Analyse again',
   'Analysieren': 'Analyse',
   'Läuft …': 'Running …',
