@@ -7,7 +7,7 @@ import { vDaten } from './views/daten.js';
 import { uncEditType, pedigreeHint } from './sheet.js';
 import { vModell } from './views/modell.js';
 import { vRechnen } from './views/rechnen.js';
-import { vErgebnis, loadErgebnis, resetErgebnis, invRows, loadTargets, fuFromSetup, setupIndex, loadCats, repaintMap, setMapOpt } from './views/ergebnis.js';
+import { vErgebnis, loadErgebnis, resetErgebnis, invRows, fuFromSetup, setupIndex, loadCats, repaintMap, setMapOpt } from './views/ergebnis.js';
 import { HOT_STEPS } from './mapscale.js';
 import { loadCw, traceSpec, movePreview, moveResult } from './views/crosswalk.js';
 import { vVergleich } from './views/vergleich.js';
@@ -1325,10 +1325,14 @@ document.addEventListener('change', ev => {
       finally { render(); }
     }
     else if (el.id === 'parDb') { S.mdb = el.value; S.msel = null; S.mact = null; S.par.adding = null; noteUse('db', S.mdb); await loadView(); render(); }
-    else if (el.id === 'verProj') { S.ver.project = el.value; S.ver.targets = null; S.ver.res = S.ver.detail = null; await loadTargets(); render(); }
-    else if (el.id === 'verDb') { S.ver.database = el.value; S.ver.res = S.ver.detail = null; render(); }
-    else if (el.id === 'cwProj') { S.cw.project = el.value; S.cw.targets = null; S.cw.res = null; S.cw.open = null; await loadCw(); render(); }
-    else if (el.id === 'cwDb') { S.cw.database = el.value; S.cw.res = null; S.cw.open = null; render(); }
+    // one list of every project's background databases: the value is [project, database]
+    else if (el.id === 'verDb') { [S.ver.project, S.ver.database] = JSON.parse(el.value); S.ver.res = S.ver.detail = null; render(); }
+    else if (el.id === 'cwDb') {
+      const [project, database] = JSON.parse(el.value);
+      if (project !== S.cw.project) S.cw.targets = null;  // the methods there
+      Object.assign(S.cw, { project, database, res: null, open: null });
+      await loadCw(); render();
+    }
     else if (el.id === 'cwMethod') { S.cw.method = el.value; S.cw.res = null; render(); }
     else if (el.id === 'cwFile') {
       const f = el.files[0]; el.value = ''; if (!f || !S.cw.res) return;
@@ -1425,7 +1429,7 @@ async function pollExternal() {
   try { p = await (await fetch('/api/poll', { headers: langHeader() })).json(); } catch (_) { return; }
   if (typeof p.external !== 'number' || p.external === S.st.external) return;
   await loadState();
-  resetErgebnis(); S.cw.targets = null;  // a database added from outside is offered under «Other database» too
+  resetErgebnis(); S.cw.targets = null; S.bgdbs = null;  // a database added from outside is offered under «Other database» too
   try { await loadView(); } catch (_) { S.act = S.sel = S.fu = null; }
   render();
   toast(p.what?.length ? t('Ein anderes Programm hat das Projekt geändert. Die Ansicht ist neu geladen ({what}).', { what: p.what.join(', ') })

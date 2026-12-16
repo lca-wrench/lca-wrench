@@ -22,6 +22,7 @@ import os
 import pickle
 import re
 import shutil
+import sqlite3
 import sys
 import threading
 import time
@@ -362,6 +363,57 @@ def leave(name: str) -> None:
     """Back to the project we came from (already opened, so no automatic updates)."""
     if bd.projects.current != name:
         bd.projects.set_current(name, update=False)
+
+
+def _background_of(ds, reg: dict) -> dict[str, int]:
+    """Background databases of another project and their number of nodes, read from its files without opening it:
+    Brightway neither converts nor locks it, and the database file is opened read-only. Roles as engine.database_roles
+    gives them in that project."""
+    pdir = Path(bd.projects._project_dir(ds))
+    meta = json.loads((pdir / "databases.json").read_text(encoding="utf-8"))
+    con = sqlite3.connect((pdir / "lci" / "databases.db").as_uri() + "?mode=ro", uri=True, timeout=2)
+    try:
+        def count(name: str) -> int:
+            return con.execute("SELECT COUNT(*) FROM activitydataset WHERE database = ?", (name,)).fetchone()[0]
+
+        def first_type(name: str) -> str | None:
+            row = con.execute("SELECT type FROM activitydataset WHERE database = ? LIMIT 1", (name,)).fetchone()
+            return row[0] if row else None
+
+        own = set(reg.get("models", {}).get(ds.name, [])) & set(meta)
+        roles = engine.roles_of(meta, first_type, own)
+        return {n: count(n) for n in sorted(roles) if roles[n] == "background"}
+    finally:
+        con.close()
+
+
+def background_databases() -> dict:
+    """The background databases of every project in one list, for «Other database» and «Versions»: a database is
+    found without knowing its project. This project's as everywhere in the app, the others read without opening
+    them (_background_of). Projects in the older format are left out (LCA Wrench opens only a copy of one); those
+    Brightway would convert on opening are named in "rebuild", to be opened first, those that cannot be read in
+    "unreadable"."""
+    reg = registry.load()
+    cur = bd.projects.current
+    out, rebuild, unreadable = [], [], []
+    for p in _project_list(reg):
+        name = p["name"]
+        if p["legacy"]:
+            continue
+        if p["rebuild"]:
+            rebuild.append(name)
+            continue
+        try:
+            if name == cur:
+                found = {n: len(bd.Database(n)) for n, r in sorted(models.roles().items()) if r == "background"}
+            else:
+                found = _background_of(ProjectDataset.get(ProjectDataset.name == name), reg)
+        except Exception:  # one project that cannot be read must not hide the others
+            log.warning("Databases of the project %s not listed", name, exc_info=True)
+            unreadable.append(name)
+            continue
+        out += [{"project": name, "name": n, "count": k} for n, k in found.items()]
+    return {"databases": out, "rebuild": rebuild, "unreadable": unreadable}
 
 
 # ---------- projects in the older format, and projects Brightway would convert ----------

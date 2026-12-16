@@ -109,9 +109,15 @@ def database_roles(model_dbs: set[str] | None = None) -> dict[str, str]:
 
 
 def _database_roles(model_dbs: set[str]) -> dict[str, str]:
+    return roles_of(bd.databases, _first_node_type, model_dbs)
+
+
+def roles_of(meta, first_node_type, model_dbs: set[str]) -> dict[str, str]:
+    """The roles of database_roles from the databases' metadata (name → dict, as bd.databases) and the type of each
+    one's first node: of the current project, or of another one read from its files (service.background_databases)."""
     roles: dict[str, str] = {}
-    for name in bd.databases:
-        t = _first_node_type(name)
+    for name in meta:
+        t = first_node_type(name)
         if name in model_dbs:
             roles[name] = "model"
         elif t is None:
@@ -121,8 +127,8 @@ def _database_roles(model_dbs: set[str]) -> dict[str, str]:
         else:
             roles[name] = "?"
     tech = {n for n, r in roles.items() if r in ("?", "model")}
-    marked = {n for n, r in roles.items() if r == "?" and _marked(bd.databases[n])}
-    deps = {n: set(bd.databases[n].get("depends") or ()) - {n} for n in roles}
+    marked = {n for n, r in roles.items() if r == "?" and _marked(meta[n])}
+    deps = {n: set(meta[n].get("depends") or ()) - {n} for n in roles}
     for name, r in roles.items():
         if r == "?" and name not in marked:
             roles[name] = "model" if deps[name] & tech else "background"

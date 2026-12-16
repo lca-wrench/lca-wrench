@@ -273,6 +273,37 @@ def test_api(setup):
     registry.save(reg)
 
 
+def test_background_databases_of_all_projects(setup, monkeypatch):
+    """«Other database» and «Versions» list the background databases of every project in one list. Another project is
+    read from its files without opening it; its flow list is left out, as a database registered there as a model."""
+    from bw2data.project import ProjectDataset
+
+    bd.projects.set_current(TEST_PROJECT)
+    listed = [{"name": TEST_PROJECT, "legacy": False, "rebuild": False},
+              {"name": OTHER, "legacy": False, "rebuild": False},  # hidden in the project choice, as every test project
+              {"name": "older format", "legacy": True, "rebuild": False},
+              {"name": "to convert", "legacy": False, "rebuild": True},
+              {"name": "gibt-es-nicht", "legacy": False, "rebuild": False}]
+    monkeypatch.setattr(s, "_project_list", lambda reg: listed)
+    guarded, opened = type(bd.projects).set_current, []
+    monkeypatch.setattr(type(bd.projects), "set_current",
+                        lambda self, name, *a, **k: (opened.append(name), guarded(self, name, *a, **k))[1])
+    r = s.background_databases()
+    assert opened == [] and bd.projects.current == TEST_PROJECT
+    here = {n: len(bd.Database(n)) for n, role in models.roles().items() if role == "background"}
+    assert "BAFU-2025-v2" in here and MODEL not in here
+    assert {d["name"]: d["count"] for d in r["databases"] if d["project"] == TEST_PROJECT} == here
+    there = [{"name": d["name"], "count": d["count"]} for d in r["databases"] if d["project"] == OTHER]
+    assert there == [{"name": EI, "count": len(EI_DATA)}]
+    assert r["rebuild"] == ["to convert"] and r["unreadable"] == ["gibt-es-nicht"]
+    assert s._background_of(ProjectDataset.get(ProjectDataset.name == OTHER), {"models": {OTHER: [EI]}}) == {}
+    assert TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"}).get(
+        "/api/background-databases").json() == r
+    monkeypatch.setattr(type(bd.projects), "set_current", guarded)
+    assert there == cw.targets(OTHER)["databases"]  # the same as read in that project
+    assert bd.projects.current == TEST_PROJECT
+
+
 def test_search_nearest_location_first():
     """Manual search in the other database: convertible unit first, then the location nearest to the one asked for."""
     from collections import defaultdict

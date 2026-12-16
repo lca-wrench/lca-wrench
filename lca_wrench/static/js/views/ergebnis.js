@@ -1,6 +1,6 @@
 // Ergebnis: one product in depth. Contributions, Sankey, tree, inventory, profile.
 'use strict';
-import { S, esc, nf, sci, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, RES_SYMBOL, resolutionShort, resolutionText, resolutionOfSummary, mKey, api, noteUse, topicNames, t } from '../core.js';
+import { S, esc, nf, sci, pct, U, explain, bars, methodInfo, methodLabel, familyLabel, familyOptions, categoryOptions, RES_SYMBOL, resolutionShort, resolutionText, resolutionOfSummary, mKey, api, noteUse, topicNames, t, backgroundDatabases, databaseOptions, notListed } from '../core.js';
 import { treeSvg, sankeySvg } from '../charts.js';
 import { loadCw, tCw } from './crosswalk.js';
 import { climateMethods, loadClimate, tKlima } from './klima.js';
@@ -510,31 +510,27 @@ function tWarum() {
 // ---------- versions: the same product in another version of the background data ----------
 
 export async function loadTargets() {
-  const v = S.ver;
-  if (!v.project || !S.st.projects.some(p => p.name === v.project && !p.legacy)) {
-    // default: another database of this project if there is one, else the first other project
-    const own = S.st.databases.filter(d => d.role === 'background' && d.name !== S.fu.database);
-    v.project = own.length ? S.st.project : (S.st.projects.find(p => !p.legacy && p.name !== S.st.project)?.name || S.st.project);
-    v.targets = null;
-  }
-  if (!v.targets) {
-    v.targets = (await api(`/api/versions/targets?project=${encodeURIComponent(v.project)}`))
-      .filter(d => !(v.project === S.st.project && d.name === S.fu.database));
-    if (!v.targets.some(d => d.name === v.database)) v.database = v.targets[0]?.name || null;
+  const v = S.ver, here = S.st.project;
+  // the background databases of every project but the product's own
+  v.targets = (await backgroundDatabases()).databases.filter(d => !(d.project === here && d.name === S.fu.database));
+  if (!v.targets.some(d => d.project === v.project && d.name === v.database)) {
+    // default: another database of this project if there is one, else the first of another project
+    const pick = v.targets.find(d => d.project === here) || v.targets[0];
+    v.project = pick?.project || null;
+    v.database = pick?.name || null;
   }
 }
 
 function tVersionen() {
   const v = S.ver, w = v.res;
-  const projects = S.st.projects.filter(p => !p.legacy);
   const sign = x => x > 0 ? '+' : x < 0 ? '−' : '';
   const form = `<section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="align-items:flex-end">
-      <label class="f">${t('Projekt der anderen Version')}<select id="verProj" ${v.running ? 'disabled' : ''}>${projects.map(p => `<option value="${esc(p.name)}" ${p.name === v.project ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <label class="f">${t('Datenbank')}<select id="verDb" ${v.running ? 'disabled' : ''}>${(v.targets || []).map(d => `<option value="${esc(d.name)}" ${d.name === v.database ? 'selected' : ''}>${esc(d.name)} · ${nf(d.count)}</option>`).join('')}</select></label>
+      <label class="f">${t('Datenbank der anderen Version (alle Projekte)')}<select id="verDb" ${v.running ? 'disabled' : ''}>${databaseOptions(v.targets || [], v.project, v.database)}</select></label>
       <button class="btn primary" data-act="ver-run" ${v.database && !v.running ? '' : 'disabled'}>${w ? t('Neu vergleichen') : t('Vergleichen')}</button>
     </div>
-    ${v.targets && !v.targets.length ? `<p class="empty">${t('In diesem Projekt gibt es keine andere Hintergrund-Datenbank. Wähle ein Projekt mit der anderen Version.')}</p>` : ''}
+    ${v.targets && !v.targets.length ? `<p class="empty">${t('In keinem Projekt gibt es eine andere Hintergrund-Datenbank. Lege ein Projekt mit der anderen Version an.')}</p>` : ''}
+    ${notListed(S.bgdbs)}
     ${v.running ? `<p class="busy" role="status">${t('Vergleiche … beim ersten Mal muss die andere Version vorbereitet werden, bei ecoinvent eine bis zwei Minuten.')}</p>` : ''}
     ${v.error ? `<div class="warnbox"><b>${t('Hinweis')}</b><span>${esc(v.error)}</span></div>` : ''}
   </section>`;

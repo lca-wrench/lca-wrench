@@ -828,6 +828,12 @@ def get_versions_targets(project: str):
     return run(versions.targets, project)
 
 
+@app.get("/api/background-databases")
+def get_background_databases():
+    """Every project's background databases, for «Other database» and «Versions» (service.background_databases)."""
+    return run(s.background_databases)
+
+
 @app.post("/api/versions")
 def post_versions(body: VersionsIn):
     return run(versions.compare, int(body.id), body.amount, _method(body.method), body.project, body.database)

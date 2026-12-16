@@ -65,8 +65,9 @@ outside the app) is shown as "Not explained". Tested in `tests/test_why.py` agai
 
 ## Comparing versions (for example ecoinvent 3.10 against 3.11)
 
-In the result of a background product, tab "Versions": choose the project and database of the other version (another
-project or a second database in the same project), "Compare". LCA Wrench looks for the same product there (same code,
+In the result of a background product, tab "Versions": choose the database of the other version, "Compare". The list
+has the background databases of every project, grouped by project with this one first: the other version can be in
+another project or be a second database in the same one. LCA Wrench looks for the same product there (same code,
 otherwise same name, product, location, unit) and splits the difference exactly (`lca_wrench/versions.py`):
 
 ```text
@@ -92,7 +93,10 @@ copy (see [data.md](data.md)).
 
 In the result, tab "Other database": the same product, calculated once with the background data of this project (for
 example BAFU 2026) and once with another background database (for example ecoinvent). The other database can be in
-another project or in the same one ("Project with the other data"). Code: `lca_wrench/crosswalk.py`; interface:
+another project or in the same one: the list "Database (all projects)" has the background databases of every project,
+grouped by project with this one first. The other projects are read from their files without opening them
+(`service.background_databases`), so none is converted or locked; one that Brightway would convert on opening is named
+below the list, to be opened first. Code: `lca_wrench/crosswalk.py`; interface:
 `lca_wrench/static/js/views/crosswalk.js`.
 
 What the product needs is fixed by the model and stays the same on both sides. With x the supply in this project:
@@ -171,7 +175,8 @@ background itself, d is just that product.
   to the pair's part. Every pair opens further, level by level.
 - **Move the model there:** "Move model to this background …" relinks the model to the reviewed matches for good, as
   a copy (see "Moving a model to another background").
-- **API:** `GET /api/crosswalk/targets`, `POST /api/crosswalk` (compare), `POST /api/crosswalk/trace` (one level down),
+- **API:** `GET /api/background-databases` (every project's, also for "Versions"), `GET /api/crosswalk/targets`,
+  `POST /api/crosswalk` (compare), `POST /api/crosswalk/trace` (one level down),
   `POST /api/crosswalk/search`, `POST /api/crosswalk/choose`, `POST /api/crosswalk/confirm`,
   `GET /api/crosswalk/export`, `POST /api/crosswalk/import`, `POST /api/crosswalk/move/plan`, `POST /api/crosswalk/move`.
 
