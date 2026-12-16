@@ -6,8 +6,11 @@ file makes one release a Brightway database: a dataset per crop or processed cro
 as EF 3.1 elementary flows (`ef-3.1-biosphere`), its inputs (fertilisers, fuels, electricity, machinery, pesticides …)
 from BAFU 2026 (`bafu-2026`), multi-output cycles split by economic allocation. The file is JSON (gzipped or not) in
 Brightway's write format, {"<database>|<code>": dataset}; its links to BAFU 2026 carry name, product, unit and location
-besides the key. It is prepared outside LCA Wrench (docs/data.md); LCA Wrench publishes the file of the release
-2026-04-30 with its site data and downloads it, checked against its size and checksum (`DOWNLOAD`).
+besides the key. It is prepared outside LCA Wrench (docs/data.md); LCA Wrench publishes the files of the release
+2026-04-30 with its site data and downloads the one chosen, checked against its size and checksum (`PUBLISHED`). There
+are two, the same HESTIA cycles made by the same script (`CODE`): `hestia-2026-04-30` with PEF rules on the farm, and
+`hestia-2026-04-30-original` with the on-farm emissions as HESTIA reports them (`VARIANTS`: what each changed, and a
+caution, in the database's metadata).
 
 "Add database → HESTIA" (imports.py) writes it into the open project, which needs BAFU 2026 as LCA Wrench imports it
 (sentier-brightway: the same database names and codes). Before anything is written:
@@ -62,16 +65,53 @@ CITATION = ("HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was ac
 # prepared files whose access date is known, by their sha256: their citation gets it in place of DATE
 ACCESSED = {
     "996cfcf100610f0cbfdf81500dfd67cc73310282c401762bb8ca5d67fbf8d7b3": "2026-12-11",  # hestia-2026-04-30.json.gz
+    "654768f514af39dd1c21d49a4651a6bf0d37a608dbd27f137a623a6e0f2dd6c3": "2026-12-11",  # hestia-2026-04-30-original.json.gz, from the same cycles
 }
-# the prepared file of the release 2026-04-30 as LCA Wrench publishes it with its site data (a GitHub release, CC BY 4.0,
-# with a README on how it was made): "Add a database → HESTIA" downloads it, checked against this size and checksum.
-# The same file as the link tables' and ACCESSED's (its sha256).
+# the prepared files of the release 2026-04-30 as LCA Wrench publishes them with its site data (a GitHub release, CC BY
+# 4.0, each with a README on how it was made): "Add a database → HESTIA" downloads the variant chosen, checked against
+# its size and checksum. The same files as ACCESSED's and the link tables' (their sha256).
 DOWNLOAD_PAGE = f"{opendata.SITE_DATA}/tag/hestia-2026-04-30"
-DOWNLOAD = opendata.File(
-    "hestia-2026-04-30.json.gz", f"{opendata.SITE_DATA}/download/hestia-2026-04-30/hestia-2026-04-30.json.gz", 3180082,
-    "sha256:996cfcf100610f0cbfdf81500dfd67cc73310282c401762bb8ca5d67fbf8d7b3")
-CHANGES = ("Prepared for BAFU 2026 from HESTIA's aggregated cycles: on-farm emissions as EF 3.1 elementary flows, "
-           "inputs linked to bafu-2026, multi-output cycles split by economic allocation (PEF).")
+PUBLISHED = {
+    "pef": opendata.File(
+        "hestia-2026-04-30.json.gz", f"{opendata.SITE_DATA}/download/hestia-2026-04-30/hestia-2026-04-30.json.gz",
+        3180082, "sha256:996cfcf100610f0cbfdf81500dfd67cc73310282c401762bb8ca5d67fbf8d7b3"),
+    "original": opendata.File(
+        "hestia-2026-04-30-original.json.gz",
+        f"{opendata.SITE_DATA}/download/hestia-2026-04-30/hestia-2026-04-30-original.json.gz",
+        3195302, "sha256:654768f514af39dd1c21d49a4651a6bf0d37a608dbd27f137a623a6e0f2dd6c3"),
+}
+DOWNLOAD = PUBLISHED["pef"]  # offered first
+# the authors' script that made both files from HESTIA's cycles (pef_pipeline/hestia_db.py, public), at the commit used
+CODE = "https://github.com/stephan-pfister/mrio-browser/tree/74a4e6af5bb83f0f9a222409bfac0453decad8d5/pef_pipeline"
+# what each variant is, in its database's metadata (format, changes, caution, code)
+VARIANTS = {
+    "pef": {
+        "format": "HESTIA aggregated data, prepared for BAFU 2026 with PEF rules",
+        "changes": ("Prepared for BAFU 2026 from HESTIA's aggregated cycles: on-farm emissions as EF 3.1 elementary "
+                    "flows, inputs linked to bafu-2026, multi-output cycles split by economic allocation (PEF). PEF rules "
+                    "on the farm: pesticides 90 % to agricultural soil, 9 % to air, 1 % to fresh water; no credit for "
+                    "carbon gains from land-use change; N to water as nitrate leaching only, not with eroded soil."),
+        "caution": ("PEF rules applied by the authors, not an official EF-compliant dataset: its BAFU 2026 background "
+                    "is not EF-compliant, so a PEF study on it needs the usual disclaimer. Neither HESTIA nor BAFU has "
+                    "reviewed this preparation."),
+        "command": "python hestia_db.py --rules pef",
+    },
+    "original": {
+        "format": "HESTIA aggregated data as HESTIA reports it, prepared for BAFU 2026",
+        "changes": ("Prepared for BAFU 2026 from HESTIA's aggregated cycles: on-farm emissions as HESTIA reports them, as "
+                    "EF 3.1 elementary flows (carbon gains from land-use and management change credited as negative CO2; "
+                    "N lost with eroded soil as total N to fresh water; pesticides as HESTIA reports them, its PEFCR 2017 "
+                    "split, unidentified active ingredients left out), inputs linked to bafu-2026, multi-output cycles "
+                    "split by economic allocation."),
+        "caution": ("Not PEF-compliant: carbon gains from land-use and management change are credited (44 of 367 "
+                    "cycles), and N lost with eroded soil counts as total N to fresh water (169 cycles, up to thousands "
+                    "of kg N per cycle), which can dominate marine eutrophication. For PEF or EF studies use "
+                    "hestia-2026-04-30 (PEF rules). Neither HESTIA nor BAFU has reviewed this preparation."),
+        "command": "python hestia_db.py --rules hestia",
+    },
+}
+CHANGES = VARIANTS["pef"]["changes"]
+ORIGINAL = re.compile(r"-original\b", re.I)  # in the name of the variant as HESTIA reports it (and of its copies)
 MAX_BYTES = 2 * 1024**3  # unpacked; the release of 2026-04-30 is 24 MB
 TYPES = ("production", "technosphere", "biosphere", "substitution")
 EXAMPLES = 4  # links named in the refusal
@@ -100,14 +140,25 @@ def release(name: str) -> str | None:
     return m[1] if m else None
 
 
-def offered() -> dict:
-    """The published prepared file, for the dialog: its name, size, release and the page it is published on."""
-    return {"name": DOWNLOAD.name, "size": DOWNLOAD.size, "release": release(DOWNLOAD.name), "url": DOWNLOAD_PAGE}
+def offered() -> list[dict]:
+    """The published prepared files, for the dialog: each variant's name, size, release and the page it is on."""
+    return [{"variant": v, "name": f.name, "size": f.size, "release": release(f.name), "url": DOWNLOAD_PAGE,
+             "code": CODE} for v, f in PUBLISHED.items()]
 
 
-def download(folder: str | Path) -> Path:
-    """The published prepared file downloaded into `folder`, checked against its size and checksum."""
-    return opendata.fetch(DOWNLOAD, Path(folder))
+def download(folder: str | Path, variant: str = "pef") -> Path:
+    """The published prepared file of `variant` downloaded into `folder`, checked against its size and checksum."""
+    return opendata.fetch(PUBLISHED[variant], Path(folder))
+
+
+def variant_of(name: str, file: dict | None = None) -> str:
+    """Which variant a HESTIA database is: by its file's checksum where LCA Wrench published it, else by its name
+    ("…-original", also in the names of its linked or moved copies); the PEF one otherwise."""
+    sha = (file or {}).get("sha256")
+    for v, f in PUBLISHED.items():
+        if sha and f.checksum == f"sha256:{sha}":
+            return v
+    return "original" if ORIGINAL.search(name or "") else "pef"
 
 
 def looks_like_file(path: str | Path) -> bool:
@@ -125,22 +176,26 @@ def citation(file: dict | None = None) -> str:
 
 
 def metadata(name: str, file: dict | None = None, linked: dict | None = None) -> dict:
-    """The database's metadata: what it is, its licence and citation, and LCA Wrench's mark (background data it added,
-    which it may remove again); `linked`: the link table that put it onto another background."""
+    """The database's metadata: what it is (its variant's format, changes and caution, and the code that made it), its
+    licence and citation, and LCA Wrench's mark (background data it added, which it may remove again); `linked`: the
+    link table that put it onto another background."""
     rel = release(name)
-    changes = CHANGES
+    v = VARIANTS[variant_of(name, file)]
+    changes = v["changes"]
     if linked:
         changes += (f" Linked to {linked['target']} by LCA Wrench's link table: each input to the dataset there for the "
                     f"HESTIA dataset's country or region, emissions to its elementary flows; {linked['left_out_flows']} "
                     "flows without a counterpart left out." + (f" {linked['note']}" if linked.get("note") else ""))
     return {
-        "format": "HESTIA aggregated data, prepared for BAFU 2026" + (f", linked to {linked['target']}" if linked else ""),
+        "format": v["format"] + (f", linked to {linked['target']}" if linked else ""),
         "source": "HESTIA, https://www.hestia.earth" + (f", aggregated data release {rel}" if rel else "")
                   + ", s3://hestia-aggregated-data",
         "license": LICENCE,
         "license_url": LICENCE_URL,
         "citation": citation(file),
         "changes": changes,
+        "caution": v["caution"],
+        "code": f"{CODE} ({v['command']})",
         "lca_wrench": {"kind": "lci", "background": True, "source": "hestia", **({"release": rel} if rel else {}),
                        **({"file": file} if file else {}), **({"linked": linked} if linked else {})},
     }

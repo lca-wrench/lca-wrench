@@ -324,12 +324,30 @@ BAFU 2026 (`lca_wrench/hestia.py`).
   authors, from HESTIA's aggregated cycles and BAFU 2026 only (no ecoinvent). Its format is Brightway's write format
   as gzipped JSON, `{"<database>|<code>": dataset}`; the links to BAFU carry name, product, unit and location besides
   the key.
-- **Downloaded in the app:** LCA Wrench publishes the prepared file with its site data, as a GitHub release
+- **Downloaded in the app:** LCA Wrench publishes the prepared files with its site data, as a GitHub release
   ([stephan-pfister/lca-wrench-site-data, release hestia-2026-04-30](https://github.com/stephan-pfister/lca-wrench-site-data/releases/tag/hestia-2026-04-30),
-  CC BY 4.0, with a README on how it was made and how to cite it). "Download" in the dialog fetches it (3,180,082
-  bytes), checks its size and SHA-256 before it is read (`hestia.DOWNLOAD`; another file is refused and nothing is
-  written) and removes the download after the import. The same checksum is the one the link table onto ecoinvent 3.13
-  and the citation's access date are made for. A file of one's own can still be chosen ("Own prepared file": "Choose
+  CC BY 4.0, each with a README on how it was made and how to cite it). "Download" in the dialog fetches the variant
+  chosen (below; 3,180,082 and 3,195,302 bytes), checks its size and SHA-256 before it is read (`hestia.PUBLISHED`;
+  another file is refused and nothing is written) and removes the download after the import. The same checksums are
+  the ones the link tables onto ecoinvent 3.13 and the citation's access date are made for.
+- **Two variants, side by side if wanted:** the same 367 HESTIA cycles, links to BAFU 2026, economic allocation and
+  pesticides, made by the same script of the authors
+  ([pef_pipeline/hestia_db.py](https://github.com/stephan-pfister/mrio-browser/tree/74a4e6af5bb83f0f9a222409bfac0453decad8d5/pef_pipeline/hestia_db.py), `--rules pef` or
+  `--rules hestia`). They differ in two on-farm emissions that HESTIA reports and the PEF rules leave out:
+
+  | | `hestia-2026-04-30`: **PEF rules** | `hestia-2026-04-30-original`: **as HESTIA reports it** |
+  |---|---|---|
+  | Carbon gains from land-use and management change | not credited (PEF) | credited as negative CO2, land use change: 63 exchanges, 44 of the 367 cycles |
+  | N lost with eroded soil | left out: N to water as nitrate leaching only, as PEF, ecoinvent and Agribalyse count it | total N to fresh water ("Nitrogen, Total (excluding N2)"): 223 exchanges, 169 cycles, up to thousands of kg N per cycle |
+  | Split datasets | "PEF-allocated to …" | "allocated to …" |
+
+  Pesticides are the same in both: HESTIA's own model for them is the PEFCR Guidance 2017 split (90 % to agricultural
+  soil, 9 % to air, 1 % to fresh water), which the PEF variant applies too. **Caution**, in each database's metadata
+  (`caution`, with `code`: the script at the commit used) and in the dialog: the variant as HESTIA reports it is not
+  PEF-compliant, and the N with eroded soil can dominate marine eutrophication of the crops concerned; for PEF or EF
+  studies take the variant with PEF rules. That one is not an official EF-compliant dataset either: BAFU 2026 below it
+  is not EF-compliant, so a PEF study on it needs the usual disclaimer. Neither HESTIA nor BAFU has reviewed either
+  preparation. A database's variant is known by its file's checksum, else by its name (`…-original`). A file of one's own can still be chosen ("Own prepared file": "Choose
   file …", copied to the server like EXIOBASE's) or its path typed in.
 - **Checked before anything is written:** the file (one database named `hestia…`, each dataset with exchanges, each
   exchange a link, a type and a finite amount); the project (BAFU 2026 as LCA Wrench imports it: `bafu-2026` and

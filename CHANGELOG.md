@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **HESTIA in two variants**: "Add a database → HESTIA" downloads, next to the database with PEF rules
+  (`hestia-2026-04-30`), one with the on-farm emissions as HESTIA reports them (`hestia-2026-04-30-original`): carbon
+  gains from land-use change credited and N lost with eroded soil counted, which the PEF rules leave out. The same
+  HESTIA cycles, BAFU 2026 links, allocation and pesticides otherwise; both can be in one project. The dialog and each
+  database's metadata carry a caution (the original is not PEF-compliant) and a link to the script that made it.
+  "Link to ecoinvent 3.13" works for both.
+
 ## 0.2.0
 
 Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are part of this release.
