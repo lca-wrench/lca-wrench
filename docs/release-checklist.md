@@ -26,7 +26,7 @@ decided separately; nothing here runs by itself.
   CI installs and updates the unsigned packages on each system; the signed Mac installer app with its dialogs is tried
   by hand.
 
-## Open for 0.2.0 (as of 2026-12-14)
+## Open for 0.2.0 (as of 2026-12-16)
 
 0.1.1 was prepared but never released: 0.2.0 is the next release after 0.1.0, and its changelog covers everything
 since then, the fixes of 0.1.1 included. Version, changelog, `CITATION.cff` and README are set for 0.2.0.
@@ -48,11 +48,16 @@ since then, the fixes of 0.1.1 included. Version, changelog, `CITATION.cff` and 
   drives the spread?" from the job's own project). #16 fixes what Stephan's manual test of the installed candidate
   23b45cc found on BAFU 2026 (2026-12-14). No new dependency since 20c0653; the deterministic calculation (engine,
   analysis, factors by location, methods) is unchanged since 7d8be0f.
+- Merged after the candidate: #18 (8735b53, 2026-12-16: HESTIA in two variants, with PEF rules and with the on-farm
+  emissions as HESTIA reports them, each with a caution and a link to the script that made it; a second prepared file
+  `hestia-2026-04-30-original` and its link table to ecoinvent 3.13). It is not in `v0.2.0-rc1`. Its changelog entry
+  is under "Unreleased": the release commit moves it into 0.2.0, or 0.2.0 is released from a commit before it.
 - The GitHub workflow passed on Linux, Windows and macOS on the pull requests' last commits: #15 on 23b45cc and #16 on
-  a5f9f89 (7 of 7 jobs each), and on `main` on 35df4b1 (#15 merged). On cfdf7ad it ran when this was written; both
-  macOS jobs ended "cancelled" without a runner and are re-run (see [ci.md](ci.md)). Locally: 426 tests (browser
-  tests in Chrome) on #15 with the uncertainty change of #16, then `tests/test_montecarlo.py` and
-  `tests/test_regional.py` (45) after the names fix.
+  a5f9f89 (7 of 7 jobs each), on `main` on 35df4b1 (#15 merged), and on cfdf7ad (7 of 7, 2026-12-14): the macOS jobs
+  ended "cancelled" without a runner and passed when re-run (install and test on the third attempt, the update on the
+  fourth; see [ci.md](ci.md)). On 8735b53 (#18 merged): Linux and Windows passed, both macOS jobs "cancelled" without
+  a runner, to be re-run. Locally: 426 tests (browser tests in Chrome) on #15 with the uncertainty change of #16, then
+  `tests/test_montecarlo.py` and `tests/test_regional.py` (45) after the names fix.
 - `CITATION.cff` still says `date-released: "2026-12-07"`, the day the release was prepared: set it to the actual day
   in the release commit of 0.2.0.
 - `docs/validation.md`: `scripts/validate.py` ran on macOS on 7d8be0f (2026-12-13): the values of the candidate
@@ -68,14 +73,20 @@ since then, the fixes of 0.1.1 included. Version, changelog, `CITATION.cff` and 
   (23b45cc, then cfdf7ad); found and fixed so far: the uncertainty analysis on BAFU 2026 and the names in "What drives
   the spread?" (#16). Still open: HESTIA's prepared file imported into a test copy of a project with BAFU 2026 and
   into one with ecoinvent 3.13 cut-off (the link table), a product calculated, "Other database" and "Move to this
-  background" tried once; the other points of "Manual tests".
+  background" tried once; the other points of "Manual tests". #18 changes the HESTIA dialog and import after the
+  candidate: the HESTIA points are tested on `main` with #18 (or on a second candidate).
 - HESTIA's prepared file: the release `hestia-2026-04-30` of `stephan-pfister/lca-wrench-site-data` is published
   (2026-12-14) with the file (3,180,082 bytes, the checksum in `hestia.DOWNLOAD`) and its README; "Download" in the
-  dialog imported it on a copy of a BAFU 2026 project (684 datasets).
+  dialog imported it on a copy of a BAFU 2026 project (684 datasets). For #18 the second file
+  `hestia-2026-04-30-original.json.gz` (3,195,302 bytes) and its README were added to the same release (2026-12-16);
+  the size and SHA-256 GitHub reports match `hestia.PUBLISHED` on `main`.
 - Pre-release `v0.2.0-rc1` (decided on 2026-12-14): the tag on cfdf7ad and a GitHub pre-release (not marked Latest),
   with the unsigned packages built from it (`pack_mac.sh`, `pack_linux.sh`, `pack_windows.sh`) and their SHA-256 in
-  the notes; published once the workflow on cfdf7ad is green. Stephan's LCA Wrench is installed from its Mac package
-  (0.2.0 cfdf7ad).
+  the notes. Published on 2026-12-14 after the workflow on cfdf7ad was green:
+  https://github.com/lca-wrench/lca-wrench/releases/tag/v0.2.0-rc1 (annotated tag, 0.1.0 stays Latest). The sizes and
+  SHA-256 GitHub reports for the three files match the packages and the notes (Mac 4596dffc…, Windows bcababf5…,
+  Linux 0f8a7083…); each package's `VERSION` is `0.2.0 cfdf7ad 2026-12-14`. Stephan's LCA Wrench is installed from
+  its Mac package.
 - Then for 0.2.0: the release commit with the date, the tag `v0.2.0` on it, and the packages built from it, the Mac
   app signed and notarized. This Mac has no "Developer ID Application" certificate (checked on 2026-12-14): the
   signed package is built where the certificate is.
