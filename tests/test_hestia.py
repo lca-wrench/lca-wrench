@@ -44,7 +44,7 @@ AN = 8.0 + 0.01 * 273 + 2.0 * 0.1
 GRAIN_SCORE = (150 * AN + 80 * 0.5 + 50 * 0.1 + 2.5 * 273 + 1.0) / (7500 - 200)
 FLOUR_SCORE = 1.3 * GRAIN_SCORE + 0.05 * 0.1
 # what the import (or a move) writes into the database's metadata, and repair.py puts back
-CREDIT = ("format", "source", "license", "license_url", "citation", "changes", "lca_wrench")
+CREDIT = ("format", "source", "license", "license_url", "citation", "changes", "caution", "code", "lca_wrench")
 
 
 def _drop_project(name):
@@ -190,6 +190,9 @@ def test_import_writes_hestia_as_background_data(project, tmp_path):
     assert meta["license"] == "CC BY 4.0" and meta["license_url"] == "https://creativecommons.org/licenses/by/4.0/"
     assert meta["citation"] == hestia.CITATION and "registry.opendata.aws/hestia-aggregated-data" in meta["citation"]
     assert "2026-04-30" in meta["source"] and "bafu-2026" in meta["changes"]
+    # the variant with PEF rules (the file's name says so; no published checksum here): its caution, the code that made it
+    assert (meta["format"], meta["caution"]) == (hestia.VARIANTS["pef"]["format"], hestia.VARIANTS["pef"]["caution"])
+    assert meta["code"] == f"{hestia.CODE} (python hestia_db.py --rules pef)"
     assert meta["lca_wrench"] == {"kind": "lci", "background": True, "source": "hestia", "release": "2026-04-30",
                                   "file": {"name": path.name, "sha256": r["sha256"]}}
     assert sorted(meta["depends"]) == [BAFU, BIO]
@@ -737,11 +740,12 @@ def test_api_upload_import_and_remove(project, tmp_path):
         imports._uploads.clear()
 
 
-def _published(monkeypatch, content: bytes, sent: bytes | None = None) -> list:
-    """The published file stands for `content` (its size and checksum); the network sends `sent` (else `content`).
-    The URLs asked for are listed in the answer."""
-    monkeypatch.setattr(hestia, "DOWNLOAD", opendata.File(hestia.DOWNLOAD.name, hestia.DOWNLOAD.url, len(content),
-                                                          "sha256:" + hashlib.sha256(content).hexdigest()))
+def _published(monkeypatch, content: bytes, sent: bytes | None = None, variant: str = "pef") -> list:
+    """The published file of `variant` stands for `content` (its size and checksum); the network sends `sent` (else
+    `content`). The URLs asked for are listed in the answer."""
+    f = hestia.PUBLISHED[variant]
+    monkeypatch.setitem(hestia.PUBLISHED, variant, opendata.File(f.name, f.url, len(content),
+                                                                 "sha256:" + hashlib.sha256(content).hexdigest()))
     asked = []
 
     def chunks(url):
@@ -769,12 +773,13 @@ def test_published_file_downloaded_and_imported(project, monkeypatch):
     asked = _published(monkeypatch, content)
     c = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
     try:
-        assert c.get("/api/import/options").json()["hestia_download"] == {
-            "name": "hestia-2026-04-30.json.gz", "size": len(content), "release": "2026-04-30",
-            "url": hestia.DOWNLOAD_PAGE}
+        offered = c.get("/api/import/options").json()["hestia_download"]
+        assert offered[0] == {"variant": "pef", "name": "hestia-2026-04-30.json.gz", "size": len(content),
+                              "release": "2026-04-30", "url": hestia.DOWNLOAD_PAGE, "code": hestia.CODE}
+        assert [o["variant"] for o in offered] == ["pef", "original"]
         st = _wait(c, c.post("/api/import/start", json={"name": PROJECT, "source": "hestia", "download": True}).json())
         assert st["state"] == "fertig", st
-        assert asked == [hestia.DOWNLOAD.url] and st["result"]["datasets"] == 2
+        assert asked == [hestia.PUBLISHED["pef"].url] and st["result"]["datasets"] == 2
         assert not imports._uploads  # the download is gone with its folder
         assert bd.Database(DB).metadata["license"] == "CC BY 4.0"
     finally:
@@ -813,10 +818,59 @@ def test_download_refused_at_once_without_bafu_2026(project, monkeypatch):
 
 
 def test_published_file_is_the_one_linked_and_cited():
-    """The file the app downloads is the one the link tables are made for and whose access date the citation names:
-    a file published anew needs all three changed together."""
-    sha = hestia.DOWNLOAD.checksum.removeprefix("sha256:")
-    assert hestia.DOWNLOAD.checksum.startswith("sha256:") and sha in hestia.ACCESSED
-    assert {t["file_sha256"] for t in hestia.link_tables()} == {sha}
-    assert hestia.DOWNLOAD.url == f"{hestia.DOWNLOAD_PAGE.replace('/tag/', '/download/')}/{hestia.DOWNLOAD.name}"
-    assert hestia.release(hestia.DOWNLOAD.name) == "2026-04-30"
+    """The files the app downloads are the ones the link tables are made for and whose access date the citation
+    names: a file published anew needs all three changed together. Each is known as its variant by its checksum."""
+    shas = set()
+    for variant, f in hestia.PUBLISHED.items():
+        sha = f.checksum.removeprefix("sha256:")
+        assert f.checksum.startswith("sha256:") and sha in hestia.ACCESSED, variant
+        assert f.url == f"{hestia.DOWNLOAD_PAGE.replace('/tag/', '/download/')}/{f.name}"
+        assert hestia.release(f.name) == "2026-04-30" and hestia.variant_of("hestia", {"sha256": sha}) == variant
+        shas.add(sha)
+    assert {t["file_sha256"] for t in hestia.link_tables()} == shas
+    assert hestia.DOWNLOAD == hestia.PUBLISHED["pef"] and set(hestia.VARIANTS) == set(hestia.PUBLISHED)
+    assert hestia.CODE.startswith("https://github.com/") and "/tree/" in hestia.CODE
+
+
+def test_variant_known_by_its_file_else_by_its_name():
+    """The variant as HESTIA reports it is "…-original" (also its linked or moved copies); a published file is known by
+    its checksum whatever its name; the PEF one otherwise. Its metadata say what it is, with a caution and the code."""
+    pef, orig = (hestia.PUBLISHED[v].checksum.removeprefix("sha256:") for v in ("pef", "original"))
+    assert hestia.variant_of("hestia-x", {"sha256": orig}) == "original"
+    assert hestia.variant_of("hestia-x-original", {"sha256": pef}) == "pef"
+    assert hestia.variant_of("hestia-2026-04-30-original [ecoinvent-3.13-cutoff]") == "original"
+    assert hestia.variant_of("hestia-2026-04-30") == hestia.variant_of("hestia-2026-04-30 [other]") == "pef"
+    m = hestia.metadata("hestia-2026-04-30-original")
+    assert m["caution"].startswith("Not PEF-compliant") and "eroded soil" in m["changes"]
+    assert m["code"] == f"{hestia.CODE} (python hestia_db.py --rules hestia)"
+    assert m["format"] == "HESTIA aggregated data as HESTIA reports it, prepared for BAFU 2026"
+
+
+def test_original_downloaded_next_to_the_pef_one(imported, monkeypatch):
+    """"Download" with the variant as HESTIA reports it: a database of its own next to the PEF one, background data
+    too, with what it is, its caution and the code that made it. A variant that does not exist is refused at once."""
+    orig = "hestia-2026-04-30-original"
+    content = gzip.compress(json.dumps(_hestia(orig)).encode("utf-8"))
+    asked = _published(monkeypatch, content, variant="original")
+    c = TestClient(app, base_url="http://127.0.0.1", headers={"X-LCA-Wrench": "1"})
+    try:
+        offered = c.get("/api/import/options").json()["hestia_download"]
+        assert offered[1]["name"] == f"{orig}.json.gz" and offered[1]["size"] == len(content)
+        st = _wait(c, c.post("/api/import/start", json={"name": PROJECT, "source": "hestia", "download": True,
+                                                         "variant": "original"}).json())
+        assert st["state"] == "fertig", st
+        assert asked == [hestia.PUBLISHED["original"].url] and st["result"]["database"] == orig
+        meta = bd.databases[orig]
+        assert (meta["format"], meta["caution"]) == (hestia.VARIANTS["original"]["format"],
+                                                     hestia.VARIANTS["original"]["caution"])
+        assert meta["code"].endswith("--rules hestia)") and meta["lca_wrench"]["file"]["name"] == f"{orig}.json.gz"
+        assert bd.databases[DB]["caution"] == hestia.VARIANTS["pef"]["caution"]  # the PEF one stays as it is
+        roles = models.roles()
+        assert roles[DB] == roles[orig] == "background" and backgrounds.removable(orig)
+        assert not imports._uploads
+        with pytest.raises(ValueError, match="Diese Fassung von HESTIA gibt es nicht"):
+            imports.start(PROJECT, "hestia", {"download": True, "variant": "nope"})
+    finally:
+        _clear_uploads()
+        if orig in bd.databases:
+            s.remove_background(orig)

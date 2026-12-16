@@ -334,6 +334,7 @@ EN = {
     "Die vorbereitete Datei von HESTIA herunterladen ({mb} MB) …": "Downloading HESTIA’s prepared file ({mb} MB) …",
     "«{name}» ist weder gzip noch JSON.": "“{name}” is neither gzip nor JSON.",
     "LCA Wrench hat keine Verknüpfung von HESTIA mit «{target}».": "LCA Wrench has no link table from HESTIA to “{target}”.",
+    "Diese Fassung von HESTIA gibt es nicht: {name}.": "There is no such variant of HESTIA: {name}.",
     "Diesem Projekt fehlt {missing}, worauf die Verknüpfung zeigt.": "This project lacks {missing}, which the links point to.",
     "Die Verknüpfung mit «{target}» gilt für die vorbereitete Datei, für die sie gemacht wurde (nach ihrer Prüfsumme); "
     "«{name}» ist eine andere Datei.":

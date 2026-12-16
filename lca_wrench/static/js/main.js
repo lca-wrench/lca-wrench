@@ -39,7 +39,7 @@ async function newProject({ source = 'empty', target = null, name = '', add = fa
     system_model: 'cutoff', lci_path: '', lcia_path: '', job: null,
     source_db: ps?.name || '', model: opts.premise?.models?.[0] || 'remind', pathway: (opts.premise?.pathways || []).includes('SSP2-NPi') ? 'SSP2-NPi' : opts.premise?.pathways?.[0] || '',
     years: '2030, 2050', key: '', exio_mode: 'download', path: '', upload: null, exio_version: opts.exiobase_versions?.[0] || '', exio_year: '2022', system: 'pxp',
-    biosphere: opts.biospheres?.[0] || '', db_name: '', hestia_link: opts.hestia ? '' : (opts.hestia_links || [])[0] || '' });
+    biosphere: opts.biospheres?.[0] || '', db_name: '', hestia_link: opts.hestia ? '' : (opts.hestia_links || [])[0] || '', hestia_variant: 'pef' });
 }
 // a download of open data: its progress in the dialog while open; the new state and a note when done
 let followingOpenData = false;
@@ -122,6 +122,7 @@ async function submitNewProject() {
     // REX may be left unlinked (''); EXIOBASE's list then shows, and takes, the first flow list
     path, biosphere: n.biosphere || (n.source === 'exiobase' ? n.opts?.biospheres?.[0] : null) || null, db_name: n.db_name.trim() || null,
     link: n.source === 'hestia' ? (n.hestia_link || null) : null, download: hestiaDownload,
+    variant: hestiaDownload ? (n.hestia_variant || 'pef') : null,
     system: n.system, year: !table || n.exio_mode === 'file' ? null : n.source === 'rex' ? rexYear(n, n.opts || {}) : +n.exio_year });
   n.password = ''; n.key = '';  // not kept in the page longer than needed
   await followImport(job);

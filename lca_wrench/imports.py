@@ -202,7 +202,11 @@ def start(name: str, source: str, opts: dict) -> dict:
     if source in EXTERNAL:
         return _start_external(name, source, opts)
     if source == "hestia":
-        opts = {**opts, "path": _hestia_path(opts), "link": (opts.get("link") or "").strip() or None}
+        variant = (opts.get("variant") or "pef").strip()
+        if variant not in hestia.PUBLISHED:
+            raise ValueError(_("Diese Fassung von HESTIA gibt es nicht: {name}.", name=variant))
+        opts = {**opts, "variant": variant, "path": _hestia_path({**opts, "variant": variant}),
+                "link": (opts.get("link") or "").strip() or None}
     if add and source.startswith("ecoinvent"):
         db = ecoinvent.database_name(opts.get("version", ""), opts.get("system_model", ""))
         if db in bd.databases:
@@ -256,8 +260,8 @@ def _run(job: Job, opts: dict) -> None:
             elif job.source == "hestia":
                 if opts.get("download"):  # into the folder kept for it (_hestia_path), checked before it is read
                     phase(msg("Die vorbereitete Datei von HESTIA herunterladen ({mb} MB) …",
-                              mb=round(hestia.DOWNLOAD.size / 1e6, 1)))
-                    hestia.download(Path(opts["path"]).parent)
+                              mb=round(hestia.PUBLISHED[opts["variant"]].size / 1e6, 1)))
+                    hestia.download(Path(opts["path"]).parent, opts["variant"])
                 info = hestia.install(opts["path"], phase, opts.get("link"))
             elif job.source == "ecoinvent-account":
                 info = ecoinvent.install_remote(opts["version"], opts["system_model"], opts.get("username"),
@@ -293,15 +297,16 @@ def _run(job: Job, opts: dict) -> None:
 def _hestia_path(opts: dict) -> str:
     """The prepared HESTIA file to add to the open project, checked as far as it can be at once: it exists, and the
     project has BAFU 2026, which HESTIA builds on, or (with "link") the background a shipped link table puts it onto
-    (the links themselves are checked by the job, hestia.check). With "download": where the published file will be
-    downloaded to, a temporary folder of its own like a chosen file's."""
+    (the links themselves are checked by the job, hestia.check). With "download": where the published file of the
+    chosen variant (PEF rules, or as HESTIA reports it) will be downloaded to, a temporary folder of its own like a
+    chosen file's."""
     link = (opts.get("link") or "").strip()
     if opts.get("download"):
         if link:
             hestia.require_target(link)
         else:
             hestia.require_base()
-        return str(upload_folder() / hestia.DOWNLOAD.name)
+        return str(upload_folder() / hestia.PUBLISHED[opts.get("variant") or "pef"].name)
     # a path copied with its quotes (Windows "Copy as path", or by hand) is still the path
     path = (opts.get("path") or "").strip().strip("\"'").strip()
     if not path:

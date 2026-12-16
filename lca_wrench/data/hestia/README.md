@@ -24,6 +24,13 @@ onto ecoinvent 3.13 cut-off as Brightway imports it (databases `ecoinvent-3.13-c
 - `also` (with `also_note`): flows booked once more as other flows of the target, times a factor, with a comment on
   each added exchange. Here: the on-farm water, see below. 591 exchanges of the file, 1,182 added.
 
+## links-ecoinvent-3.13-cutoff-original.json
+
+The same for `hestia-2026-04-30-original.json.gz` (sha256 `654768f514af39dd1c21d49a4651a6bf0d37a608dbd27f137a623a6e0f2dd6c3`),
+the variant with the on-farm emissions as HESTIA reports them: the same `inputs` and `also`, and one more flow, the N
+lost with eroded soil ("Nitrogen, Total (excluding N2)" to fresh water): 671 of its 731 EF 3.1 flows, the same 60 left
+out.
+
 ## On-farm water: 60 % evaporated, 40 % returned (an assumption)
 
 HESTIA's irrigation water is water taken: in the file, EF 3.1 resource flows ("Water", "Ground Water", "river water",
