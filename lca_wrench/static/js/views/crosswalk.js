@@ -2,23 +2,24 @@
 // background database (another project or this one). Each background dataset the product uses directly gets a
 // counterpart: saved, by code, or suggested by name; the user confirms or changes it.
 'use strict';
-import { S, esc, nf, sci, pct, explain, methodLabel, api, spellingNote, isModelDb, t } from '../core.js';
+import { S, esc, nf, sci, pct, explain, methodLabel, api, spellingNote, isModelDb, t, backgroundDatabases, databaseOptions, notListed } from '../core.js';
 import { locList } from './daten.js';
 
 export async function loadCw() {
-  const c = S.cw;
-  const usable = p => p && S.st.projects.some(x => x.name === p && !x.legacy);
-  if (!usable(c.project)) {
-    // default: a project whose name says ecoinvent, else another background database here, else the first other project
-    const others = S.st.projects.filter(p => !p.legacy && p.name !== S.st.project);
-    const own = S.st.databases.filter(d => d.role === 'background');
-    c.project = others.find(p => /ecoinvent/i.test(p.name))?.name || (own.length > 1 ? S.st.project : others[0]?.name || S.st.project);
+  const c = S.cw, here = S.st.project;
+  const all = (await backgroundDatabases()).databases;
+  if (!all.some(d => d.project === c.project && d.name === c.database)) {
+    // default: ecoinvent in another project, else ecoinvent here, else another background database here, else the
+    // first of another project (the product's own database only if there is no other)
+    const own = d => d.project === here && d.name === S.fu.database, ei = d => /ecoinvent/i.test(d.name) || /ecoinvent/i.test(d.project);
+    const pick = all.find(d => d.project !== here && ei(d)) || all.find(d => !own(d) && ei(d))
+      || all.find(d => d.project === here && !own(d)) || all.find(d => d.project !== here) || all[0];
+    c.project = pick?.project || here;
+    c.database = pick?.name || null;
     c.targets = null;
   }
-  if (!c.targets) {
+  if (!c.targets && c.database) {  // the methods of the project the database is in
     c.targets = await api(`/api/crosswalk/targets?project=${encodeURIComponent(c.project)}`);
-    const dbs = c.targets.databases.map(d => d.name);
-    if (!dbs.includes(c.database)) c.database = dbs.find(n => /ecoinvent/i.test(n)) || dbs.find(n => n !== S.fu.database) || dbs[0] || null;
     if (c.method && !c.targets.methods.some(m => JSON.stringify(m) === c.method)) c.method = '';
   }
 }
@@ -191,17 +192,17 @@ function drivers(w, ml) {
 
 export function tCw() {
   const c = S.cw, w = c.res;
-  const projects = S.st.projects.filter(p => !p.legacy);
+  const all = S.bgdbs?.databases;
   const methods = c.targets?.methods || [];
   const ml = m => methodLabel({ family: m[0], name: m.slice(1).join(' · ') });
   const form = `<section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="align-items:flex-end">
-      <label class="f">${t('Projekt mit den anderen Daten')}<select id="cwProj" ${c.running ? 'disabled' : ''}>${projects.map(p => `<option value="${esc(p.name)}" ${p.name === c.project ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <label class="f">${t('Datenbank')}<select id="cwDb" ${c.running ? 'disabled' : ''}>${(c.targets?.databases || []).map(d => `<option value="${esc(d.name)}" ${d.name === c.database ? 'selected' : ''}>${esc(d.name)} · ${nf(d.count)}</option>`).join('')}</select></label>
+      <label class="f">${t('Datenbank (alle Projekte)')}<select id="cwDb" ${c.running ? 'disabled' : ''}>${databaseOptions(all || [], c.project, c.database)}</select></label>
       <label class="f" style="flex:1 1 260px;min-width:0">${t('Methode dort')}<select id="cwMethod" ${c.running ? 'disabled' : ''}><option value="">${t('passend zur Methode hier')}</option>${methods.map(m => `<option value="${esc(JSON.stringify(m))}" ${JSON.stringify(m) === c.method ? 'selected' : ''}>${esc(m.join(' · '))}</option>`).join('')}</select></label>
       <button class="btn primary" data-act="cw-run" ${c.database && !c.running ? '' : 'disabled'}>${w ? t('Neu rechnen') : t('Vergleichen')}</button>
     </div>
-    ${c.targets && !c.targets.databases.length ? `<p class="empty">${t('In diesem Projekt gibt es keine Hintergrund-Datenbank. Lege eines mit ecoinvent an (Start → Neues Projekt) oder wähle ein anderes.')}</p>` : ''}
+    ${all && !all.length ? `<p class="empty">${t('In keinem Projekt gibt es eine Hintergrund-Datenbank. Lege eines mit ecoinvent an (Start → Neues Projekt).')}</p>` : ''}
+    ${notListed(S.bgdbs)}
     ${c.running ? `<p class="busy" role="status">${t('Ordne zu und rechne … beim ersten Mal muss die andere Datenbank vorbereitet werden, bei ecoinvent eine bis zwei Minuten.')}</p>` : ''}
     ${c.error ? `<div class="warnbox"><b>${t('Hinweis')}</b><span>${esc(c.error)}</span></div>` : ''}
   </section>`;

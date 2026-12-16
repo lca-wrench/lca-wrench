@@ -17,7 +17,7 @@ export const S = {
   // Ergebnis
   fu: null, tab: 'beitraege', calc: null, cats: { a: null, b: '', topic: '', res: null }, contrib: 'act', graph: null, cutoff: 0.01, depth: 4, gsel: null, gpath: [],
   par: { data: null, adding: null }, formulaFor: null,
-  why: null, cw: { project: null, database: null, targets: null, method: '', res: null, running: false, error: null, open: null, q: '', hits: null, view: 'datasets', trace: {} },
+  why: null, bgdbs: null, cw: { project: null, database: null, targets: null, method: '', res: null, running: false, error: null, open: null, q: '', hits: null, view: 'datasets', trace: {} },
   ss: { sets: null, setsKey: null, set: null, picked: false, w: null, res: null, error: null },
   ct: { method: null, horizon: 100, fixed: true, start: null, res: null, error: null },  // Klima über Zeit
   ver: { project: null, database: null, targets: null, res: null, detail: null, k: null, running: false, error: null }, sankey: null, skCut: 0.02, skMax: 40, skMode: 'cum', sksel: null, inv: null, invQ: '', invF: '', fuVerify: null,
@@ -181,6 +181,30 @@ export async function api(path, body) {
     if (!r.ok) throw failure(r, data);
     return data;
   } finally { S.busy--; renderBusy(); }
+}
+
+// ---------- the background databases of every project («Other database», «Versions») ----------
+// One list, so a database is found without knowing its project; asked again when this project or its databases change
+export async function backgroundDatabases() {
+  const sig = JSON.stringify([S.st.project, (S.st.databases || []).map(d => d.name)]);
+  if (S.bgdbs?.sig !== sig) S.bgdbs = { sig, ...(await api('/api/background-databases')) };
+  return S.bgdbs;
+}
+
+// the options of one select: grouped by project, this project first; the value is [project, database] as JSON
+export function databaseOptions(list, project, database) {
+  const here = S.st.project, groups = new Map();
+  for (const d of list) groups.set(d.project, [...(groups.get(d.project) || []), d]);
+  return [...groups.keys()].sort((a, b) => (b === here) - (a === here) || a.localeCompare(b)).map(p => `<optgroup label="${esc(p === here ? t('{name} (dieses Projekt)', { name: p }) : p)}">${groups.get(p).map(d => `<option value="${esc(JSON.stringify([d.project, d.name]))}" ${d.project === project && d.name === database ? 'selected' : ''}>${esc(d.name)} · ${nf(d.count)}</option>`).join('')}</optgroup>`).join('');
+}
+
+// projects whose databases are not in that list, and why
+export function notListed(b) {
+  const parts = [
+    b?.rebuild?.length ? t('Nicht in der Liste: {names}. Brightway baut sie beim ersten Öffnen um; öffne sie zuerst oben in der Projektauswahl.', { names: b.rebuild.map(esc).join(', ') }) : '',
+    b?.unreadable?.length ? t('Nicht lesbar: {names}.', { names: b.unreadable.map(esc).join(', ') }) : '',
+  ].filter(Boolean);
+  return parts.length ? `<p class="muted" style="font-size:12.5px;margin:0">${parts.join(' ')}</p>` : '';
 }
 
 // a short note at the bottom; errors look different, are read out at once and stay until read (10 s or closed)

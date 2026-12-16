@@ -422,11 +422,20 @@ def test_04c_flows_without_factor_and_completion(page):
     page.select_option("#invF", "")
 
 
+def _db(project: str, name: str) -> str:
+    """An entry of the one list of every project's background databases («Other database», «Versions»)."""
+    return json.dumps([project, name], separators=(",", ":"), ensure_ascii=False)
+
+
 def test_04b_bafu_ecoinvent_tab(page):
-    """The product with another background database; here the same one, so every dataset is its own counterpart."""
+    """The product with another background database; here the same one, so every dataset is its own counterpart.
+    The list has the background databases of every project, this project's first: also those of bafu-2025, read
+    from its files without opening it."""
     page.click("[data-act=tab][data-k=crosswalk]")
-    page.select_option("#cwProj", TEST_PROJECT)
-    page.select_option("#cwDb", "BAFU-2025-v2")
+    groups = page.locator("#cwDb optgroup")
+    expect(groups.first).to_have_attribute("label", f"{TEST_PROJECT} (dieses Projekt)")
+    expect(page.locator('#cwDb optgroup[label="bafu-2025"] option')).to_have_count(1)
+    page.select_option("#cwDb", _db(TEST_PROJECT, "BAFU-2025-v2"))
     page.click("[data-act=cw-run]")
     expect(page.locator("#main .tbl tbody tr").first).to_contain_text("derselbe Datensatz")
     kpis = page.locator("#main .kpi .big")
@@ -558,8 +567,7 @@ def test_04f_move_model_to_another_background(page):
         page.click("[data-act=calc-act]")
         expect(page.locator(".kpi .big").first).to_be_visible()
         page.click("[data-act=tab][data-k=crosswalk]")
-        page.select_option("#cwProj", TEST_PROJECT)
-        page.select_option("#cwDb", MOVE_TARGET)
+        page.select_option("#cwDb", _db(TEST_PROJECT, MOVE_TARGET))
         page.click("[data-act=cw-run]")
         expect(page.locator("#main .tbl tbody tr").first).to_contain_text("gleicher Name, Ort und Einheit")
         there = page.locator("#main .kpi .big").nth(2).inner_text()  # B: the product with the other database

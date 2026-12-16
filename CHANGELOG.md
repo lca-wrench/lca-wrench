@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Databases of every project in one list**: "Other database" and "Versions" no longer ask for the project first. One
+  list has the background databases of every project, grouped by project with this one first, so a database is found
+  without knowing its project. The other projects are read from their files without opening them, so none is converted
+  or locked; a project Brightway would convert on opening is named below the list, to be opened first.
+
 ## 0.2.0
 
 Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are part of this release.
