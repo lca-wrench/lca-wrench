@@ -394,21 +394,22 @@ function rexHtml(n, o) {
 // HESTIA's crops on BAFU 2026, from a prepared file (hestia.py): offered when the project has BAFU 2026, or a background
 // a shipped link table puts the file onto (the user's own ecoinvent): then a choice of what to link to. The file LCA
 // Wrench publishes is downloaded (checked against its size and checksum), or a file of the user's own is chosen.
-const HESTIA_VARIANT = { pef: () => t('Mit PEF-Regeln (für PEF- und EF-Studien)'), original: () => t('Wie HESTIA berichtet (original)') };
+const HESTIA_VARIANT = { pef: () => t('Herunterladen: mit PEF-Regeln, für PEF- und EF-Studien'), original: () => t('Herunterladen: wie HESTIA berichtet (original)') };
 const HESTIA_CAUTION = { pef: () => t('Von den Autoren mit PEF-Regeln vorbereitet: Pflanzenschutzmittel 90 % in den Boden, 9 % in die Luft, 1 % ins Süsswasser; keine Gutschrift für Kohlenstoff aus Landnutzungsänderung; Stickstoff ins Wasser nur als ausgewaschenes Nitrat. Kein offizieller EF-konformer Datensatz: BAFU 2026 darunter ist nicht EF-konform, eine PEF-Studie darauf braucht den üblichen Hinweis.'),
   original: () => t('Vorsicht, nicht PEF-konform: Kohlenstoffgewinne aus Landnutzungs- und Bewirtschaftungsänderung werden gutgeschrieben (44 von 367 Zyklen), und Stickstoff mit erodiertem Boden zählt als Gesamtstickstoff ins Süsswasser (169 Zyklen, bis Tausende kg N pro Zyklus); er kann die Meeres-Eutrophierung bestimmen. Für PEF- und EF-Studien die Fassung mit PEF-Regeln nehmen.') };
 
 function hestiaHtml(n, o) {
   const links = o.hestia_links || [];
-  const all = o.hestia_download || [];  // the published files: one per variant (PEF rules, or as HESTIA reports it)
-  const d = all.find(x => x.variant === (n.hestia_variant || 'pef')) || all[0], local = !d || n.exio_mode === 'file';
-  const mb = d ? (d.size / 1e6).toFixed(1) : '';
-  const how = d ? `<div class="row" style="gap:14px;font-size:13.5px;flex-wrap:wrap">
-      <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="download" ${local ? '' : 'checked'}> ${t('Herunterladen ({mb} MB, Ausgabe {release})', { mb, release: esc(d.release || '') })}</label>
-      <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="file" ${local ? 'checked' : ''}> ${t('Eigene vorbereitete Datei')}</label>
+  // one choice: a published file (one per variant: PEF rules, or as HESTIA reports it) or a file of one's own
+  const all = o.hestia_download || [];
+  const pick = all.length ? (n.hestia_choice || 'pef') : 'file';
+  const d = all.find(x => x.variant === pick), local = !d;
+  const option = (value, title, note) => `<label class="row" style="gap:8px;align-items:flex-start"><input type="radio" name="hestiaChoice" data-np="hestia_choice" data-np-render="1" value="${esc(value)}" ${pick === value ? 'checked' : ''} style="margin-top:3px"><span>${title}${note ? `<br><span class="muted" style="font-size:12.5px">${note}</span>` : ''}</span></label>`;
+  const how = all.length ? `<div style="display:flex;flex-direction:column;gap:8px;font-size:13.5px">
+      ${all.map(x => option(x.variant, (HESTIA_VARIANT[x.variant] || (() => esc(x.name)))(), t('{mb} MB, Ausgabe {release}', { mb: (x.size / 1e6).toFixed(1), release: esc(x.release || '') }))).join('')}
+      ${option('file', t('Eigene vorbereitete Datei'), '')}
     </div>` : '';
-  const variants = !local && all.length > 1 ? `<div class="row" style="gap:14px;font-size:13.5px;flex-wrap:wrap">${all.map(x => `<label class="row" style="gap:6px"><input type="radio" name="hestiaVariant" data-np="hestia_variant" data-np-render="1" value="${esc(x.variant)}" ${x.variant === d.variant ? 'checked' : ''}> ${(HESTIA_VARIANT[x.variant] || (() => esc(x.name)))()}</label>`).join('')}</div>
-    <p class="muted" style="font-size:12.5px;${d.variant === 'original' ? 'color:var(--warn, #a15c00)' : ''}">${(HESTIA_CAUTION[d.variant] || (() => ''))()} <a href="${esc(d.code || '')}" target="_blank" rel="noopener">${t('So wurde sie gemacht (Skript der Autoren)')}</a></p>` : '';
+  const variants = d ? `<p class="muted" style="font-size:12.5px;${d.variant === 'original' ? 'color:var(--warn, #a15c00)' : ''}">${(HESTIA_CAUTION[d.variant] || (() => ''))()} <a href="${esc(d.code || '')}" target="_blank" rel="noopener">${t('So wurde sie gemacht (Skript der Autoren)')}</a></p>` : '';
   const file = local ? fileBlock(n, t('Vorbereitete Datei (….json.gz)'), '~/Downloads/hestia-2026-04-30.json.gz', '.gz,.json', false)
     : `<p class="muted" style="font-size:12.5px">${t('Die Datei {name}, von LCA Wrench mit einer Beschreibung veröffentlicht, wie sie gemacht ist; vor dem Lesen mit Grösse und Prüfsumme verglichen.', { name: esc(d.name) })} <a href="${esc(d.url)}" target="_blank" rel="noopener">${t('Seite öffnen')}</a></p>`;
   const choice = links.length ? `<label class="f">${t('Verknüpfen mit')}<select data-np="hestia_link">${o.hestia ? `<option value="" ${n.hestia_link ? '' : 'selected'}>${t('BAFU 2026, wie vorbereitet')}</option>` : ''}${links.map(l => `<option value="${esc(l)}" ${n.hestia_link === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
