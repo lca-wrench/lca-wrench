@@ -371,6 +371,7 @@ input[type=password]{background:var(--surface);border:1px solid var(--line);bord
 /* ---------- polish (English option) ---------- */
 .topbtns{display:flex;flex-wrap:wrap;gap:8px}
 a.btn{text-decoration:none;color:inherit;display:inline-flex;align-items:center}
+a.btn[hidden]{display:none}  /* the workspaces button: only on the multi-user server */
 label.btn{cursor:pointer;display:inline-flex;align-items:center}
 .row.tools{gap:6px;margin:6px 0 2px}
 .nw{white-space:nowrap}

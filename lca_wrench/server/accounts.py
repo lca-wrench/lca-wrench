@@ -3,6 +3,10 @@
 - Passwords: argon2id (argon2-cffi). An unknown user name costs the same time as a wrong password.
 - Sessions: a random token in an HttpOnly cookie; the database keeps only its SHA-256, so a copy of the database
   (a backup) does not let anyone log in. Each session has its own CSRF token.
+- Access tokens: for programs (the MCP server for Claude Desktop) instead of a password. Each is shown once; the
+  database keeps only its SHA-256. A token works only for the user's workspaces (not for the account or the
+  administration), ends when the account is disabled or deleted or an administrator resets its password, and its
+  owner can revoke it at any time.
 - Roles: "admin" manages accounts and teams; "user" works in private projects and in the teams they belong to.
   In a team a member is "viewer" (reads and calculates) or "editor" (changes the team project).
 - Login throttling: too many failed logins for one user name from one address, or from one address at all, lock
@@ -37,6 +41,8 @@ FAIL_USER = 5
 FAIL_IP = 20
 FAIL_NAME = 100
 HASHING = 4  # password checks at the same time
+MAX_TOKENS = 10  # access tokens per user
+TOKEN_PREFIX = "lcaw_"
 
 # teams: AUTOINCREMENT, so a deleted team's id, and with it its folder teams/<id> kept on disk, is never reused
 _SCHEMA = """
@@ -47,6 +53,9 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     csrf TEXT NOT NULL, created REAL NOT NULL, last_seen REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS tokens (
+    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE, created REAL NOT NULL, last_used REAL);
 CREATE TABLE IF NOT EXISTS teams (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, project TEXT NOT NULL, template TEXT,
     created REAL NOT NULL);
@@ -194,6 +203,8 @@ class Accounts:
         self._q("UPDATE users SET pw_hash = ?, must_change = ? WHERE id = ?", (self.ph.hash(password), int(must_change), user_id))
         keep = _hash_token(keep_session) if keep_session else ""
         self._q("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?", (user_id, keep))
+        if must_change:  # reset by an administrator: the account may be in the wrong hands, its tokens too
+            self._q("DELETE FROM tokens WHERE user_id = ?", (user_id,))
         self.audit(actor, "set password", u["username"] + (" (temporary)" if must_change else ""))
 
     def change_own_password(self, user_id: int, old: str, new: str, session_token: str) -> None:
@@ -275,6 +286,54 @@ class Accounts:
     def logout(self, token: str | None) -> None:
         if token:
             self._q("DELETE FROM sessions WHERE token_hash = ?", (_hash_token(token),))
+
+    # ---------- access tokens ----------
+
+    def create_token(self, user_id: int, name: str) -> tuple[dict, str]:
+        """A new access token; returns (its entry, the token itself), which is shown only this once."""
+        name = (name or "").strip()
+        if not 1 <= len(name) <= 80:
+            raise AccountError("Token names have 1 to 80 characters.")
+        u = self.user(user_id)
+        if u is None:
+            raise AccountError("Unknown user.")
+        with self._lock:
+            if self._one("SELECT COUNT(*) AS n FROM tokens WHERE user_id = ?", (user_id,))["n"] >= MAX_TOKENS:
+                raise AccountError(f"At most {MAX_TOKENS} access tokens per account. Revoke one first.")
+            token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+            self.db.execute("INSERT INTO tokens (user_id, name, token_hash, created) VALUES (?, ?, ?, ?)",
+                            (user_id, name, _hash_token(token), time.time()))
+            tid = self.db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        self.audit(u["username"], "create token", name)
+        return next(t for t in self.tokens(user_id) if t["id"] == tid), token
+
+    def tokens(self, user_id: int) -> list[dict]:
+        return [dict(r) for r in self._q("SELECT id, name, created, last_used FROM tokens WHERE user_id = ? ORDER BY created",
+                                         (user_id,))]
+
+    def token_counts(self) -> dict[int, int]:
+        return {r["user_id"]: r["n"] for r in self._q("SELECT user_id, COUNT(*) AS n FROM tokens GROUP BY user_id")}
+
+    def delete_token(self, user_id: int, token_id: int) -> None:
+        row = self._one("SELECT name FROM tokens WHERE id = ? AND user_id = ?", (token_id, user_id))
+        if row is None:
+            raise AccountError("Unknown access token.")
+        self._q("DELETE FROM tokens WHERE id = ?", (token_id,))
+        u = self.user(user_id)
+        self.audit(u["username"] if u else None, "delete token", row["name"])
+
+    def token_user(self, token: str | None) -> dict | None:
+        """The user of a valid access token, or None (unknown token, disabled account)."""
+        if not token or not token.startswith(TOKEN_PREFIX) or len(token) > 200:
+            return None
+        h, now = _hash_token(token), time.time()
+        row = self._one("SELECT u.*, t.last_used AS t_used FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?",
+                        (h,))
+        if row is None or row["disabled"]:
+            return None
+        if row["t_used"] is None or now - row["t_used"] > 60:
+            self._q("UPDATE tokens SET last_used = ? WHERE token_hash = ?", (now, h))
+        return self._public(row)
 
     # ---------- teams ----------
 

@@ -37,6 +37,21 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  mcp:
+    name: Claude Desktop extension (mcp/)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm test
+      - run: npm run pack  # builds and validates the .mcpb
   test:
     name: install and test (${{ matrix.os }})
     needs: packages

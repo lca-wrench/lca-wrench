@@ -391,6 +391,61 @@ def test_disabled_user_is_logged_out(gw):
     assert gw.get("/gw/api/me").status_code == 401
 
 
+
+def test_access_tokens(gw):
+    """An access token works for the workspaces only, as its user and role, and ends when revoked, when the account
+    is disabled, or when an administrator resets the password."""
+    admin = admin_login(gw)
+    uid = make_user(gw, admin, "claude1")
+    h = login(gw, "claude1", "claude1 own password")
+    assert gw.post("/gw/api/tokens", json={"name": "x"}).status_code == 403  # the session's CSRF token is needed
+    r = gw.post("/gw/api/tokens", json={"name": "Claude Desktop"}, headers=h)
+    assert r.status_code == 200, r.text
+    token, tid = r.json()["token"], r.json()["entry"]["id"]
+    assert token.startswith("lcaw_") and "token" not in r.json()["tokens"][0]
+    assert token not in str(gw.app.state.accounts.db.execute("SELECT * FROM tokens").fetchall())  # only its hash
+    team = gw.app.state.accounts.create_team("T2", "T2", None)
+    gw.app.state.accounts.set_member(team["id"], uid, "viewer")
+    gw.cookies.clear()
+    bearer = {"Authorization": f"Bearer {token}"}
+    me = gw.get("/gw/api/me", headers=bearer)
+    assert me.status_code == 200 and me.json()["user"]["username"] == "claude1" and me.json()["teams"][0]["role"] == "viewer"
+    assert gw.get("/gw/api/me", headers={"Authorization": "Bearer lcaw_wrong"}).status_code == 401
+    # not for the account or the administration
+    for method, path, body in [("get", "/gw/api/tokens", None), ("post", "/gw/api/tokens", {"name": "y"}),
+                               ("post", "/gw/api/password", {"old": "claude1 own password", "new": "something else 1"}),
+                               ("get", "/gw/api/admin", None), ("post", "/gw/api/logout", {})]:
+        r = getattr(gw, method)(path, headers=bearer, **({"json": body} if body is not None else {}))
+        assert r.status_code == 403, (path, r.status_code)
+    # the workspace roles hold for tokens, too; no CSRF token needed, a foreign Origin is still refused
+    r = gw.post(f"/w/team-{team['id']}/api/models/db", json={"name": "x"}, headers=bearer)
+    assert r.status_code == 403 and "only view" in r.json()["detail"]
+    assert gw.post("/w/me/api/models/db", json={"name": "x"},
+                   headers={**bearer, "Origin": "https://evil.example"}).status_code == 403
+    assert not gw.app.state.pool.workers
+    # revoked, disabled, reset
+    h = login(gw, "claude1", "claude1 own password")
+    assert gw.post("/gw/api/tokens/delete", json={"id": tid}, headers=h).json()["tokens"] == []
+    gw.cookies.clear()
+    assert gw.get("/gw/api/me", headers=bearer).status_code == 401
+    acc = gw.app.state.accounts
+    _, t2 = acc.create_token(uid, "second")
+    assert acc.token_user(t2)["id"] == uid
+    acc.update_user(uid, disabled=True)
+    assert acc.token_user(t2) is None
+    acc.update_user(uid, disabled=False)
+    assert acc.token_user(t2)["id"] == uid
+    acc.set_password(uid, "claude1 newer password")  # by the user: tokens stay
+    assert acc.token_user(t2)["id"] == uid
+    acc.set_password(uid, "claude1 reset password", must_change=True)  # by an administrator: tokens end
+    assert acc.token_user(t2) is None
+    for i in range(10):
+        acc.create_token(uid, f"t{i}")
+    with pytest.raises(AccountError, match="At most 10"):
+        acc.create_token(uid, "one too many")
+    assert gw.app.state.accounts.token_counts()[uid] == 10
+
+
 # ---------- templates ----------
 
 def test_project_folder_names_match_brightway():
@@ -749,7 +804,7 @@ def test_messages_in_german(gw):
     startup = {"LCA_WRENCH_BACKUP_DIR must not lie inside LCA_WRENCH_DATA."}  # in the log at start, for the admin
     missing = [m for m in found if "{" not in m and m not in messages.DE and m not in startup]
     assert not missing, missing
-    assert all(messages.translate(m.replace("{MIN_PASSWORD}", "10").replace("{name}", "A").replace("{username}", "A")
+    assert all(messages.translate(m.replace("{MIN_PASSWORD}", "10").replace("{MAX_TOKENS}", "10").replace("{name}", "A").replace("{username}", "A")
                                   .replace("{e}", "x"), "de") != m for m in found if "{" in m and "dest" not in m)
 
 

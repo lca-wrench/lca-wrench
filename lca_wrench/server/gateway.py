@@ -144,6 +144,14 @@ class UserIdIn(BaseModel):
     id: int
 
 
+class TokenIn(BaseModel):
+    name: str = Field(..., max_length=200)
+
+
+class TokenIdIn(BaseModel):
+    id: int
+
+
 def create_app(cfg: Config | None = None) -> FastAPI:
     cfg = cfg or Config.from_env()
     cfg.data.mkdir(parents=True, exist_ok=True)
@@ -220,17 +228,31 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         response.headers.setdefault("Content-Security-Policy", CSP)
         return response
 
-    def current(request: Request) -> tuple[dict, str] | None:
-        return accounts.session(request.cookies.get(SESSION_COOKIE))
+    def current(request: Request) -> tuple[dict, str | None] | None:
+        """(user, the session's CSRF token) from the session cookie, or (user, None) from an access token in the
+        Authorization header (programs such as the MCP server; no cookie, so no CSRF to fear)."""
+        s = accounts.session(request.cookies.get(SESSION_COOKIE))
+        if s is not None:
+            return s
+        auth = request.headers.get("authorization", "")
+        if auth[:7].lower() == "bearer ":
+            user = accounts.token_user(auth[7:].strip())
+            if user is not None:
+                return user, None
+        return None
 
-    def require(request: Request, admin: bool = False, first_login: bool = False) -> dict:
+    def require(request: Request, admin: bool = False, first_login: bool = False, token_ok: bool = False) -> dict:
         """The logged-in user; requests that change something need the session's CSRF token in a header.
-        Until a temporary password is replaced, only the password change (first_login) is open."""
+        Until a temporary password is replaced, only the password change (first_login) is open. Access tokens are
+        accepted only where `token_ok` (the workspaces and the list of them)."""
         s = current(request)
         if s is None:
             raise HTTPException(401, "Please log in.")
         user, token = s
-        if request.method not in ("GET", "HEAD") and not _same(request.headers.get(CSRF_HEADER), token):
+        if token is None:
+            if not token_ok:
+                raise HTTPException(403, "Access tokens work only for the workspaces.")
+        elif request.method not in ("GET", "HEAD") and not _same(request.headers.get(CSRF_HEADER), token):
             raise HTTPException(403, "The page is out of date (CSRF token). Reload it.")
         if user["must_change"] and not first_login:
             raise HTTPException(403, "Please choose a new password first.")
@@ -305,9 +327,20 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     @app.get("/gw/api/me")
     def me(request: Request):
-        user = require(request, first_login=True)
+        user = require(request, first_login=True, token_ok=True)
         return {"user": user, "teams": accounts.memberships(user["id"]), "templates": templates.list_templates(cfg.templates),
-                "storage": storage.folder_size(cfg.data / "users" / str(user["id"]))}
+                "storage": storage.folder_size(cfg.data / "users" / str(user["id"])), "extension": extension().is_file()}
+
+    def extension() -> Path:
+        """The Claude Desktop extension, if the administration put it there (SERVER.md)."""
+        return cfg.data / "downloads" / "lca-wrench.mcpb"
+
+    @app.get("/gw/download/lca-wrench.mcpb")
+    def download_extension(request: Request):
+        require(request)
+        if not extension().is_file():
+            raise HTTPException(404, "Not found.")
+        return FileResponse(extension(), media_type="application/octet-stream", filename="lca-wrench.mcpb")
 
     @app.post("/gw/api/password")
     def change_password(body: PasswordIn, request: Request):
@@ -317,6 +350,31 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         except AccountError as e:
             raise HTTPException(400, str(e))
         return {"ok": True}
+
+    # ---------- access tokens (for the MCP server) ----------
+
+    @app.get("/gw/api/tokens")
+    def list_tokens(request: Request):
+        user = require(request)
+        return {"tokens": accounts.tokens(user["id"])}
+
+    @app.post("/gw/api/tokens")
+    def create_token(body: TokenIn, request: Request):
+        user = require(request)
+        try:
+            entry, token = accounts.create_token(user["id"], body.name)
+        except AccountError as e:
+            raise HTTPException(400, str(e))
+        return {"token": token, "entry": entry, "tokens": accounts.tokens(user["id"])}
+
+    @app.post("/gw/api/tokens/delete")
+    def delete_token(body: TokenIdIn, request: Request):
+        user = require(request)
+        try:
+            accounts.delete_token(user["id"], body.id)
+        except AccountError as e:
+            raise HTTPException(400, str(e))
+        return {"tokens": accounts.tokens(user["id"])}
 
     # ---------- administration ----------
 
@@ -329,7 +387,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.get("/gw/api/admin")
     def admin_overview(request: Request):
         require(request, admin=True)
-        return {"users": accounts.users(), "teams": accounts.teams(), "templates": templates.list_templates(cfg.templates),
+        return {"users": accounts.users(), "tokens": {str(k): v for k, v in accounts.token_counts().items()}, "teams": accounts.teams(), "templates": templates.list_templates(cfg.templates),
                 "workers": pool.status(), "max_workers": pool.max_workers, "audit": accounts.recent_audit(50),
                 "storage": storage_usage(), "backup": backups.status()}
 
@@ -475,7 +533,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             raise HTTPException(401, "Please log in.")
         if s[0]["must_change"] and request.method == "GET" and not path.startswith("api/"):
             return RedirectResponse("/", status_code=303)
-        user = require(request)
+        user = require(request, token_ok=True)
         ws, role = workspace(user, name)
         target = "/" + path
         if role == "viewer" and serverctx.changes_data(request.method, target):

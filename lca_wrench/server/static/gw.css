@@ -46,3 +46,6 @@ th{font-weight:500;color:var(--muted);font-size:12.5px}
 .bar{height:10px;border-radius:999px;background:var(--surface-2);overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--accent)}
 .bar>span.hot{background:var(--hot)}
+.notice { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: var(--r); padding: 10px 12px; margin: 10px 0; }
+.notice input { font-family: ui-monospace, monospace; min-width: 0; flex: 1; }
+code { font-family: ui-monospace, monospace; font-size: .92em; }

@@ -35,7 +35,7 @@ function render() {
   <p class="err" id="err" role="alert"></p>
   <section class="card"><h1>${t('Accounts')}</h1>
     <div class="tbl"><table><thead><tr><th>${t('User')}</th><th>${t('Role')}</th><th>${t('Status')}</th><th>${t('Last login')}</th><th class="num">${t('Storage')}</th><th></th></tr></thead><tbody>
-    ${A.users.map(u => `<tr><td>${esc(u.username)}${u.must_change ? ` <span class="chip">${t('temporary password')}</span>` : ''}</td>
+    ${A.users.map(u => `<tr><td>${esc(u.username)}${u.must_change ? ` <span class="chip">${t('temporary password')}</span>` : ''}${A.tokens?.[u.id] ? ` <span class="chip" title="${t('Access tokens for Claude Desktop')}">${t('{n} access tokens', { n: A.tokens[u.id] })}</span>` : ''}</td>
       <td><select data-role="${u.id}" aria-label="${t('Role of {name}', { name: esc(u.username) })}">${opt('user', u.role, t('user'))}${opt('admin', u.role, t('administrator'))}</select></td>
       <td>${u.disabled ? `<span class="chip">${t('disabled')}</span>` : `<span class="chip acc">${t('active')}</span>`}</td>
       <td class="small muted">${when(u.last_login)}</td>

@@ -11,5 +11,6 @@ data
 templates
 server.env
 tests
+mcp
 **/__pycache__
 *.log

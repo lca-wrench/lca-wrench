@@ -132,6 +132,25 @@ The gateway pages and their messages are in German and English, like the app: th
 (the browser's language at the first visit; `LCA_WRENCH_LANG` when the browser does not say).
 - **Recent events**: logins, failed logins, account and team changes.
 
+## Claude Desktop
+
+Users can let Claude Desktop work in their projects with the extension in `mcp/` (see `mcp/README.md`). It runs on
+the user's computer and talks to this server like the browser does, so the server does not need to be on the
+internet. Instead of the password it uses an **access token**, which the user creates and revokes on the start page
+(section Claude Desktop):
+
+- A token works only for the user's workspaces (`/w/...`) and the list of them, with the user's role there; not for
+  the account (password, tokens) or the administration. Requests with a token need no CSRF token (no cookie is
+  involved); the Origin check still applies.
+- The database keeps only the token's SHA-256. A token ends when the user revokes it, when the account is disabled
+  or deleted, and when an administrator resets the password. At most 10 per account; the admin page shows how many
+  each account has.
+- To offer the extension for download on the start page, build it (`cd mcp && npm ci && npm run pack`) and put
+  `lca-wrench.mcpb` at `data/downloads/lca-wrench.mcpb`.
+
+Data the tools return goes to Claude (Anthropic). Mind the licences of the background data (ecoinvent) and the
+institution's rules for research data before the group uses it.
+
 On the command line (also when nobody can log in any more):
 
 ```bash

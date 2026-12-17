@@ -13,6 +13,9 @@ DE = {
     "Backups are not set up (LCA_WRENCH_BACKUP_DIR).": "Backups sind nicht eingerichtet (LCA_WRENCH_BACKUP_DIR).",
     "The backup must not go into the data folder (the next backup would copy it again).":
         "Das Backup darf nicht in den Datenordner (das nächste Backup würde es nochmals kopieren).",
+    "Access tokens work only for the workspaces.": "Zugangstoken gelten nur für die Arbeitsbereiche.",
+    "Token names have 1 to 80 characters.": "Namen von Zugangstoken haben 1 bis 80 Zeichen.",
+    "Unknown access token.": "Unbekanntes Zugangstoken.",
     "Choose a new password, not the current one.": "Wähle ein neues Passwort, nicht das bisherige.",
     "Not found.": "Nicht gefunden.",
     "Only administrators can do this.": "Das dürfen nur Administratoren.",
@@ -55,6 +58,8 @@ PATTERNS = [
     (re.compile(r"^The team project could not be created: (.*)$", re.S), r"Das Teamprojekt liess sich nicht anlegen: \1"),
     (re.compile(r"^The team (.+) exists already\.$", re.S), r"Das Team \1 gibt es schon."),
     (re.compile(r"^The user (.+) exists already\.$", re.S), r"Den Benutzer \1 gibt es schon."),
+    (re.compile(r"^At most (\d+) access tokens per account\. Revoke one first\.$"),
+     r"Höchstens \1 Zugangstoken pro Konto. Widerrufe zuerst eines."),
 ]
 
 
