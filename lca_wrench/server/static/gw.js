@@ -117,6 +117,7 @@ const DE = {
   'Access token': 'Zugangstoken',
   'Copy': 'Kopieren',
   'Copied': 'Kopiert',
+  'Copying is blocked in this browser. The token is selected: copy it with Cmd+C or Ctrl+C.': 'Kopieren ist in diesem Browser gesperrt. Das Token ist markiert: mit Cmd+C bzw. Ctrl+C kopieren.',
   'Paste it into the extension settings in Claude Desktop. Keep it like a password.': 'Füge es in den Einstellungen der Erweiterung in Claude Desktop ein. Behandle es wie ein Passwort.',
   'Revoke': 'Widerrufen',
   'Name of the new token': 'Name des neuen Tokens',

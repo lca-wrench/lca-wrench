@@ -23,10 +23,12 @@ export function checkUrl(raw) {
 export class LcaWrench {
   constructor({ url, token, lang = 'de', timeoutMs = 600_000, fetchImpl = globalThis.fetch }) {
     this.origin = checkUrl(url);
-    if (!token || !String(token).startsWith('lcaw_')) {
-      throw new LcaWrenchError('The access token is missing or not an LCA Wrench token (lcaw_…). Create one on the server\'s start page.');
+    // copied tokens often carry a space or line break; the first characters say what was pasted instead
+    this.token = String(token ?? '').replace(/\s+/g, '');
+    if (!this.token.startsWith('lcaw_')) {
+      const got = this.token ? ` (got ${this.token.length} characters starting with "${this.token.slice(0, 4)}")` : ' (empty)';
+      throw new LcaWrenchError(`The access token is missing or not an LCA Wrench token (lcaw_…)${got}. Create one on the server's start page.`);
     }
-    this.token = String(token).trim();
     this.lang = lang === 'en' ? 'en' : 'de';
     this.timeoutMs = timeoutMs;
     this.fetch = fetchImpl;

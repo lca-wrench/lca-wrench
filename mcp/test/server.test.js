@@ -51,6 +51,8 @@ test('the server address must be https, plain http only in a local network', () 
     assert.throws(() => checkUrl(bad), LcaWrenchError, bad);
   }
   assert.throws(() => new LcaWrench({ url: 'https://x.org', token: 'abc' }), /access token/);
+  assert.throws(() => new LcaWrench({ url: 'https://x.org', token: '' }), /\(empty\)/);
+  assert.equal(new LcaWrench({ url: 'https://x.org', token: ` \n${TOKEN}\n` }).token, TOKEN); // pasted with spaces
 });
 
 test('the token goes in the Authorization header, the workspace in the path', async () => {

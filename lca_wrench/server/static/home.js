@@ -124,9 +124,15 @@ function renderClaude() {
     try { const r = await api('/gw/api/tokens', { name: $('tokName').value.trim() }); newToken = r.token; tokens = r.tokens; renderClaude(); $('tokVal').select(); }
     catch (err) { $('tokErr').textContent = err.message; }
   };
+  // navigator.clipboard exists only over HTTPS or on localhost; on a LAN address (http://192.168…) fall back to execCommand
   if ($('tokCopy')) $('tokCopy').onclick = async () => {
-    try { await navigator.clipboard.writeText(newToken); $('tokCopy').textContent = t('Copied'); }
-    catch (_) { $('tokVal').select(); }
+    const b = $('tokCopy'), field = $('tokVal');
+    let ok = false;
+    try { await navigator.clipboard.writeText(newToken); ok = true; }
+    catch (_) { field.focus(); field.select(); try { ok = document.execCommand('copy'); } catch (_) { ok = false; } }
+    b.textContent = ok ? `✓ ${t('Copied')}` : t('Copy');
+    b.classList.toggle('primary', ok);
+    $('tokErr').textContent = ok ? '' : t('Copying is blocked in this browser. The token is selected: copy it with Cmd+C or Ctrl+C.');
   };
   document.querySelectorAll('[data-revoke]').forEach(el => el.onclick = async () => {
     if (!confirm(t('Revoke the access token {name}? Programs using it stop working.', { name: el.dataset.name }))) return;
