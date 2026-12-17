@@ -1,0 +1,35 @@
+# LCA Wrench server, example for one Linux host behind the institution's HTTPS reverse proxy (SERVER.md).
+#
+#   mkdir -p data templates && sudo chown 1000:1000 data templates
+#   cp server.env.example server.env    # then edit it
+#   docker compose up -d --build
+#
+# Background data (once, as administrator; the server itself mounts the templates read-only):
+#   docker compose --profile setup run --rm setup python setup_daten.py --bafu-2026
+#   docker compose --profile setup run --rm --service-ports setup      # LCA Wrench UI for ecoinvent, via SSH tunnel
+services:
+  lca-wrench:
+    build: .
+    image: lca-wrench-server
+    restart: unless-stopped
+    env_file: server.env
+    ports:
+      - "127.0.0.1:8080:8080"          # only the reverse proxy on this host talks to it
+    volumes:
+      - ./data:/data                    # accounts, users' and teams' projects: back this up
+      - ./templates:/templates:ro       # background projects (BAFU, ecoinvent), read-only for everyone
+    mem_limit: 16g                      # roughly 1-2 GB per worker with ecoinvent, see LCA_WRENCH_MAX_WORKERS
+    stop_grace_period: 30s
+
+  # Installs background projects into ./templates (read-write only here). Not started by `docker compose up`.
+  setup:
+    image: lca-wrench-server
+    profiles: ["setup"]
+    environment:
+      BRIGHTWAY2_DIR: /templates
+      LCA_WRENCH_LOG: /templates/setup.log
+    volumes:
+      - ./templates:/templates
+    ports:
+      - "127.0.0.1:8787:8787"
+    command: ["python", "-m", "uvicorn", "lca_wrench.api:app", "--host", "0.0.0.0", "--port", "8787"]

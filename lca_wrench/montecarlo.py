@@ -30,6 +30,7 @@ import numpy as np
 from scipy.sparse.linalg import spsolve, splu
 
 from . import functional  # noqa: F401  (worker processes open Activity Browser 3 databases too)
+from . import serverctx
 from .i18n import _, msg, render
 
 MAX_ITERATIONS = 10000
@@ -338,7 +339,49 @@ JOBS: dict[str, Job] = {}
 
 
 def default_workers() -> int:
-    return max(1, min((os.cpu_count() or 2) - 2, 8))
+    return max(1, min((os.cpu_count() or 2) - 2, 8, max_workers()))
+
+
+def max_workers() -> int:
+    """LCA_WRENCH_MC_MAX_WORKERS caps the processes per run: on a shared server several users calculate at once
+    (default 16 on the desktop, 4 in server mode)."""
+    default = 4 if serverctx.server() else 16
+    try:
+        return max(1, int(os.environ.get("LCA_WRENCH_MC_MAX_WORKERS") or default))
+    except ValueError:
+        return default
+
+
+class Busy(Exception):
+    """No room for another run now (server mode: one per worker, LCA_WRENCH_MC_JOBS on the whole server)."""
+
+
+def _admit():
+    """Server mode: refuse a second run in this worker, and take one of the server's job slots (a file lock in the
+    folder the gateway gives all workers; the lock ends with the process, also when it is killed).
+    Returns the open slot file, to be closed when the run ends, or None on the desktop."""
+    if not serverctx.server():
+        return None
+    if any(j.state == "läuft" for j in list(JOBS.values())):
+        raise Busy(_("Es läuft schon eine Monte-Carlo-Rechnung. Warte, bis sie fertig ist."))
+    folder = os.environ.get("LCA_WRENCH_MC_SLOTS")
+    if not folder:
+        return None
+    import fcntl
+
+    try:
+        slots = max(1, int(os.environ.get("LCA_WRENCH_MC_JOBS") or 2))
+    except ValueError:
+        slots = 2
+    for i in range(slots):
+        f = open(os.path.join(folder, f"slot-{i}.lock"), "a")
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except OSError:
+            f.close()
+    raise Busy(_("Auf dem Server laufen gerade zu viele Monte-Carlo-Rechnungen. Versuche es in ein paar Minuten "
+                 "nochmals."))
 
 
 def start(project: str, fus: list[tuple[int, float]], methods: list[tuple], n: int, seed: int,
@@ -348,7 +391,8 @@ def start(project: str, fus: list[tuple[int, float]], methods: list[tuple], n: i
         raise ValueError(_("Die Anzahl Ziehungen muss zwischen {lo} und {hi} liegen.", lo=1, hi=MAX_ITERATIONS))
     for old in [j for j in JOBS.values() if j.state != "läuft" and time.time() - j.started > 3600]:
         JOBS.pop(old.id, None)
-    job = Job(project, fus, methods, n, seed, workers or default_workers())
+    slot = _admit()
+    job = Job(project, fus, methods, n, seed, min(workers or default_workers(), max_workers()))
 
     def run():
         try:
@@ -360,6 +404,8 @@ def start(project: str, fus: list[tuple[int, float]], methods: list[tuple], n: i
             job.error, job.state = str(e) or e.__class__.__name__, "fehler"
         finally:
             job.seconds = time.time() - job.started
+            if slot:
+                slot.close()
 
     JOBS[job.id] = job
     threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()  # keeps the language
@@ -693,7 +739,8 @@ def start_sensitivity(project: str, fu: tuple[int, float], method: tuple, n: int
     """Background job for `sensitivity`; `describe(result)` adds labels. Progress is shown per phase."""
     if not 20 <= n <= MAX_ITERATIONS:
         raise ValueError(_("Die Anzahl Ziehungen muss zwischen {lo} und {hi} liegen.", lo=20, hi=MAX_ITERATIONS))
-    job = Job(project, [fu], [method], n, seed, workers or default_workers())
+    slot = _admit()
+    job = Job(project, [fu], [method], n, seed, min(workers or default_workers(), max_workers()))
     job.kind = "sensitivity"
 
     def run():
@@ -706,6 +753,8 @@ def start_sensitivity(project: str, fu: tuple[int, float], method: tuple, n: int
             job.error, job.state = str(e) or e.__class__.__name__, "fehler"
         finally:
             job.seconds = time.time() - job.started
+            if slot:
+                slot.close()
 
     JOBS[job.id] = job
     threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()

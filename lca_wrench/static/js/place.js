@@ -96,7 +96,7 @@ export async function mountPlace() {
     p.view = WORLD;
     if (p.lat != null && p.lon != null) p.view = around(p.lat, p.lon, 6);
     else if (p.location) {
-      const b = await api(`/api/regional/bounds?code=${encodeURIComponent(p.location)}`).catch(() => null);
+      const b = await api(`api/regional/bounds?code=${encodeURIComponent(p.location)}`).catch(() => null);
       if (b?.bounds) { const [w, s, e, n] = b.bounds, dx = Math.max(e - w, 2 * (n - s)) * 1.15; p.view = around((s + n) / 2, (w + e) / 2, dx); }
     }
   }
@@ -110,7 +110,7 @@ async function loadMap() {
   const p = S.place, v = p.view;
   $('plBusy')?.removeAttribute('hidden');
   try {
-    const m = await api(`/api/regional/map?west=${v[0]}&south=${v[1]}&east=${v[2]}&north=${v[3]}&width=${W}&height=${H}`);
+    const m = await api(`api/regional/map?west=${v[0]}&south=${v[1]}&east=${v[2]}&north=${v[3]}&width=${W}&height=${H}`);
     if (S.place !== p || p.view !== v || !$('plLand')) return;  // a newer view or a closed dialog
     failedNot();
     const fine = span(v)[0] < 20;
@@ -140,14 +140,14 @@ async function locate() {
   p.looking = true; p.unit = null; p.outline = null;
   if ($('plInfo')) $('plInfo').innerHTML = infoHtml();
   try {
-    const r = await api(`/api/regional/unit?lat=${p.lat}&lon=${p.lon}&outline=true`);
+    const r = await api(`api/regional/unit?lat=${p.lat}&lon=${p.lon}&outline=true`);
     if (S.place !== p) return;
     failedNot(); p.lost = false;
     p.unit = r.unit; p.outline = r.outline || null;
     // where a click or the coordinates (not a search result) set the point: its address, once the search is allowed
     if (S.st.places?.online && !p.address) {
       const at = [p.lat, p.lon];
-      const a = await api(`/api/places/reverse?lat=${p.lat}&lon=${p.lon}`).catch(() => null);
+      const a = await api(`api/places/reverse?lat=${p.lat}&lon=${p.lon}`).catch(() => null);
       if (S.place === p && p.lat === at[0] && p.lon === at[1]) p.address = a?.address || null;
     }
   } catch (e) { p.lost = true; if (S.place === p) failed(e); } finally { p.looking = false; }
@@ -165,7 +165,7 @@ export async function search(q) {
   p.q = q;
   if (!q.trim()) { p.results = null; $('plFind').innerHTML = searchHtml(); return; }
   let r;
-  try { r = await api(`/api/places/search?q=${encodeURIComponent(q)}`); } catch (e) { if (S.place === p) failed(e); return; }
+  try { r = await api(`api/places/search?q=${encodeURIComponent(q)}`); } catch (e) { if (S.place === p) failed(e); return; }
   if (S.place !== p) return;
   failedNot();
   p.results = r.results; p.attribution = r.attribution;
@@ -182,7 +182,7 @@ export async function pickResult(i) {
 
 export async function allowOnline() {
   let r;
-  try { r = await api('/api/places/online', { enabled: true }); } catch (e) { failed(e); return; }
+  try { r = await api('api/places/online', { enabled: true }); } catch (e) { failed(e); return; }
   S.st.places = { online: r.online };
   if ($('plFind')) $('plFind').innerHTML = searchHtml();
   $('plQ')?.focus();

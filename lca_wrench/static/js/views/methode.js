@@ -13,7 +13,7 @@ export async function loadMethode() {
   if (!S.method) return;
   const me = S.me = S.me || { q: '', limit: ME_LIMIT };
   const n = ++asked;
-  const d = await api('/api/methods/factors', { method: S.method, q: me.q, limit: me.limit,
+  const d = await api('api/methods/factors', { method: S.method, q: me.q, limit: me.limit,
     fu: S.fu ? { id: S.fu.id, amount: S.fu.amount } : null });
   if (n !== asked) return;  // an answer for an older filter does not replace a newer one
   if (me.data && JSON.stringify(me.data.method) !== JSON.stringify(d.method)) { me.addLoc = null; me.renaming = false; me.report = null; }

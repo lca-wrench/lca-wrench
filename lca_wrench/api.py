@@ -1,14 +1,20 @@
 """FastAPI layer: thin JSON wrapper around the service modules plus the static UI.
 
-Runs only on 127.0.0.1. Requests with a foreign Host header are rejected so
-that websites in the browser cannot talk to the local API (DNS rebinding), and
-so are requests another website sends from the browser (cross-site: Origin
-or Sec-Fetch-Site), which could otherwise trigger simple POSTs such as a copy.
+Desktop mode: runs only on 127.0.0.1. Requests with a foreign Host header are
+rejected so that websites in the browser cannot talk to the local API (DNS
+rebinding), and so are requests another website sends from the browser
+(cross-site: Origin or Sec-Fetch-Site), which could otherwise trigger simple
+POSTs such as a copy.
+
+Server mode (a worker of lca_wrench/server/, see serverctx.py): listens on a
+Unix socket only the gateway reaches, and answers only requests that carry the
+worker's secret. The gateway checks login, session, CSRF token and origin.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -29,7 +35,8 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import (beispiel, crosswalk, ecoinvent, excel, factor_files, glam, hestia, i18n, imports, lcia_methods, method_editor,
-               opendata, overview, params, relink, reproject, spatial, unit_tables, versions)
+               montecarlo, opendata, overview, params, relink, reproject, serverctx, spatial, unit_tables, versions)
+from .server import templates
 from . import models as mdl
 from . import service as s
 from . import setups as cs
@@ -82,6 +89,8 @@ app = FastAPI(title="LCA Wrench", docs_url=None, redoc_url=None, lifespan=lifesp
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
+    if serverctx.TOKEN:
+        return await from_gateway(request, call_next)
     host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]")
     if host not in ALLOWED_HOSTS:
         return JSONResponse({"detail": _("Nur lokal erreichbar.")}, status_code=403)
@@ -97,6 +106,24 @@ async def local_only(request: Request, call_next):
             unsafe and request.headers.get("x-lca-wrench") != "1"):
         return JSONResponse({"detail": _("Nur lokal erreichbar.")}, status_code=403)
     return await call_next(request)
+
+
+async def from_gateway(request: Request, call_next):
+    """Server mode: only the gateway, with this worker's secret; it says who is asking and in which role."""
+    if not hmac.compare_digest(request.headers.get("x-lca-wrench-worker", "").encode("utf-8", "surrogateescape"),
+                               serverctx.TOKEN.encode("utf-8")):
+        return JSONResponse({"detail": _("Nur über die Anmeldung des Servers erreichbar.")}, status_code=403)
+    role = request.headers.get("x-lca-wrench-role") or "owner"
+    serverctx.USER.set(request.headers.get("x-lca-wrench-user"))
+    serverctx.ROLE.set(role)
+    serverctx.WORKSPACE.set(request.headers.get("x-lca-wrench-workspace"))
+    writes = serverctx.changes_data(request.method, request.url.path)
+    if writes and role == "viewer":  # the gateway refuses these already; this is the second lock
+        return JSONResponse({"detail": _("Du kannst dieses Teamprojekt nur ansehen, nicht ändern.")}, status_code=403)
+    response = await call_next(request)
+    if writes and serverctx.FIXED_PROJECT and response.status_code < 400:
+        serverctx.note_write()
+    return response
 
 
 @app.middleware("http")
@@ -119,7 +146,7 @@ async def language(request: Request, call_next):
 
 # what works before a project is open: the state, choosing a project, copying one
 _WITHOUT_PROJECT = {s.state, s.poll, s.set_project, s.copy_project_files, s.copy_older_project, imports.create_project,
-                    imports.start}
+                    imports.start, templates.install}
 
 
 def run(fn, *args, **kwargs):
@@ -129,15 +156,27 @@ def run(fn, *args, **kwargs):
             if fn not in _WITHOUT_PROJECT and not s.project_open():
                 raise HTTPException(409, _("Bitte zuerst oben ein Projekt wählen."))
             try:
-                return fn(*args, **kwargs)
+                out = fn(*args, **kwargs)
+                return _viewer(fn, out) if serverctx.read_only() else out
             finally:
                 s.acknowledge()
         except s.ReadOnlyError as e:
             raise HTTPException(409, str(e))
+        except montecarlo.Busy as e:
+            raise HTTPException(429, str(e))
         except (KeyError, bd.errors.UnknownObject, ExchangeDataset.DoesNotExist) as e:
             raise HTTPException(404, str(e).strip("'\"") or _("Nicht gefunden."))
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+
+def _viewer(fn, out):
+    """A viewer of a team project gets the same answers with nothing marked as editable, so the page offers no edits."""
+    if fn is s.state and isinstance(out, dict):
+        out = {**out, "databases": [{**d, "writable": False} for d in out.get("databases", [])], "example_available": False}
+    elif fn is s.activity and isinstance(out, dict):
+        out = {**out, "editable": False, "edit_mode": None}
+    return out
 
 
 # ---------- request bodies ----------
@@ -542,6 +581,9 @@ def get_import_status(id: str | None = None):
 @app.post("/api/ecoinvent/versions")
 def post_ecoinvent_versions(body: LoginIn):
     """Log in at ecoinvent with the user's account and list the releases it may download. Touches no project."""
+    if not serverctx.imports_allowed("ecoinvent-account"):
+        raise HTTPException(403, _("Auf diesem Server importiert nur die Administration Daten. Neue Projekte entstehen "
+                                   "aus den Vorlagen auf der Startseite des Servers."))
     if not ecoinvent.available():
         raise HTTPException(400, _("Für den Import von ecoinvent fehlt das Paket ecoinvent_interface. Installiere "
                                    "LCA Wrench neu (Installationsskript), dann ist es dabei."))
@@ -1360,6 +1402,44 @@ def post_setup_delete(body: NameIn):
     return run(s.state)
 
 
+# ---------- server mode: health for the gateway, new projects from the shared background templates ----------
+
+@app.get("/api/health")
+def get_health():
+    """No lock: answers while a long calculation runs. "busy": a job is running, the gateway does not stop this worker."""
+    download = opendata.status()
+    busy = (imports.running() is not None or (download or {}).get("state") == "läuft"
+            or any(j.state == "läuft" for j in list(montecarlo.JOBS.values())))
+    return {"ok": True, "busy": busy, "project": s.OPEN["project"]}
+
+
+class TemplateIn(BaseModel):
+    template: str = Field(max_length=200)
+    name: str = Field(max_length=100)
+
+
+def _templates_dir() -> str:
+    if not serverctx.TEMPLATES or serverctx.FIXED_PROJECT:
+        raise HTTPException(404, _("Nicht gefunden."))
+    return serverctx.TEMPLATES
+
+
+@app.get("/api/server/templates")
+def get_server_templates():
+    return {"templates": templates.list_templates(_templates_dir())}
+
+
+@app.post("/api/server/from-template")
+def post_server_from_template(body: TemplateIn):
+    """A new private project as a copy of a background project the administration installed (BAFU, ecoinvent)."""
+    folder = _templates_dir()
+    if serverctx.read_only():
+        raise HTTPException(403, _("Du kannst dieses Teamprojekt nur ansehen, nicht ändern."))
+    name = run(templates.install, folder, body.template, body.name)
+    run(s.set_project, name)
+    return {"project": name, "state": run(s.state)}
+
+
 def ui_version() -> str:
     """Changes whenever any UI file changes. The page loads its files under /ui/<version>/, so a browser never
     combines a cached old module with a new one (relative imports stay inside the same versioned path)."""
@@ -1373,7 +1453,9 @@ def ui_version() -> str:
 
 @app.get("/")
 def index():
-    html = (STATIC / "index.html").read_text(encoding="utf-8").replace('"/static/', f'"/ui/{ui_version()}/')
+    # server mode: relative, so the page works below the gateway's path prefix /w/<workspace>/
+    base = "ui" if serverctx.TOKEN else "/ui"
+    html = (STATIC / "index.html").read_text(encoding="utf-8").replace('"/static/', f'"{base}/{ui_version()}/')
     return Response(html, media_type="text/html; charset=utf-8")
 
 

@@ -39,7 +39,7 @@ from bw_processing import safe_filename
 
 from . import (analysis, backgrounds, bafu2026, beispiel, climate_time, completion, engine, factor_files, flowmap,
                functional, geocode, glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry,
-               repair, setups, spatial, unit_tables)
+               repair, serverctx, setups, spatial, unit_tables)
 from .analysis import short_unit
 from .i18n import _
 from .models import ReadOnlyError
@@ -91,6 +91,8 @@ def _project_list(reg: dict) -> list[dict]:
     cur = OPEN["project"]
     out = []
     for p in sorted(bd.projects, key=lambda p: p.name):
+        if serverctx.FIXED_PROJECT and p.name != serverctx.FIXED_PROJECT:
+            continue  # a team project: its worker shows nothing else
         # "default" is the empty project Brightway makes on its own, unless someone worked in it (many AB users do)
         if p.name != cur and (p.name.startswith(TEST_PROJECT_PREFIX)
                               or p.name == "default" and len(bd.projects) > 1 and not _has_databases(p)):
@@ -105,9 +107,10 @@ def state() -> dict:
     reg = registry.load()
     base = {"project": None, "projects": _project_list(reg), "is_copy": False, "is_testcopy": False, "original": None,
             "changes": [], "databases": [], "methods": [], "default_method": None, "profile_family": None, "examples": [],
-            "setups": [], "journal": [], "model_errors": [], "example_available": False, "external": EXTERNAL["count"],
-            "load_error": None,
-            "bafu2026_import": bafu2026.available() and bafu2026.PROJECT not in bd.projects}
+            "setups": [], "journal": [], "model_errors": [], "example_available": False, "external": external_count(),
+            "load_error": None, "server": server_info(),
+            "bafu2026_import": bafu2026.available() and bafu2026.PROJECT not in bd.projects
+            and serverctx.imports_allowed("bafu2026")}
     if not project_open():
         return base
     cur = bd.projects.current
@@ -293,6 +296,8 @@ def default_method(methods: list[tuple]) -> list | None:
 def set_project(name: str, rebuild: bool = False) -> None:
     """Open a project. One that Brightway would convert on opening (made with an older Brightway 2.5) is opened only
     when asked for explicitly (rebuild=True); the UI offers a test copy instead."""
+    if serverctx.FIXED_PROJECT and name != serverctx.FIXED_PROJECT:
+        raise team_project_error()
     if name not in bd.projects:
         raise KeyError(_("Projekt «{name}» gibt es nicht.", name=name))
     _require_25(name)
@@ -326,6 +331,8 @@ def pick_start_project(preferred: str | None = None) -> str | None:
     Otherwise none: the user chooses (so a first start on someone's computer never opens a real project on its own).
     Projects Brightway would convert on opening are never opened on their own either."""
     names = {p.name for p in bd.projects if _is_25(p)}  # older projects are never opened, see _require_25
+    if serverctx.FIXED_PROJECT:
+        names &= {serverctx.FIXED_PROJECT}
     for cand in (preferred, registry.load().get("last_project"), "bafu-2025", bafu2026.PROJECT):
         if cand and cand in names and not pending_updates(cand) and not repair.damaged(cand):
             return cand
@@ -349,6 +356,8 @@ def open_start_project(preferred: str | None = None) -> str | None:
 
 def visit(name: str) -> None:
     """Switch to another project for reading it (compare, versions). Never one Brightway would convert on opening."""
+    if serverctx.FIXED_PROJECT and name != serverctx.FIXED_PROJECT:
+        raise team_project_error()
     if name not in bd.projects:
         raise KeyError(_("Projekt «{name}» gibt es nicht.", name=name))
     _require_25(name)
@@ -458,6 +467,8 @@ def _retry(path: Path | None, remove) -> None:
 def copy_project_files(name: str) -> str:
     """A test copy of any project: copied file by file without opening the original, then opened (and converted, if
     Brightway wants to) as the copy. Everything in a test copy may be changed; the original stays as it is."""
+    if serverctx.FIXED_PROJECT:
+        raise team_project_error()
     if name not in bd.projects:
         raise KeyError(_("Projekt «{name}» gibt es nicht.", name=name))
     src = ProjectDataset.get(ProjectDataset.name == name)
@@ -495,6 +506,8 @@ def copy_project_files(name: str) -> str:
 
 def copy_older_project(name: str) -> str:
     """Copy a Brightway 2 project and convert only the copy to Brightway 2.5. The original is only read."""
+    if serverctx.FIXED_PROJECT:
+        raise team_project_error()
     if name not in bd.projects:
         raise KeyError(_("Projekt «{name}» gibt es nicht.", name=name))
     if project_is_25(name):
@@ -996,6 +1009,8 @@ def climate_over_time(activity_id: int | str, amount: float, method: tuple, hori
 # ---------- working copies: changing background data ----------
 
 def make_working_copy() -> str:
+    if serverctx.FIXED_PROJECT:
+        raise team_project_error()
     reg = registry.load()
     cur = bd.projects.current
     base = reg["copies"].get(cur, {}).get("original", cur)
@@ -1557,5 +1572,27 @@ def sync_external() -> bool:
     return True
 
 
+def external_count() -> int:
+    """Changes the open page has not seen: from other programs, and in a team project from the other members."""
+    return EXTERNAL["count"] + serverctx.writes_by_others()
+
+
 def poll() -> dict:
-    return {"external": EXTERNAL["count"], "what": EXTERNAL["what"]}
+    return {"external": external_count(), "what": EXTERNAL["what"]}
+
+
+# ---------- server mode (lca_wrench/server/): what the page needs to know ----------
+
+def server_info() -> dict | None:
+    if not serverctx.server():
+        return None
+    return {"user": serverctx.USER.get(), "role": serverctx.ROLE.get(), "workspace": serverctx.WORKSPACE.get(),
+            "team_project": serverctx.FIXED_PROJECT, "read_only": serverctx.read_only(),
+            "templates": bool(serverctx.TEMPLATES) and not serverctx.FIXED_PROJECT,
+            "imports": [src for src in serverctx.ACCOUNT_SOURCES + ("ecoinvent-files", "premise")
+                        if serverctx.imports_allowed(src)]}
+
+
+def team_project_error() -> ReadOnlyError:
+    return ReadOnlyError(_("In einem Teamprojekt arbeiten alle im selben Projekt: anderes Projekt öffnen, kopieren "
+                           "oder importieren geht hier nicht. Dafür gibt es deine eigenen Projekte."))

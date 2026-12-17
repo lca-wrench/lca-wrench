@@ -19,33 +19,33 @@ export async function loadErgebnis() {
   const now = key(), base = { id: S.fu.id, amount: S.fu.amount, method: S.method };
   const ask = async (path, body) => { const r = await api(path, body); return now === key() ? r : null; };
   if (!S.calc || S.calc._key !== now) {
-    const r = await ask('/api/calc', base); if (!r) return;
+    const r = await ask('api/calc', base); if (!r) return;
     S.calc = r; S.calc._key = now; S.fuVerify = null; noteUse('m', S.method); noteUse('db', r.database);
   }
   if (S.tab === 'sankey' && (!S.sankey || S.sankey._key !== now + S.skCut + S.skMax)) {
-    const r = await ask('/api/sankey', { ...base, cutoff: S.skCut, max_nodes: S.skMax }); if (!r) return; S.sankey = r; S.sankey._key = now + S.skCut + S.skMax;
+    const r = await ask('api/sankey', { ...base, cutoff: S.skCut, max_nodes: S.skMax }); if (!r) return; S.sankey = r; S.sankey._key = now + S.skCut + S.skMax;
   }
   if (S.tab === 'lieferkette' && (!S.graph || S.graph._key !== now + gKey())) {
     // a step down the supply chain (S.gpath): the tree starts at that process, with its amount on the branch
     const at = S.gpath.at(-1), gk = gKey();
-    const r = await ask('/api/graph', { ...base, cutoff: S.cutoff, depth: S.depth, ...(at ? { root: at.id, root_amount: at.amount } : {}) });
+    const r = await ask('api/graph', { ...base, cutoff: S.cutoff, depth: S.depth, ...(at ? { root: at.id, root_amount: at.amount } : {}) });
     if (!r || gk !== gKey()) return; S.graph = r; S.graph._key = now + gk;
   }
   if (S.tab === 'karte') {
-    if (!S.rmap || S.rmap._key !== now) { const r = await ask('/api/map', base); if (!r) return; S.rmap = r; S.rmap._key = now; }
+    if (!S.rmap || S.rmap._key !== now) { const r = await ask('api/map', base); if (!r) return; S.rmap = r; S.rmap._key = now; }
     const k = JSON.stringify(S.st.regional?.layer || null);  // the countries' shapes, once per layer
     if (S.st.regional?.layer?.ready && (!S.worldMap || S.worldMap._key !== k)) {
-      S.worldMap = await api(`/api/regional/map?west=-180&south=-90&east=180&north=90&width=${MAP_W}&height=${MAP_H}`); S.worldMap._key = k;
+      S.worldMap = await api(`api/regional/map?west=-180&south=-90&east=180&north=90&width=${MAP_W}&height=${MAP_H}`); S.worldMap._key = k;
     }
   }
-  if (S.tab === 'warum' && (!S.why || S.why._key !== now)) { const r = await ask('/api/why', base); if (!r) return; S.why = r; S.why._key = now; }
+  if (S.tab === 'warum' && (!S.why || S.why._key !== now)) { const r = await ask('api/why', base); if (!r) return; S.why = r; S.why._key = now; }
   if (S.tab === 'kategorien') await loadCats();
   if (S.tab === 'einzelwert') await loadSS();
   if (S.tab === 'klima') await loadClimate();
   if (S.tab === 'versionen') await loadTargets();
   if (S.tab === 'crosswalk') await loadCw();
   if (S.tab === 'inventar' && (!S.inv || S.inv._key !== now)) {
-    const r = await ask('/api/inventory', { ...base }); if (!r) return; S.inv = r; S.inv._key = now;
+    const r = await ask('api/inventory', { ...base }); if (!r) return; S.inv = r; S.inv._key = now;
   }
 }
 // product i of the last calculation; method j of it, else the current method if the calculation has it, else its first.
@@ -69,7 +69,7 @@ export async function loadCats() {
   if (c.a === '*') { c.b = ''; if (!c.topic) c.topic = methodInfo().topic && methodInfo().topic !== 'other' ? methodInfo().topic : 'climate'; }
   const k = key() + c.a + '|' + c.b + '|' + (c.topic || '');
   if (!c.res || c.res._key !== k) {
-    c.res = await api('/api/categories', { id: S.fu.id, amount: S.fu.amount, families: c.a === '*' ? ['*'] : [c.a, c.b].filter(Boolean), topic: c.topic || null }); c.res._key = k;
+    c.res = await api('api/categories', { id: S.fu.id, amount: S.fu.amount, families: c.a === '*' ? ['*'] : [c.a, c.b].filter(Boolean), topic: c.topic || null }); c.res._key = k;
   }
 }
 
@@ -342,13 +342,13 @@ function tKategorien() {
 const ssKey = () => JSON.stringify([S.fu.id, S.fu.amount, S.st.journal.length, S.st.changes.length, S.st.completion?.enabled, S.st.flowmap?.enabled, S.ss.set, S.ss.w]);
 export async function loadSS() {
   const s = S.ss, k = S.st.project + '|' + S.st.methods.length + '|' + S.fu.id;
-  if (s.setsKey !== k) { s.sets = (await api(`/api/singlescore/sets?id=${encodeURIComponent(S.fu.id)}`)).sets; s.setsKey = k; s.res = null; }
+  if (s.setsKey !== k) { s.sets = (await api(`api/singlescore/sets?id=${encodeURIComponent(S.fu.id)}`)).sets; s.setsKey = k; s.res = null; }
   if (!s.sets.length) return;
   const ok = x => x && x.coverage !== 'missing';
   if (!s.sets.some(x => x.id === s.set) || (!s.picked && !ok(s.sets.find(x => x.id === s.set)))) { s.set = (s.sets.find(ok) || s.sets[0]).id; s.w = null; }
   if (s.res && s.res._key === ssKey()) return;
   s.error = null;
-  try { s.res = await api('/api/singlescore', { id: S.fu.id, amount: S.fu.amount, set: s.set, weighting: s.w }); s.res._key = ssKey(); }
+  try { s.res = await api('api/singlescore', { id: S.fu.id, amount: S.fu.amount, set: s.set, weighting: s.w }); s.res._key = ssKey(); }
   catch (e) { s.res = null; s.error = e.message; }
 }
 
@@ -518,7 +518,7 @@ export async function loadTargets() {
     v.targets = null;
   }
   if (!v.targets) {
-    v.targets = (await api(`/api/versions/targets?project=${encodeURIComponent(v.project)}`))
+    v.targets = (await api(`api/versions/targets?project=${encodeURIComponent(v.project)}`))
       .filter(d => !(v.project === S.st.project && d.name === S.fu.database));
     if (!v.targets.some(d => d.name === v.database)) v.database = v.targets[0]?.name || null;
   }

@@ -11,8 +11,20 @@ const moreBtn = (key, n) => n > SHORT ? `<button class="linkbtn more" data-act="
 const fewNames = names => names.length <= 3 ? esc(names.join(', '))
   : `<span title="${esc(names.join(', '))}">${esc(names.slice(0, 3).join(', '))} ${t('und {n} weitere', { n: names.length - 3 })}</span>`;
 
+// on the multi-user server: only the imports the administration allows; new projects also from the server's templates
+const allowed = k => !S.st.server || (S.st.server.imports || []).includes(k);
+const serverProjects = () => S.st.server.team_project ? '' : `<section class="card newp" style="display:flex;flex-direction:column;gap:10px">
+    <h2>${t('Neues Projekt')}</h2>
+    <p class="muted">${t('Auf diesem Server sind die Hintergrunddaten (BAFU, ecoinvent) einmal für alle installiert. Ein neues Projekt ist eine Kopie davon: auf der <a href="/">Übersicht der Arbeitsbereiche</a> anlegen.')}</p>
+    <div class="row" style="gap:8px">
+      <a class="btn primary" href="/">${t('Projekt aus Vorlage anlegen')}</a>
+      ${allowed('bafu2026') && S.st.bafu2026_import ? `<button class="btn" data-act="new-project" data-k="bafu2026">${t('BAFU 2026 importieren')}</button>` : ''}
+      ${allowed('ecoinvent-account') ? `<button class="btn" data-act="new-project" data-k="ecoinvent-account">${t('ecoinvent importieren')}</button>` : ''}
+      <button class="btn" data-act="new-project">${t('Leeres Projekt')}</button>
+    </div>
+  </section>`;
 // new projects: empty, BAFU 2026 (sentier-brightway, offered while it is not there yet) or ecoinvent (like the Activity Browser)
-const newProjects = () => `<section class="card newp" style="display:flex;flex-direction:column;gap:10px">
+const newProjects = () => S.st.server ? serverProjects() : `<section class="card newp" style="display:flex;flex-direction:column;gap:10px">
     <h2>${t('Neues Projekt')}</h2>
     <p class="muted">${t('Leer, oder gleich mit Hintergrunddaten: BAFU 2026 mit EF 3.1 (frei verfügbar) oder ecoinvent (mit eigenem Konto oder aus den heruntergeladenen Dateien, wie im Activity Browser). Bestehende Projekte bleiben unberührt.')}</p>
     <div class="row" style="gap:8px">
@@ -26,9 +38,9 @@ const emptyProject = () => `<section class="card" style="display:flex;flex-direc
     <h2>${t('Dieses Projekt ist noch leer')}</h2>
     <p class="muted">${t('Importiere Hintergrunddaten, um Prozesse zu suchen, eigene Modelle zu bauen und zu rechnen.')}</p>
     <div class="row" style="gap:8px">
-      <button class="btn primary" data-act="import-here" data-k="bafu2026">${t('BAFU 2026 importieren')}</button>
-      <button class="btn" data-act="import-here" data-k="ecoinvent-account">${t('ecoinvent mit Konto')}</button>
-      <button class="btn" data-act="import-here" data-k="ecoinvent-files">${t('ecoinvent aus Dateien')}</button>
+      ${allowed('bafu2026') ? `<button class="btn primary" data-act="import-here" data-k="bafu2026">${t('BAFU 2026 importieren')}</button>` : ''}
+      ${allowed('ecoinvent-account') ? `<button class="btn" data-act="import-here" data-k="ecoinvent-account">${t('ecoinvent mit Konto')}</button>` : ''}
+      ${allowed('ecoinvent-files') ? `<button class="btn" data-act="import-here" data-k="ecoinvent-files">${t('ecoinvent aus Dateien')}</button>` : ''}
     </div>
   </section>`;
 
@@ -43,7 +55,7 @@ function vChoose() {
     <p class="muted">${t('LCA Wrench zeigt alle Brightway-Projekte dieses Rechners. Zum Ausprobieren mit eigenen Daten empfohlen: eine <b>Testkopie</b>. Darin lässt sich alles ändern, das Original bleibt wie es ist. Schliesse vorher den Activity Browser.')}</p>
     ${st.projects.length ? `<div class="reslist">${st.projects.map(p => `<div class="row" style="justify-content:space-between;gap:8px">
       <span>${esc(p.name)}${tag(p) ? ` <span class="muted">· ${tag(p)}</span>` : ''}</span>
-      <span class="row" style="gap:6px">${p.legacy || p.name === st.project ? '' : `<button class="btn small" data-act="open-project" data-k="${esc(p.name)}">${t('Öffnen')}</button>`}<button class="btn small primary" data-act="copy-project" data-k="${esc(p.name)}">${t('Testkopie anlegen')}</button></span></div>`).join('')}</div>`
+      <span class="row" style="gap:6px">${p.legacy || p.name === st.project ? '' : `<button class="btn small" data-act="open-project" data-k="${esc(p.name)}">${t('Öffnen')}</button>`}${st.server?.team_project ? '' : `<button class="btn small primary" data-act="copy-project" data-k="${esc(p.name)}">${t('Testkopie anlegen')}</button>`}</span></div>`).join('')}</div>`
     : `<p class="empty">${t('Auf diesem Rechner gibt es noch kein Brightway-Projekt.')}</p>`}
   </section>${newProjects()}`;
 }
@@ -192,7 +204,7 @@ export function vStart() {
       <p class="lead">${t('Baue eigene Produktmodelle auf echten Hintergrunddaten, rechne mehrere Produkte und Methoden auf einmal und sieh sofort, was jede Änderung bewirkt.')}</p>
       <div class="row">
         ${st.example_available ? `<button class="btn primary" data-act="example-model">${hasModels ? t('Beispielmodell nochmals anlegen') : t('Beispielmodell anlegen (E-Bike)')}</button>` : ''}
-        <button class="btn ${st.example_available ? '' : 'primary'}" data-act="view" data-k="modell">${hasModels ? t('Eigene Modelle öffnen') : t('Leeres Modell anlegen')}</button>
+        ${st.server?.read_only && !hasModels ? '' : `<button class="btn ${st.example_available ? '' : 'primary'}" data-act="view" data-k="modell">${hasModels ? t('Eigene Modelle öffnen') : t('Leeres Modell anlegen')}</button>`}
         <button class="btn" data-act="view" data-k="daten">${t('Daten durchsuchen')}</button>
       </div>
       ${st.examples.length ? `<div><div class="eyebrow" style="margin-bottom:8px">${t('Oder direkt einen Datensatz ansehen')}</div><div class="row" style="gap:8px">${st.examples.map(e => `<button class="btn small" data-act="open" data-k="${e.id}" data-db="${esc(e.database)}">${esc(e.name)} · ${esc(e.location)}</button>`).join('')}</div></div>` : ''}
@@ -200,7 +212,7 @@ export function vStart() {
     <div class="card side" style="display:flex;flex-direction:column;gap:10px;padding:24px">
       <span class="eyebrow">${t('Aktuelles Projekt')}</span>
       <h2>${esc(st.project)}</h2>
-      ${st.is_copy || st.is_testcopy ? '' : `<div class="row" style="gap:8px;align-items:center"><button class="btn small" data-act="copy-project" data-k="${esc(st.project)}">${t('Testkopie anlegen')}</button><span class="muted" style="font-size:13px">${t('zum gefahrlosen Ausprobieren, das Original bleibt wie es ist')}</span></div>`}
+      ${st.is_copy || st.is_testcopy || st.server?.team_project ? '' : `<div class="row" style="gap:8px;align-items:center"><button class="btn small" data-act="copy-project" data-k="${esc(st.project)}">${t('Testkopie anlegen')}</button><span class="muted" style="font-size:13px">${t('zum gefahrlosen Ausprobieren, das Original bleibt wie es ist')}</span></div>`}
       <table class="tbl"><tbody>
         ${dbRows(st)}
         <tr><td colspan="2" class="eyebrow" style="padding-top:12px">${t('Weiteres')}</td></tr>

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCA Wrench · Log in</title>
+<link rel="stylesheet" href="/gw/static/gw.css">
+</head>
+<body>
+<div id="top"></div>
+<main>
+  <form class="card narrow" id="loginForm">
+    <h1>Log in</h1>
+    <p class="muted small">LCA Wrench on this server. Accounts are managed by your administrator.</p>
+    <label>User name<input id="username" autocomplete="username" required autofocus></label>
+    <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="err" role="alert"></p>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</main>
+<script type="module" src="/gw/static/login.js"></script>
+</body>
+</html>

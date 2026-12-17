@@ -2,6 +2,8 @@
 # Install on top of requirements-lock.txt (or requirements.txt).
 pytest>=8
 httpx>=0.27
+# the server mode's tests (tests/test_server.py; the server itself: requirements-server.txt)
+argon2-cffi>=25.1
 # ruff pinned: a new release can add checks and fail the CI on unchanged code (0.17.7 did); raise it on purpose
 ruff==0.17.7
 playwright>=1.40
