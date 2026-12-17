@@ -39,3 +39,10 @@ input,select{background:var(--surface);border:1px solid var(--line);border-radiu
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-weight:500;color:var(--muted);font-size:12.5px}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.acts{white-space:nowrap}
+.btn.danger{color:var(--hot)}
+.btn.danger:hover{border-color:var(--hot)}
+.bar{height:10px;border-radius:999px;background:var(--surface-2);overflow:hidden}
+.bar>span{display:block;height:100%;background:var(--accent)}
+.bar>span.hot{background:var(--hot)}

@@ -170,6 +170,17 @@ class Accounts:
         self.audit(actor, "update user", f"{u['username']}: role={role} disabled={disabled}")
         return self.user(user_id)
 
+    def delete_user(self, user_id: int, actor: str | None = None) -> dict:
+        """Remove the account with its sessions and team memberships (the caller removes the user's files)."""
+        u = self.user(user_id)
+        if u is None:
+            raise AccountError("Unknown user.")
+        if u["role"] == "admin" and not u["disabled"] and self._active_admins() <= 1:
+            raise AccountError("The last administrator cannot be deleted.")
+        self._q("DELETE FROM users WHERE id = ?", (user_id,))
+        self.audit(actor, "delete user", u["username"])
+        return u
+
     def _active_admins(self) -> int:
         return self._one("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0")["n"]
 

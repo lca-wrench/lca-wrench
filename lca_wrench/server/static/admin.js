@@ -1,55 +1,91 @@
 'use strict';
-import { $, esc, api, header, wireHeader, when } from './gw.js';
+import { $, esc, api, header, wireHeader, when, t, bytes } from './gw.js';
 
-let me, A, notice = '';
+let me, A, notice = '', poll = null;
+document.title = `LCA Wrench · ${t('Administration')}`;
 const opt = (v, cur, label = v) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
 const tempPassword = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, b => 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 56]).join(''); };
+const userSize = id => A.storage.users[String(id)];
+const teamSize = id => A.storage.teams[String(id)];
+const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+
+function storageCard() {
+  const s = A.storage, d = s.disk, b = A.backup;
+  const low = d.free < d.total * 0.1;
+  const old = b.last && Date.now() / 1000 - b.last > 2 * 86400;
+  const backupInfo = !b.enabled
+    ? `<p class="err">${t('Backups are not set up. Set LCA_WRENCH_BACKUP_DIR (SERVER.md, «Backups»); until then nothing is backed up automatically.')}</p>`
+    : `<p class="small">${t('Every night after {hour}:00 into {folder}; the newest {keep} are kept. Unchanged files are shared between backups.', { hour: b.hour, folder: esc(b.folder), keep: b.keep })}</p>
+       <p class="small">${b.last ? t('Last backup: {when} ({count} kept, {size} in all).', { when: when(b.last), count: b.count, size: bytes(s.backups) }) : t('No backup yet.')}</p>
+       ${b.error ? `<p class="err">${t('The last backup failed: {error}', { error: esc(b.error) })}</p>` : ''}
+       ${old && !b.error ? `<p class="err">${t('The last backup is older than two days.')}</p>` : ''}
+       <div class="row"><button class="btn" id="backupBtn" ${b.running ? 'disabled' : ''}>${b.running ? t('Backup running …') : t('Back up now')}</button></div>
+       <p class="muted small">${t('Copy the backups off this server as well (restic, borg, the institution\'s backup): a backup on the same disk does not help when the disk fails.')}</p>`;
+  return `<section class="card"><h2>${t('Storage and backups')}</h2>
+    <div class="bar" role="img" aria-label="${t('Disk: {used} of {total} used, {free} free.', { used: bytes(d.used), total: bytes(d.total), free: bytes(d.free) })}"><span style="width:${Math.min(100, Math.round(d.used / d.total * 100))}%" class="${low ? 'hot' : ''}"></span></div>
+    <p class="small">${t('Disk: {used} of {total} used, {free} free.', { used: bytes(d.used), total: bytes(d.total), free: bytes(d.free) })}
+      <span class="muted">${t('Private projects {users} · team projects {teams}', { users: bytes(sum(s.users)), teams: bytes(sum(s.teams)) })}</span></p>
+    ${low ? `<p class="err">${t('Less than 10 % of the disk is free.')}</p>` : ''}
+    ${backupInfo}</section>`;
+}
 
 function render() {
   $('top').innerHTML = header(me.user); wireHeader();
   $('main').innerHTML = `
   <p class="err" id="err" role="alert"></p>
-  <section class="card"><h1>Accounts</h1>
-    <div class="tbl"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last login</th><th></th></tr></thead><tbody>
-    ${A.users.map(u => `<tr><td>${esc(u.username)}${u.must_change ? ' <span class="chip">temporary password</span>' : ''}</td>
-      <td><select data-role="${u.id}" aria-label="Role of ${esc(u.username)}">${opt('user', u.role)}${opt('admin', u.role, 'administrator')}</select></td>
-      <td>${u.disabled ? '<span class="chip">disabled</span>' : '<span class="chip acc">active</span>'}</td>
+  <section class="card"><h1>${t('Accounts')}</h1>
+    <div class="tbl"><table><thead><tr><th>${t('User')}</th><th>${t('Role')}</th><th>${t('Status')}</th><th>${t('Last login')}</th><th class="num">${t('Storage')}</th><th></th></tr></thead><tbody>
+    ${A.users.map(u => `<tr><td>${esc(u.username)}${u.must_change ? ` <span class="chip">${t('temporary password')}</span>` : ''}</td>
+      <td><select data-role="${u.id}" aria-label="${t('Role of {name}', { name: esc(u.username) })}">${opt('user', u.role, t('user'))}${opt('admin', u.role, t('administrator'))}</select></td>
+      <td>${u.disabled ? `<span class="chip">${t('disabled')}</span>` : `<span class="chip acc">${t('active')}</span>`}</td>
       <td class="small muted">${when(u.last_login)}</td>
-      <td><button class="btn small" data-disable="${u.id}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? 'Enable' : 'Disable'}</button>
-          <button class="btn small" data-reset="${u.id}" data-name="${esc(u.username)}">Reset password</button></td></tr>`).join('')}
+      <td class="small num">${bytes(userSize(u.id) ?? 0)}</td>
+      <td class="acts"><button class="btn small" data-disable="${u.id}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? t('Enable') : t('Disable')}</button>
+          <button class="btn small" data-reset="${u.id}" data-name="${esc(u.username)}">${t('Reset password')}</button>
+          ${u.id === me.user.id ? '' : `<button class="btn small danger" data-deluser="${u.id}" data-name="${esc(u.username)}">${t('Delete')}</button>`}</td></tr>`).join('')}
     </tbody></table></div>
-    <form class="row" id="userForm"><label>New user name<input id="nuName" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._@\\-]{1,63}"></label>
-      <label>Role<select id="nuRole">${opt('user', 'user')}${opt('admin', 'user', 'administrator')}</select></label>
-      <button class="btn primary" type="submit">Create account</button></form>
+    <form class="row" id="userForm"><label>${t('New user name')}<input id="nuName" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._@\\-]{1,63}"></label>
+      <label>${t('Role')}<select id="nuRole">${opt('user', 'user', t('user'))}${opt('admin', 'user', t('administrator'))}</select></label>
+      <button class="btn primary" type="submit">${t('Create account')}</button></form>
     <p class="small" id="secret" role="status">${esc(notice)}</p>
   </section>
-  <section class="card"><h2>Team projects</h2>
-    <p class="muted small">A team project is one Brightway project shared by its members. Editors change it, viewers read and calculate. All members work in the same project at the same time; changes of one appear for the others.</p>
-    ${A.teams.map(t => `<div class="card" style="padding:12px"><div class="row" style="align-items:center"><h3 style="margin-right:auto">${esc(t.name)}</h3>
-      <span class="chip">${t.template ? 'from ' + esc(t.template) : 'empty project'}</span>
-      <button class="btn small" data-delteam="${t.id}" data-name="${esc(t.name)}">Remove team</button></div>
-      <div class="tbl"><table><tbody>${t.members.map(m => `<tr><td>${esc(m.username)}</td>
-        <td><select data-member="${t.id}:${m.id}" aria-label="Role of ${esc(m.username)} in ${esc(t.name)}">${opt('viewer', m.role)}${opt('editor', m.role)}</select></td>
-        <td><button class="btn small" data-unmember="${t.id}:${m.id}">Remove</button></td></tr>`).join('') || '<tr><td class="muted small">No members yet.</td></tr>'}</tbody></table></div>
-      <form class="row" data-addmember="${t.id}"><label>Add member<select name="user">${A.users.filter(u => !t.members.some(m => m.id === u.id)).map(u => opt(String(u.id), '', u.username)).join('')}</select></label>
-        <label>Role<select name="role">${opt('viewer', 'viewer')}${opt('editor', 'viewer')}</select></label><button class="btn small" type="submit">Add</button></form></div>`).join('')}
-    <form class="row" id="teamForm"><label>New team project<input id="ntName" required maxlength="80"></label>
-      <label>Background<select id="ntTpl">${A.templates.map(t => opt(t.name, '', `${t.name} (${t.databases.join(', ')})`)).join('')}${opt('', 'x', 'Empty project')}</select></label>
-      <button class="btn primary" type="submit">Create team</button></form>
+  <section class="card"><h2>${t('Team projects')}</h2>
+    <p class="muted small">${t('A team project is one Brightway project shared by its members. Editors change it, viewers read and calculate. All members work in the same project at the same time; changes of one appear for the others.')}</p>
+    ${A.teams.map(tm => `<div class="card" style="padding:12px"><div class="row" style="align-items:center"><h3 style="margin-right:auto">${esc(tm.name)}</h3>
+      <span class="chip">${tm.template ? t('from {name}', { name: esc(tm.template) }) : t('empty project')}</span>
+      <span class="chip">${bytes(teamSize(tm.id) ?? 0)}</span>
+      <button class="btn small danger" data-delteam="${tm.id}" data-name="${esc(tm.name)}">${t('Remove team')}</button></div>
+      <div class="tbl"><table><tbody>${tm.members.map(m => `<tr><td>${esc(m.username)}</td>
+        <td><select data-member="${tm.id}:${m.id}" aria-label="${t('Role of {name} in {team}', { name: esc(m.username), team: esc(tm.name) })}">${opt('viewer', m.role, t('viewer'))}${opt('editor', m.role, t('editor'))}</select></td>
+        <td><button class="btn small" data-unmember="${tm.id}:${m.id}">${t('Remove')}</button></td></tr>`).join('') || `<tr><td class="muted small">${t('No members yet.')}</td></tr>`}</tbody></table></div>
+      <form class="row" data-addmember="${tm.id}"><label>${t('Add member')}<select name="user">${A.users.filter(u => !tm.members.some(m => m.id === u.id)).map(u => opt(String(u.id), '', u.username)).join('')}</select></label>
+        <label>${t('Role')}<select name="role">${opt('viewer', 'viewer', t('viewer'))}${opt('editor', 'viewer', t('editor'))}</select></label><button class="btn small" type="submit">${t('Add')}</button></form></div>`).join('')}
+    <form class="row" id="teamForm"><label>${t('New team project')}<input id="ntName" required maxlength="80"></label>
+      <label>${t('Background')}<select id="ntTpl">${A.templates.map(tp => opt(tp.name, '', `${tp.name} (${tp.databases.join(', ')})`)).join('')}${opt('', 'x', t('Empty project'))}</select></label>
+      <button class="btn primary" type="submit">${t('Create team')}</button></form>
   </section>
-  <section class="card"><h2>Background projects</h2>
-    ${A.templates.length ? `<ul>${A.templates.map(t => `<li><b>${esc(t.name)}</b> <span class="muted small">${esc(t.databases.join(', '))}</span></li>`).join('')}</ul>` : '<p class="muted small">None installed yet.</p>'}
-    <p class="muted small">Installed by the administration into the templates folder (SERVER.md, «Background data»). They are read-only for everyone; users copy them into their own projects. ecoinvent may only be installed with a licence that covers every user of this server.</p>
+  ${storageCard()}
+  <section class="card"><h2>${t('Background projects')}</h2>
+    ${A.templates.length ? `<ul>${A.templates.map(tp => `<li><b>${esc(tp.name)}</b> <span class="muted small">${esc(tp.databases.join(', '))}</span></li>`).join('')}</ul>` : `<p class="muted small">${t('None installed yet.')}</p>`}
+    <p class="muted small">${t('Installed by the administration into the templates folder (SERVER.md, «Background data»). They are read-only for everyone; users copy them into their own projects. ecoinvent may only be installed with a licence that covers every user of this server.')}</p>
   </section>
-  <section class="card"><h2>Running calculation processes <span class="chip">${A.workers.length} of ${A.max_workers}</span></h2>
-    <div class="tbl"><table><thead><tr><th>Workspace</th><th>Memory</th><th>Idle</th><th></th></tr></thead><tbody>
-    ${A.workers.map(w => `<tr><td>${esc(w.workspace)}</td><td>${w.rss_mb ?? '?'} MB</td><td>${Math.round(w.idle_s / 60)} min</td><td><button class="btn small" data-stop="${esc(w.workspace)}">Stop</button></td></tr>`).join('') || '<tr><td class="muted small" colspan="4">None.</td></tr>'}
+  <section class="card"><h2>${t('Running calculation processes')} <span class="chip">${t('{n} of {max}', { n: A.workers.length, max: A.max_workers })}</span></h2>
+    <div class="tbl"><table><thead><tr><th>${t('Workspace')}</th><th>${t('Memory')}</th><th>${t('Idle')}</th><th></th></tr></thead><tbody>
+    ${A.workers.map(w => `<tr><td>${esc(wsName(w.workspace))}</td><td>${w.rss_mb ?? '?'} MB</td><td>${Math.round(w.idle_s / 60)} min</td><td><button class="btn small" data-stop="${esc(w.workspace)}">${t('Stop')}</button></td></tr>`).join('') || `<tr><td class="muted small" colspan="4">${t('None.')}</td></tr>`}
     </tbody></table></div>
   </section>
-  <section class="card"><h2>Recent events</h2><div class="tbl"><table><tbody>
+  <section class="card"><h2>${t('Recent events')}</h2><div class="tbl"><table><tbody>
     ${A.audit.map(a => `<tr><td class="small muted">${when(a.time)}</td><td>${esc(a.actor || '')}</td><td>${esc(a.action)}</td><td class="small">${esc(a.detail || '')}</td></tr>`).join('')}
   </tbody></table></div></section>`;
   wire();
+  clearTimeout(poll);
+  if (A.backup.running) poll = setTimeout(() => load().catch(() => {}), 3000);  // until the backup is done
+}
+// u3 / t1 as the admin knows them: the user's or the team's name
+function wsName(key) {
+  const id = +key.slice(1);
+  const hit = key[0] === 'u' ? A.users.find(u => u.id === id)?.username : A.teams.find(tm => tm.id === id)?.name;
+  return hit ? `${hit} (${key})` : key;
 }
 async function act(fn) { $('err').textContent = ''; notice = ''; try { await fn(); await load(); } catch (e) { $('err').textContent = e.message; window.scrollTo(0, 0); } }
 function wire() {
@@ -57,23 +93,33 @@ function wire() {
   document.querySelectorAll('[data-disable]').forEach(el => el.onclick = () => act(() => api('/gw/api/admin/user/update', { id: +el.dataset.disable, disabled: el.dataset.v === '1' })));
   document.querySelectorAll('[data-reset]').forEach(el => el.onclick = () => act(async () => {
     const pw = tempPassword(); await api('/gw/api/admin/user/password', { id: +el.dataset.reset, password: pw });
-    notice = `Temporary password for ${el.dataset.name}: ${pw} (pass it on privately; it must be changed at the next login).`;
+    notice = t('Temporary password for {name}: {pw} (pass it on privately; it must be changed at the next login).', { name: el.dataset.name, pw });
   }));
+  document.querySelectorAll('[data-deluser]').forEach(el => el.onclick = () => {
+    const name = el.dataset.name, typed = prompt(t('Delete the account {name} with all its private projects ({size})? This cannot be undone; team projects stay. Type the user name to confirm:', { name, size: bytes(userSize(+el.dataset.deluser) ?? 0) }));
+    if (typed === null) return;
+    if (typed.trim().toLowerCase() !== name.toLowerCase()) { $('err').textContent = t('The name did not match; nothing was deleted.'); return; }
+    act(async () => { await api('/gw/api/admin/user/delete', { id: +el.dataset.deluser }); notice = t('Account {name} deleted.', { name }); });
+  });
   $('userForm').onsubmit = e => { e.preventDefault(); const pw = tempPassword(), name = $('nuName').value.trim();
     act(async () => { await api('/gw/api/admin/user', { username: name, password: pw, role: $('nuRole').value });
-      notice = `Account ${name} created. Temporary password: ${pw} (pass it on privately; it must be changed at the first login).`; }); };
-  $('teamForm').onsubmit = e => { e.preventDefault(); const b = e.submitter; if (b) { b.disabled = true; b.textContent = 'Creating … (copying the background)'; }
+      notice = t('Account {name} created. Temporary password: {pw} (pass it on privately; it must be changed at the first login).', { name, pw }); }); };
+  $('teamForm').onsubmit = e => { e.preventDefault(); const b = e.submitter; if (b) { b.disabled = true; b.textContent = t('Creating … (copying the background)'); }
     act(() => api('/gw/api/admin/team', { name: $('ntName').value.trim(), template: $('ntTpl').value })); };
   document.querySelectorAll('[data-addmember]').forEach(f => f.onsubmit = e => { e.preventDefault();
     act(() => api('/gw/api/admin/team/member', { team: +f.dataset.addmember, user: +f.user.value, role: f.role.value })); });
-  document.querySelectorAll('[data-member]').forEach(el => el.onchange = () => { const [t, u] = el.dataset.member.split(':');
-    act(() => api('/gw/api/admin/team/member', { team: +t, user: +u, role: el.value })); });
-  document.querySelectorAll('[data-unmember]').forEach(el => el.onclick = () => { const [t, u] = el.dataset.unmember.split(':');
-    act(() => api('/gw/api/admin/team/member', { team: +t, user: +u, role: null })); });
+  document.querySelectorAll('[data-member]').forEach(el => el.onchange = () => { const [tm, u] = el.dataset.member.split(':');
+    act(() => api('/gw/api/admin/team/member', { team: +tm, user: +u, role: el.value })); });
+  document.querySelectorAll('[data-unmember]').forEach(el => el.onclick = () => { const [tm, u] = el.dataset.unmember.split(':');
+    act(() => api('/gw/api/admin/team/member', { team: +tm, user: +u, role: null })); });
   document.querySelectorAll('[data-delteam]').forEach(el => el.onclick = () => {
-    if (confirm(`Remove the team ${el.dataset.name}? Its members lose access. The project files stay on the server (teams folder).`))
-      act(() => api('/gw/api/admin/team/delete', { id: +el.dataset.delteam })); });
+    const name = el.dataset.name, typed = prompt(t('Delete the team {name} with its project ({size})? Its members lose access and the project is removed from the server; this cannot be undone. Type the team name to confirm:', { name, size: bytes(teamSize(+el.dataset.delteam) ?? 0) }));
+    if (typed === null) return;
+    if (typed.trim().toLowerCase() !== name.toLowerCase()) { $('err').textContent = t('The name did not match; nothing was deleted.'); return; }
+    act(() => api('/gw/api/admin/team/delete', { id: +el.dataset.delteam }));
+  });
   document.querySelectorAll('[data-stop]').forEach(el => el.onclick = () => act(() => api(`/gw/api/admin/worker/stop?workspace=${encodeURIComponent(el.dataset.stop)}`, {})));
+  const bb = $('backupBtn'); if (bb) bb.onclick = () => act(() => api('/gw/api/admin/backup', {}));
 }
 async function load() { A = await api('/gw/api/admin'); render(); }
 (async () => { me = await api('/gw/api/me'); if (me.user.must_change) { location.href = '/'; return; } await load(); })()

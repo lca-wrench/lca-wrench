@@ -46,7 +46,7 @@ Traefik ...) in front, and a DNS name such as `lca.example.org`.
 
 ```bash
 git clone https://github.com/lca-wrench/lca-wrench.git && cd lca-wrench
-mkdir -p data templates && sudo chown 1000:1000 data templates
+mkdir -p data templates backups && sudo chown 1000:1000 data templates backups
 cp server.env.example server.env      # set LCA_WRENCH_PUBLIC_URL and the first administrator
 docker compose build
 ```
@@ -120,10 +120,16 @@ The page `/admin` (administrators only):
 
 - **Accounts**: create (with a generated temporary password, to pass on privately; it must be changed at the first
   login), disable and enable (a disabled user's sessions end and their worker stops), reset a password, make someone
-  administrator. The last administrator cannot be disabled or demoted.
+  administrator, and delete an account with its private projects (asks for the user name; not undoable, team projects
+  stay). The last administrator cannot be disabled, demoted or deleted. The disk space of each account is shown.
 - **Team projects**: create from a template (or empty), add members as viewer or editor, change roles, remove members,
-  remove a team (its files stay in `data/teams/<id>`).
+  delete a team with its project (asks for the team name; not undoable).
+- **Storage and backups**: disk used and free (a warning below 10 % free), private and team projects, the last backup
+  and a button for a backup now.
 - **Running processes**, with memory use; stop one if needed.
+
+The gateway pages and their messages are in German and English, like the app: the button in the header switches both
+(the browser's language at the first visit; `LCA_WRENCH_LANG` when the browser does not say).
 - **Recent events**: logins, failed logins, account and team changes.
 
 On the command line (also when nobody can log in any more):
@@ -180,11 +186,20 @@ data/teams/<id>/bw/      a team's Brightway folder (team project)
 `templates/` changes only when the administration installs data; back it up once after each installation (or keep
 the steps to reinstall it).
 
-A consistent copy while the server runs (SQLite's online backup for every database file):
+**Nightly backups** (built in): with `LCA_WRENCH_BACKUP_DIR` set (in `docker-compose.yml`: `./backups` as
+`/backups`), the server makes a backup every night after `LCA_WRENCH_BACKUP_HOUR` (default 3:00, server time) into
+`backups/backup-YYYY-MM-DD` and keeps the newest `LCA_WRENCH_BACKUP_KEEP` (default 7). Each database file is copied
+with SQLite's online backup, so the server keeps running. A file unchanged since the previous backup becomes a hard
+link to it: projects nobody touched cost almost no space. The admin page shows the last backup, warns when it failed
+or is older than two days, and has a button for a backup now. The backup folder must not lie inside `data/`.
+
+A backup on the server's own disk does not help when the disk fails: copy `backups/` off the server as well, e.g.
+with restic or borg, or have it in the institution's backup.
+
+By hand (e.g. before an update):
 
 ```bash
-docker compose exec lca-wrench python -m lca_wrench.server backup /data/backup-$(date +%F)
-# then move data/backup-YYYY-MM-DD off the server, e.g. with restic or borg
+docker compose exec lca-wrench python -m lca_wrench.server backup /backups/before-update-$(date +%F)
 ```
 
 Each SQLite file in the copy is consistent on its own. For a copy that is consistent across all files of a project at
@@ -223,7 +238,10 @@ idle; idle workers stop after `LCA_WRENCH_IDLE_MINUTES`.
 | `LCA_WRENCH_IMPORTS` | none | `account`: users may import BAFU 2026 / ecoinvent with their own account; any other value means none |
 | `LCA_WRENCH_DATA` | /data | accounts and projects |
 | `LCA_WRENCH_TEMPLATES` | /templates | background projects (read-only) |
-| `LCA_WRENCH_LANG` | en | `de`: server messages in German by default |
+| `LCA_WRENCH_LANG` | en | `de`: server messages in German when the browser does not say |
+| `LCA_WRENCH_BACKUP_DIR` | – | nightly backups into this folder (outside `LCA_WRENCH_DATA`); empty: none |
+| `LCA_WRENCH_BACKUP_HOUR` | 3 | the hour (server time) after which the nightly backup runs |
+| `LCA_WRENCH_BACKUP_KEEP` | 7 | backups kept |
 
 ## Trying it without Docker
 

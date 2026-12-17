@@ -1,6 +1,6 @@
 # LCA Wrench server, example for one Linux host behind the institution's HTTPS reverse proxy (SERVER.md).
 #
-#   mkdir -p data templates && sudo chown 1000:1000 data templates
+#   mkdir -p data templates backups && sudo chown 1000:1000 data templates backups
 #   cp server.env.example server.env    # then edit it
 #   docker compose up -d --build
 #
@@ -18,6 +18,7 @@ services:
     volumes:
       - ./data:/data                    # accounts, users' and teams' projects: back this up
       - ./templates:/templates:ro       # background projects (BAFU, ecoinvent), read-only for everyone
+      - ./backups:/backups              # nightly backups of ./data (copy them off this host too)
     mem_limit: 16g                      # roughly 1-2 GB per worker with ecoinvent, see LCA_WRENCH_MAX_WORKERS
     stop_grace_period: 30s
 

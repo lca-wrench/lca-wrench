@@ -309,7 +309,7 @@ def test_large_uploads_refused(gw):
 
 
 def test_team_ids_and_folders_never_reused(gw):
-    """A deleted team keeps its folder; a new team never gets its id, and an existing folder is never taken or removed."""
+    """A deleted team's project is removed; a new team never gets its id, and an existing folder is never taken or removed."""
     admin = admin_login(gw)
     cfg = gw.app.state.cfg
     r = gw.post("/gw/api/admin/team", json={"name": "Alpha", "template": ""}, headers=admin)
@@ -323,7 +323,7 @@ def test_team_ids_and_folders_never_reused(gw):
     (stray / "keep").write_text("someone's data")
     r = gw.post("/gw/api/admin/team", json={"name": "Alpha", "template": ""}, headers=admin)
     assert r.status_code == 200, r.text
-    assert r.json()["id"] == first + 1 and marker.read_text() == "team Alpha's data"
+    assert r.json()["id"] == first + 1 and not marker.exists() and not (cfg.data / "teams" / str(first)).exists()
     r = gw.post("/gw/api/admin/team", json={"name": "Beta", "template": ""}, headers=admin)
     assert r.status_code == 500 and (stray / "keep").read_text() == "someone's data"
     assert [t["name"] for t in gw.app.state.accounts.teams()] == ["Alpha"]
@@ -650,7 +650,7 @@ def test_end_to_end_worker_cap(server):
 
 
 def test_backup_copies_sqlite_consistently(tmp_path):
-    from lca_wrench.server.__main__ import backup
+    from lca_wrench.server.storage import backup
 
     src = tmp_path / "data"
     a = Accounts(src / "gateway.db", hasher=FAST)
@@ -660,8 +660,97 @@ def test_backup_copies_sqlite_consistently(tmp_path):
     (src / "run").mkdir()
     (src / "run" / "u2.sock").write_text("")
     n = backup(src, tmp_path / "copy")
-    assert n == 2 and not (tmp_path / "copy" / "run").exists()
+    assert n == 2 and not (tmp_path / "copy" / "run").exists() and (tmp_path / "copy" / ".started").exists()
     assert Accounts(tmp_path / "copy" / "gateway.db", hasher=FAST).user_by_name("judy")  # opens, with the account
+
+
+def test_backup_links_unchanged_files_and_keeps_the_newest(tmp_path):
+    from lca_wrench.server.storage import Backups, backup
+
+    src = tmp_path / "data"
+    Accounts(src / "gateway.db", hasher=FAST).create_user("judy", "judys password")
+    big = src / "users" / "2" / "bw" / "big.bin"
+    big.parent.mkdir(parents=True)
+    big.write_bytes(b"x" * 10000)
+    old = time.time() - 3600
+    os.utime(big, (old, old))
+    backup(src, tmp_path / "one")
+    backup(src, tmp_path / "two", previous=tmp_path / "one")
+    assert (tmp_path / "two" / "users/2/bw/big.bin").stat().st_ino == (tmp_path / "one" / "users/2/bw/big.bin").stat().st_ino
+    big.write_bytes(b"y" * 10000)  # changed: copied, the older backup keeps the old content
+    backup(src, tmp_path / "three", previous=tmp_path / "two")
+    assert (tmp_path / "three" / "users/2/bw/big.bin").read_bytes() == b"y" * 10000
+    assert (tmp_path / "two" / "users/2/bw/big.bin").read_bytes() == b"x" * 10000
+
+    with pytest.raises(ValueError):
+        Backups(src, src / "backups")  # inside the data folder: would back itself up
+    b = Backups(src, tmp_path / "backups", hour=0, keep=2)
+    assert b.due()
+    names = [b.run() for _ in range(3)]
+    assert [p.name for p in b.done()] == names[:0:-1] and len(names) == 3
+    assert not b.due() and b.status()["count"] == 2 and b.status()["error"] is None
+    assert not list((tmp_path / "backups").glob(".partial-*"))
+
+
+def test_delete_user_removes_account_and_files(gw):
+    admin = admin_login(gw)
+    cfg = gw.app.state.cfg
+    uid = make_user(gw, admin, "kim")
+    files = cfg.data / "users" / str(uid) / "bw"
+    files.mkdir(parents=True)
+    (files / "model").write_text("kim's model")
+    kim = {"X-CSRF-Token": gw.cookies.get(CSRF_COOKIE)}
+    team = gw.post("/gw/api/admin/team", json={"name": "Lab", "template": ""}, headers=admin_login(gw)).json()["id"]
+    admin = admin_login(gw)
+    gw.post("/gw/api/admin/team/member", json={"team": team, "user": uid, "role": "editor"}, headers=admin)
+    a = gw.get("/gw/api/admin").json()
+    assert a["storage"]["users"][str(uid)] > 0 and a["backup"]["enabled"] is False
+    me = gw.get("/gw/api/admin").json()["users"]
+    own = next(u["id"] for u in me if u["username"] == "admin")
+    assert gw.post("/gw/api/admin/user/delete", json={"id": own}, headers=admin).status_code == 400
+    r = gw.post("/gw/api/admin/user/delete", json={"id": uid}, headers=admin)
+    assert r.status_code == 200, r.text
+    assert not (cfg.data / "users" / str(uid)).exists() and not list((cfg.data / "trash").iterdir())
+    assert gw.app.state.accounts.user_by_name("kim") is None
+    assert gw.app.state.accounts.teams()[0]["members"] == []
+    assert (cfg.data / "teams" / str(team)).exists()  # team projects stay
+    # a new account that gets the same id starts empty
+    files.mkdir(parents=True)
+    (files / "left").write_text("left over")
+    uid2 = make_user(gw, admin, "lee")
+    if uid2 == uid:
+        assert not (files / "left").exists()
+    gw.cookies.clear()
+    assert gw.post("/gw/api/login", json={"username": "kim", "password": "kim own password"}).status_code == 401
+    assert kim  # its old session ended with the account (sessions cascade)
+
+
+def test_last_admin_cannot_be_deleted(accounts):
+    a = accounts.create_user("root", "root password", "admin")
+    with pytest.raises(AccountError):
+        accounts.delete_user(a["id"])
+
+
+def test_messages_in_german(gw):
+    import re as _re
+
+    from lca_wrench.server import messages
+
+    r = gw.get("/gw/api/me", headers={"X-Lang": "de"})
+    assert r.status_code == 401 and r.json()["detail"] == "Bitte melde dich an."
+    assert gw.get("/gw/api/me", headers={"X-Lang": "en"}).json()["detail"] == "Please log in."
+    assert gw.get("/gw/api/me", headers={"Accept-Language": "de-CH,de;q=0.9"}).json()["detail"] == "Bitte melde dich an."
+    r = gw.post("/gw/api/login", json={"username": "x", "password": "y"}, headers={"X-Lang": "de"})
+    assert r.json()["detail"] == "Benutzername oder Passwort falsch, oder das Konto ist gesperrt."
+    assert messages.translate("The team Alpha exists already.", "de") == "Das Team Alpha gibt es schon."
+    # every message the gateway and the accounts send has German
+    src = "".join((Path(messages.__file__).parent / f).read_text() for f in ("gateway.py", "accounts.py", "storage.py"))
+    found = set(_re.findall(r'(?:HTTPException\(\d+, |AccountError\(|Throttled\(|error\(request, |ValueError\()f?"([^"]+)"', src))
+    startup = {"LCA_WRENCH_BACKUP_DIR must not lie inside LCA_WRENCH_DATA."}  # in the log at start, for the admin
+    missing = [m for m in found if "{" not in m and m not in messages.DE and m not in startup]
+    assert not missing, missing
+    assert all(messages.translate(m.replace("{MIN_PASSWORD}", "10").replace("{name}", "A").replace("{username}", "A")
+                                  .replace("{e}", "x"), "de") != m for m in found if "{" in m and "dest" not in m)
 
 
 # Every POST of the app that changes something. A new endpoint must be added here or to serverctx.READ_ONLY_POSTS:

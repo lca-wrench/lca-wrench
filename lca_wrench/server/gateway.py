@@ -37,8 +37,9 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, Field
 
 from .. import serverctx
-from . import templates
+from . import storage, templates
 from .accounts import AccountError, Accounts, Throttled
+from .messages import translate
 from .workers import Busy, Pool, Workspace
 
 log = logging.getLogger("lca_wrench.server")
@@ -78,6 +79,10 @@ class Config:
     idle_minutes: float = 30
     run_dir: Path | None = None        # the workers' Unix sockets
     max_body_mb: float = 32            # largest request body passed to a worker (Excel and mapping files up to 25 MB)
+    backup_dir: Path | None = None     # nightly backups of the data folder (outside it); None: no automatic backups
+    backup_hour: int = 3               # after this hour (server time)
+    backup_keep: int = 7               # the newest backups kept
+    lang: str = "en"                   # language of messages when the browser does not say (LCA_WRENCH_LANG)
 
     @classmethod
     def from_env(cls) -> Config:
@@ -87,7 +92,10 @@ class Config:
                    secure_cookies=e.get("LCA_WRENCH_SECURE_COOKIES", "1") != "0", trust_proxy=e.get("LCA_WRENCH_TRUST_PROXY") == "1",
                    max_workers=int(e.get("LCA_WRENCH_MAX_WORKERS", "4")), idle_minutes=float(e.get("LCA_WRENCH_IDLE_MINUTES", "30")),
                    run_dir=Path(e["LCA_WRENCH_RUN_DIR"]) if e.get("LCA_WRENCH_RUN_DIR") else None,
-                   max_body_mb=float(e.get("LCA_WRENCH_MAX_BODY_MB", "32")))
+                   max_body_mb=float(e.get("LCA_WRENCH_MAX_BODY_MB", "32")),
+                   backup_dir=Path(e["LCA_WRENCH_BACKUP_DIR"]) if e.get("LCA_WRENCH_BACKUP_DIR") else None,
+                   backup_hour=int(e.get("LCA_WRENCH_BACKUP_HOUR", "3")), backup_keep=int(e.get("LCA_WRENCH_BACKUP_KEEP", "7")),
+                   lang="de" if e.get("LCA_WRENCH_LANG") == "de" else "en")
 
 
 class LoginIn(BaseModel):
@@ -132,11 +140,16 @@ class TeamIdIn(BaseModel):
     id: int
 
 
+class UserIdIn(BaseModel):
+    id: int
+
+
 def create_app(cfg: Config | None = None) -> FastAPI:
     cfg = cfg or Config.from_env()
     cfg.data.mkdir(parents=True, exist_ok=True)
     accounts = Accounts(cfg.data / "gateway.db")
     pool = Pool(cfg.run_dir or cfg.data / "run", cfg.templates, cfg.max_workers, cfg.idle_minutes * 60)
+    backups = storage.Backups(cfg.data, cfg.backup_dir, cfg.backup_hour, cfg.backup_keep)
     public = urlsplit(cfg.public_url) if cfg.public_url else None
     if public is None:
         log.warning("LCA_WRENCH_PUBLIC_URL is not set: the Host header is not checked, origins are compared with it")
@@ -145,14 +158,35 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app):
         reaper = asyncio.create_task(pool.reaper())
+        nightly = asyncio.create_task(backups.loop()) if backups.enabled else None
         try:
             yield
         finally:
             reaper.cancel()
+            if nightly:
+                nightly.cancel()
             await pool.stop_all()
 
     app = FastAPI(title="LCA Wrench server", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    app.state.accounts, app.state.pool, app.state.cfg = accounts, pool, cfg
+    app.state.accounts, app.state.pool, app.state.cfg, app.state.backups = accounts, pool, cfg, backups
+
+    def lang(request: Request) -> str:
+        """The page's language (X-Lang from the gateway pages and the app), else the browser's, else the server's."""
+        x = (request.headers.get("x-lang") or "").lower()
+        if x in ("de", "en"):
+            return x
+        accept = (request.headers.get("accept-language") or "").lower()
+        if accept:
+            return "de" if accept.startswith("de") else "en"
+        return cfg.lang
+
+    def error(request: Request, detail: str, status: int) -> JSONResponse:
+        return JSONResponse({"detail": translate(detail, lang(request))}, status_code=status)
+
+    @app.exception_handler(HTTPException)
+    async def translated(request: Request, exc: HTTPException):
+        detail = translate(exc.detail, lang(request)) if isinstance(exc.detail, str) else exc.detail
+        return JSONResponse({"detail": detail}, status_code=exc.status_code, headers=exc.headers)
 
     # ---------- checks for every request ----------
 
@@ -170,7 +204,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         if public and request.headers.get("host", "") != public.netloc and request.url.path != "/gw/health":
-            return JSONResponse({"detail": "Unknown host."}, status_code=421)
+            return error(request, "Unknown host.", 421)
         unsafe = request.method not in ("GET", "HEAD", "OPTIONS")
         site = request.headers.get("sec-fetch-site")
         if unsafe or (site == "cross-site" and request.headers.get("sec-fetch-mode") != "navigate"):
@@ -178,7 +212,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             scheme, netloc = own_origin(request)
             if site in ("cross-site", "same-site") or (
                     origin and (origin == "null" or urlsplit(origin).netloc != netloc or urlsplit(origin).scheme != scheme)):
-                return JSONResponse({"detail": "Requests from other websites are not accepted."}, status_code=403)
+                return error(request, "Requests from other websites are not accepted.", 403)
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -272,7 +306,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.get("/gw/api/me")
     def me(request: Request):
         user = require(request, first_login=True)
-        return {"user": user, "teams": accounts.memberships(user["id"]), "templates": templates.list_templates(cfg.templates)}
+        return {"user": user, "teams": accounts.memberships(user["id"]), "templates": templates.list_templates(cfg.templates),
+                "storage": storage.folder_size(cfg.data / "users" / str(user["id"]))}
 
     @app.post("/gw/api/password")
     def change_password(body: PasswordIn, request: Request):
@@ -295,13 +330,42 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     def admin_overview(request: Request):
         require(request, admin=True)
         return {"users": accounts.users(), "teams": accounts.teams(), "templates": templates.list_templates(cfg.templates),
-                "workers": pool.status(), "max_workers": pool.max_workers, "audit": accounts.recent_audit(50)}
+                "workers": pool.status(), "max_workers": pool.max_workers, "audit": accounts.recent_audit(50),
+                "storage": storage_usage(), "backup": backups.status()}
+
+    usage_cache: dict = {}
+
+    def storage_usage() -> dict:
+        """Disk space per user and team (walking every folder: kept for a minute)."""
+        if time.time() - usage_cache.get("time", 0) > 60:
+            usage_cache.update(time=time.time(), value=storage.usage(cfg.data, cfg.backup_dir))
+        return usage_cache["value"]
 
     @app.post("/gw/api/admin/user")
     def admin_create_user(body: UserIn, request: Request):
         actor = require(request, admin=True)
         # the user chooses their own password at the first login
-        return admin_call(accounts.create_user, body.username, body.password, body.role, True, actor["username"])
+        user = admin_call(accounts.create_user, body.username, body.password, body.role, True, actor["username"])
+        # SQLite may give a new account the id of a deleted one: never hand it what was left of the other's files
+        left = cfg.data / "users" / str(user["id"])
+        if left.exists():
+            _trash(cfg, left)
+        usage_cache.clear()
+        return user
+
+    @app.post("/gw/api/admin/user/delete")
+    async def admin_delete_user(body: UserIdIn, request: Request):
+        """The account, its sessions and memberships, and its private projects (users/<id>); not undoable."""
+        actor = require(request, admin=True)
+        if body.id == actor["id"]:
+            raise HTTPException(400, "You cannot delete your own account.")
+        admin_call(accounts.delete_user, body.id, actor["username"])  # first: its sessions end, no new requests
+        await pool.stop(f"u{body.id}")
+        folder = cfg.data / "users" / str(body.id)
+        if folder.exists():
+            await asyncio.to_thread(_trash, cfg, folder)
+        usage_cache.clear()
+        return {"ok": True}
 
     @app.post("/gw/api/admin/user/update")
     async def admin_update_user(body: UserUpdateIn, request: Request):
@@ -349,11 +413,35 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     @app.post("/gw/api/admin/team/delete")
     async def admin_delete_team(body: TeamIdIn, request: Request):
-        """Removes the team and its access; its folder stays on disk (teams/<id>) until someone deletes it."""
+        """Removes the team, its access and its project (teams/<id>); not undoable. Team ids are never reused."""
         actor = require(request, admin=True)
-        await pool.stop(f"t{body.id}")
         admin_call(accounts.delete_team, body.id, actor["username"])
+        await pool.stop(f"t{body.id}")
+        folder = _team_folder(cfg, body.id)
+        if folder.exists():
+            await asyncio.to_thread(_trash, cfg, folder)
+        usage_cache.clear()
         return {"ok": True}
+
+    @app.post("/gw/api/admin/backup")
+    async def admin_backup(request: Request):
+        """A backup now, in the background; the admin page shows when it is done."""
+        actor = require(request, admin=True)
+        if not backups.enabled:
+            raise HTTPException(400, "Backups are not set up (LCA_WRENCH_BACKUP_DIR).")
+        if backups.running:
+            raise HTTPException(409, "A backup is running already.")
+        accounts.audit(actor["username"], "backup", "started by hand")
+
+        async def run():
+            try:
+                await asyncio.to_thread(backups.run)
+            except Exception:
+                pass  # logged; the admin page shows the error
+            usage_cache.clear()
+
+        asyncio.get_running_loop().create_task(run())
+        return {**backups.status(), "running": True}
 
     @app.post("/gw/api/admin/worker/stop")
     async def admin_stop_worker(request: Request, workspace: str):
@@ -426,6 +514,22 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
 def _team_folder(cfg: Config, team_id: int) -> Path:
     return cfg.data / "teams" / str(team_id)
+
+
+def _trash(cfg: Config, folder: Path) -> None:
+    """Delete a user's or team's folder: first moved aside in one step (nothing can open it under its old name any
+    more), then removed. What cannot be removed stays in trash/ (left out of backups); the log says so."""
+    trash = cfg.data / "trash"
+    trash.mkdir(exist_ok=True)
+    target = trash / f"{folder.parent.name}-{folder.name}-{int(time.time() * 1000)}"
+    try:
+        folder.rename(target)
+    except OSError:
+        log.exception("could not move %s aside, removing it in place", folder)
+        target = folder
+    shutil.rmtree(target, ignore_errors=True)
+    if target.exists():
+        log.error("could not remove all of %s; delete it by hand", target)
 
 
 def _install_team_project(cfg: Config, team: dict, template: str) -> None:
