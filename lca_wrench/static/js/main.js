@@ -263,6 +263,7 @@ function renderTop() {
   $('railNav')?.setAttribute('aria-label', t('Ansichten'));
   text('tourBtn', t('Rundgang'));
   text('undoBtn', '↶\u00a0' + t('Rückgängig'));  // the arrow stays with the word when the text wraps
+  text('homeBtn', '←\u00a0' + t('Arbeitsbereiche'));  // multi-user server: back to the workspaces
   const lb = $('langBtn');
   if (lb) { lb.textContent = LANG === 'en' ? 'Deutsch' : 'English'; lb.lang = LANG === 'en' ? 'de' : 'en'; lb.title = LANG === 'en' ? 'Oberfläche auf Deutsch' : 'Switch the interface to English'; }
   $('projSel').innerHTML = (S.st.project ? '' : `<option value="" selected disabled>${t('– Projekt wählen –')}</option>`)
@@ -294,7 +295,8 @@ function renderTop() {
     }
   }
   const sv = S.st.server;  // multi-user server: who is logged in, which workspace, and back to the workspaces
-  $('copyChip').innerHTML = (sv ? `<a class="chip" href="/" title="${t('Zurück zur Übersicht der Arbeitsbereiche')}">← ${esc(sv.user || '')}${sv.team_project ? ' · ' + t('Teamprojekt') : ''}</a>${sv.read_only ? ` <span class="chip hot">${t('nur ansehen')}</span>` : ''} ` : '') + (S.st.is_copy
+  $('homeBtn').hidden = !sv;
+  $('copyChip').innerHTML = (sv ? `<span class="chip" title="${t('Angemeldet als {user}', { user: esc(sv.user || '') })}">${esc(sv.user || '')}${sv.team_project ? ' · ' + t('Teamprojekt') : ''}</span>${sv.read_only ? ` <span class="chip hot">${t('nur ansehen')}</span>` : ''} ` : '') + (S.st.is_copy
     ? `<span class="chip hot" title="${t('Kopie von {name}', { name: esc(S.st.original) })}">${S.st.changes.length === 1 ? t('Arbeitskopie · 1 Änderung') : t('Arbeitskopie · {n} Änderungen', { n: S.st.changes.length })}</span>`
     : S.st.is_testcopy ? `<span class="chip acc" title="${t('Kopie von {name}', { name: esc(S.st.original) })}">${t('Testkopie')}</span>` : '');
   const j = S.st.journal || [];

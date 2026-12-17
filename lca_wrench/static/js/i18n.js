@@ -1348,10 +1348,11 @@ const EN = {
   'Jahre nach dem Prozess, der «{name}» braucht oder ausstösst. Mit einer Dauer verteilt sich die Menge gleichmässig auf so viele Jahre ab der Verzögerung, z.B. Strom der Nutzung über 20 Jahre. 0 und 0: sofort.': 'Years after the process that needs or emits “{name}”. With a duration the amount is spread evenly over that many years from the delay on, e.g. electricity of the use phase over 20 years. 0 and 0: at once.',
   'Zeitpunkt gespeichert. Er gilt im Ergebnis «Klima über Zeit».': 'Timing saved. It applies in the result “Climate over time”.',
   // multi-user server
-  'Zurück zur Übersicht der Arbeitsbereiche': 'Back to the overview of workspaces',
   'Teamprojekt': 'Team project',
   'nur ansehen': 'view only',
   'Auf diesem Server sind die Hintergrunddaten (BAFU, ecoinvent) einmal für alle installiert. Ein neues Projekt ist eine Kopie davon: auf der <a href="/">Übersicht der Arbeitsbereiche</a> anlegen.':
     'On this server the background data (BAFU, ecoinvent) are installed once for everyone. A new project is a copy of them: create it on the <a href="/">overview of workspaces</a>.',
   'Projekt aus Vorlage anlegen': 'New project from a template',
+  'Arbeitsbereiche': 'Workspaces',
+  'Angemeldet als {user}': 'Logged in as {user}',
 };
