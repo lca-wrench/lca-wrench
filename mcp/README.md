@@ -18,6 +18,10 @@ directly, as your browser does (in the institution's network or over VPN).
 4. Ask Claude, e.g. «Which of my workspaces are there?» or «Compare 1 kg of primary and recycled aluminium with the
    default method and show what contributes most.»
 
+**Server not reachable (`EHOSTUNREACH`) on a Mac:** macOS lets an app into the local network only after asking.
+Allow Claude in System Settings → Privacy & Security → Local Network and restart Claude. Outside the network
+(at home, travelling) the computer needs the VPN.
+
 Revoke the token on the start page when you no longer need it; an administrator's password reset revokes all
 tokens of the account.
 

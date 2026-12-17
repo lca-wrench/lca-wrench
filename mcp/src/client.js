@@ -44,7 +44,11 @@ export class LcaWrench {
         body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch (e) {
-      throw new LcaWrenchError(`The LCA Wrench server at ${this.origin} does not answer (${e.cause?.code || e.name}). Is the address right, and is this computer in the network (VPN)?`);
+      const code = e.cause?.code || e.name;
+      // macOS blocks apps from the local network until the user allows it; the symptom is EHOSTUNREACH
+      const mac = code === 'EHOSTUNREACH' && process.platform === 'darwin'
+        ? ' On a Mac: allow Claude in System Settings → Privacy & Security → Local Network, then restart Claude.' : '';
+      throw new LcaWrenchError(`The LCA Wrench server at ${this.origin} does not answer (${code}). Is the address right, and is this computer in the network (VPN)?${mac}`);
     }
     const text = await r.text();
     let data = null;
