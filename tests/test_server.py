@@ -138,6 +138,27 @@ def test_throttled_per_address(accounts, monkeypatch):
     accounts.login("dave", "the real password", "10.9.9.10")
 
 
+def test_find_emails_in_any_list():
+    text = ("Name\tE-Mail\nAnna Muster\tAnna.Muster@ETHZ.ch\nBen\tben+lca@example.org\n"  # pasted from Excel
+            "carla@uni.example.ac.uk;\"Dan\" <dan@example.org>, anna.muster@ethz.ch\nno address here @ all")
+    assert acc_mod.find_emails(text) == ["anna.muster@ethz.ch", "ben+lca@example.org", "carla@uni.example.ac.uk", "dan@example.org"]
+
+
+def test_import_users(accounts):
+    accounts.create_user("dan@example.org", "dan's own password")
+    long = "x" * 60 + "@example.org"
+    out = accounts.import_users(["anna@example.org", "ben+lca@example.org", "dan@example.org", long], actor="root")
+    assert [u["username"] for u in out["created"]] == ["anna@example.org", "ben+lca@example.org"]
+    assert out["existing"] == ["dan@example.org"] and out["invalid"] == [long]
+    pws = [u["password"] for u in out["created"]]
+    assert len(set(pws)) == 2 and all(len(pw) >= acc_mod.MIN_PASSWORD for pw in pws)
+    user, _, _ = accounts.login("anna@example.org", pws[0], "10.4.0.1")
+    assert user["must_change"]
+    accounts.login("dan@example.org", "dan's own password", "10.4.0.1")  # an existing account stays as it was
+    with pytest.raises(AccountError):
+        accounts.import_users(["eve@example.org"], role="superuser")
+
+
 def test_disable_ends_sessions(accounts):
     accounts.create_user("root", "admin password 1", "admin")
     u = accounts.create_user("erin", "erins password")
@@ -328,6 +349,49 @@ def test_team_ids_and_folders_never_reused(gw):
     r = gw.post("/gw/api/admin/team", json={"name": "Beta", "template": ""}, headers=admin)
     assert r.status_code == 500 and (stray / "keep").read_text() == "someone's data"
     assert [t["name"] for t in gw.app.state.accounts.teams()] == ["Alpha"]
+
+
+def test_admin_adds_a_group(gw):
+    import base64
+    import io
+
+    from openpyxl import Workbook
+
+    admin = admin_login(gw)
+    editor = make_user(gw, admin, "lead@example.org")
+    admin = admin_login(gw)
+    team = gw.app.state.accounts.create_team("Group", "Group", None)
+    gw.app.state.accounts.set_member(team["id"], editor, "editor")
+    # a pasted list and an Excel file together
+    wb = Workbook()
+    wb.active.append(["Name", "Email"])
+    wb.active.append(["Carla", "carla@example.org"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    body = {"text": "anna@example.org\tAnna\nlead@example.org\nben@example.org", "xlsx": base64.b64encode(buf.getvalue()).decode()}
+    r = gw.post("/gw/api/admin/users/check", json=body, headers=admin)
+    assert r.status_code == 200, r.text
+    check = r.json()
+    assert check == {"new": ["anna@example.org", "ben@example.org", "carla@example.org"], "existing": ["lead@example.org"], "invalid": []}
+    r = gw.post("/gw/api/admin/users/import", json={"names": check["new"] + check["existing"], "team": team["id"],
+                                                    "team_role": "viewer"}, headers=admin)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert len(out["created"]) == 3 and out["existing"] == ["lead@example.org"]
+    roles = {m["username"]: m["role"] for m in gw.app.state.accounts.teams()[0]["members"]}
+    assert roles == {"anna@example.org": "viewer", "ben@example.org": "viewer", "carla@example.org": "viewer",
+                     "lead@example.org": "editor"}  # the editor keeps the rights
+    anna = next(u for u in out["created"] if u["username"] == "anna@example.org")
+    login(gw, "anna@example.org", anna["password"])
+    assert gw.get("/gw/api/me").json()["user"]["must_change"]
+    # errors, also in German; only administrators
+    admin = admin_login(gw)
+    r = gw.post("/gw/api/admin/users/check", json={"text": "nobody here"}, headers={**admin, "X-Lang": "de"})
+    assert r.status_code == 400 and r.json()["detail"] == "Keine E-Mail-Adressen gefunden."
+    assert gw.post("/gw/api/admin/users/check", json={"xlsx": "bm90IGV4Y2Vs"}, headers=admin).status_code == 400
+    assert gw.post("/gw/api/admin/users/import", json={"names": ["x@example.org"], "team": 999}, headers=admin).status_code == 400
+    h = login(gw, "lead@example.org", "lead@example.org own password")
+    assert gw.post("/gw/api/admin/users/check", json={"text": "a@example.org"}, headers=h).status_code == 403
 
 
 def test_cookies(gw):
@@ -834,7 +898,7 @@ def test_messages_in_german(gw):
     startup = {"LCA_WRENCH_BACKUP_DIR must not lie inside LCA_WRENCH_DATA."}  # in the log at start, for the admin
     missing = [m for m in found if "{" not in m and m not in messages.DE and m not in startup]
     assert not missing, missing
-    assert all(messages.translate(m.replace("{MIN_PASSWORD}", "10").replace("{MAX_TOKENS}", "10").replace("{name}", "A").replace("{username}", "A")
+    assert all(messages.translate(m.replace("{MIN_PASSWORD}", "10").replace("{MAX_TOKENS}", "10").replace("{MAX_IMPORT}", "10").replace("{name}", "A").replace("{username}", "A")
                                   .replace("{e}", "x"), "de") != m for m in found if "{" in m and "dest" not in m)
 
 

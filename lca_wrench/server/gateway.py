@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 
 from .. import serverctx
 from . import storage, templates
-from .accounts import AccountError, Accounts, Throttled
+from .accounts import TEAM_ROLES, AccountError, Accounts, Throttled, find_emails
 from .messages import translate
 from .workers import Busy, Pool, Workspace
 
@@ -113,6 +113,18 @@ class UserIn(BaseModel):
     username: str = Field(max_length=64)
     password: str = Field(max_length=1024)
     role: str = "user"
+
+
+class UsersListIn(BaseModel):
+    text: str = Field("", max_length=2_000_000)    # pasted from Excel, a CSV or a distribution list
+    xlsx: str = Field("", max_length=12_000_000)   # or an Excel file, base64
+
+
+class UsersImportIn(BaseModel):
+    names: list[str] = Field(..., max_length=2000)
+    role: str = "user"
+    team: int | None = None                         # also add everyone (new and existing accounts) to this team
+    team_role: str = "viewer"
 
 
 class UserUpdateIn(BaseModel):
@@ -417,12 +429,47 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         actor = require(request, admin=True)
         # the user chooses their own password at the first login
         user = admin_call(accounts.create_user, body.username, body.password, body.role, True, actor["username"])
+        fresh_folder(user)
+        usage_cache.clear()
+        return user
+
+    def fresh_folder(user: dict) -> None:
         # SQLite may give a new account the id of a deleted one: never hand it what was left of the other's files
         left = cfg.data / "users" / str(user["id"])
         if left.exists():
             _trash(cfg, left)
+
+    @app.post("/gw/api/admin/users/check")
+    def admin_check_users(body: UsersListIn, request: Request):
+        """The email addresses in a pasted list or an Excel file: which would be new accounts, which exist already."""
+        require(request, admin=True)
+        text = body.text
+        if body.xlsx:
+            text += "\n" + _xlsx_text(body.xlsx)
+        names = find_emails(text)
+        if not names:
+            raise HTTPException(400, "No email addresses found.")
+        return accounts.sort_names(names)
+
+    @app.post("/gw/api/admin/users/import")
+    def admin_import_users(body: UsersImportIn, request: Request):
+        """Accounts for a whole group; the temporary passwords are in the answer, once, for the admin to pass on."""
+        actor = require(request, admin=True)
+        if body.team is not None:
+            if accounts.team(body.team) is None:
+                raise HTTPException(400, "Unknown team.")
+            if body.team_role not in TEAM_ROLES:
+                raise HTTPException(400, "Team roles are viewer and editor.")
+        out = admin_call(accounts.import_users, [n.lower() for n in body.names], body.role, actor["username"])
+        for user in out["created"]:
+            fresh_folder(user)
+        if body.team is not None:
+            for name in [u["username"] for u in out["created"]] + out["existing"]:
+                u = accounts.user_by_name(name)
+                if u and accounts.team_role(body.team, u["id"]) != "editor":  # never take away an editor's rights
+                    accounts.set_member(body.team, u["id"], body.team_role, actor["username"])
         usage_cache.clear()
-        return user
+        return out
 
     @app.post("/gw/api/admin/user/delete")
     async def admin_delete_user(body: UserIdIn, request: Request):
@@ -581,6 +628,24 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return Response(r.content, status_code=r.status_code, headers={k: v for k, v in r.headers.items() if k in _BACK})
 
     return app
+
+
+def _xlsx_text(data: str) -> str:
+    """All cell values of all sheets of an Excel file (base64), one line per row."""
+    import base64
+    import io
+
+    from openpyxl import load_workbook
+
+    try:
+        wb = load_workbook(io.BytesIO(base64.b64decode(data, validate=True)), read_only=True, data_only=True)
+        try:
+            return "\n".join("\t".join(str(v) for v in row if v is not None)
+                             for ws in wb.worksheets for row in ws.iter_rows(values_only=True))
+        finally:
+            wb.close()
+    except Exception:
+        raise HTTPException(400, "The Excel file could not be read.")
 
 
 def _team_folder(cfg: Config, team_id: int) -> Path:

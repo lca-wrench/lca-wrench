@@ -44,9 +44,11 @@ DE = {
     "Unknown user.": "Unbekannter Benutzer.",
     "User name or password is wrong, or the account is disabled.":
         "Benutzername oder Passwort falsch, oder das Konto ist gesperrt.",
-    "User names have 2 to 64 characters: letters, digits and . _ @ -":
-        "Benutzernamen haben 2 bis 64 Zeichen: Buchstaben, Ziffern und . _ @ -",
+    "User names have 2 to 64 characters: letters, digits and . _ @ + -":
+        "Benutzernamen haben 2 bis 64 Zeichen: Buchstaben, Ziffern und . _ @ + -",
     "You can only view this team project, not change it.": "Du kannst dieses Teamprojekt nur ansehen, nicht ändern.",
+    "No email addresses found.": "Keine E-Mail-Adressen gefunden.",
+    "The Excel file could not be read.": "Die Excel-Datei liess sich nicht lesen.",
     "You cannot delete your own account.": "Dein eigenes Konto kannst du nicht löschen.",
     "You cannot disable yourself or take away your own administrator role.":
         "Du kannst dich nicht selbst sperren oder dir die Administratorrolle wegnehmen.",
@@ -58,6 +60,7 @@ PATTERNS = [
     (re.compile(r"^The team project could not be created: (.*)$", re.S), r"Das Teamprojekt liess sich nicht anlegen: \1"),
     (re.compile(r"^The team (.+) exists already\.$", re.S), r"Das Team \1 gibt es schon."),
     (re.compile(r"^The user (.+) exists already\.$", re.S), r"Den Benutzer \1 gibt es schon."),
+    (re.compile(r"^At most (\d+) accounts at once\.$"), r"Höchstens \1 Konten auf einmal."),
     (re.compile(r"^At most (\d+) access tokens per account\. Revoke one first\.$"),
      r"Höchstens \1 Zugangstoken pro Konto. Widerrufe zuerst eines."),
 ]

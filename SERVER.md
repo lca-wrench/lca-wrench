@@ -122,6 +122,13 @@ The page `/admin` (administrators only):
   login), disable and enable (a disabled user's sessions end and their worker stops), reset a password, make someone
   administrator, and delete an account with its private projects (asks for the user name; not undoable, team projects
   stay). The last administrator cannot be disabled, demoted or deleted. The disk space of each account is shown.
+- **Add a group**: paste a list of email addresses (a column copied from Excel, a CSV, a distribution list
+  `Name <a@b.org>; …`) or choose an Excel or CSV file. The page shows which addresses are new, which have an account
+  already and which cannot be user names (longer than 64 characters). Each new address becomes a user name with its
+  own temporary password; optionally everyone, new and existing, joins a team project as viewer or editor (an editor
+  stays editor). The server sends no emails: download the list of user names and temporary passwords (CSV, for a
+  mail merge) and pass the passwords on privately. They are shown only once; at the first login each person chooses
+  their own. At most 500 accounts at once.
 - **Team projects**: create from a template (or empty), add members as viewer or editor, change roles, remove members,
   delete a team with its project (asks for the team name; not undoable).
 - **Storage and backups**: disk used and free (a warning below 10 % free), private and team projects, the last backup

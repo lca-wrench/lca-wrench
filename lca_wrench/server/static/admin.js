@@ -2,6 +2,8 @@
 import { $, esc, api, header, wireHeader, when, t, bytes } from './gw.js';
 
 let me, A, notice = '', poll = null;
+// adding a whole group: the pasted list, an Excel file, the server's check of it, and the accounts it created
+const bulk = { text: '', xlsx: '', file: '', check: null, result: null };
 document.title = `LCA Wrench · ${t('Administration')}`;
 const opt = (v, cur, label = v) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
 const tempPassword = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, b => 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 56]).join(''); };
@@ -42,6 +44,31 @@ function storageCard() {
     ${backupInfo}</section>`;
 }
 
+function bulkCard() {
+  const c = bulk.check, r = bulk.result;
+  const list = (names, label) => names.length ? `<details><summary class="btn small">${esc(label)}</summary><p class="small">${names.map(esc).join(', ')}</p></details>` : '';
+  const checked = !c ? '' : `
+    <p class="small">${t('{n} addresses: {new} new, {existing} with an account already, {invalid} not usable as user names.', { n: c.new.length + c.existing.length + c.invalid.length, new: c.new.length, existing: c.existing.length, invalid: c.invalid.length })}</p>
+    <div class="row">${list(c.new, t('New ({n})', { n: c.new.length }))}${list(c.existing, t('Existing ({n})', { n: c.existing.length }))}${list(c.invalid, t('Not usable ({n})', { n: c.invalid.length }))}</div>
+    <form class="row" id="bkForm">
+      <label>${t('Add everyone to a team project')}<select id="bkTeam">${opt('', '', t('no team'))}${A.teams.map(tm => opt(String(tm.id), '', tm.name)).join('')}</select></label>
+      <label>${t('Role in the team')}<select id="bkTeamRole">${opt('viewer', 'viewer', t('viewer'))}${opt('editor', 'viewer', t('editor'))}</select></label>
+      <button class="btn primary" type="submit" ${c.new.length || c.existing.length ? '' : 'disabled'}>${c.new.length ? t('Create {n} accounts', { n: c.new.length }) : t('Add to the team')}</button></form>`;
+  const done = !r ? '' : `<div class="notice stack">
+    <p class="small"><b>${t('{n} accounts created.', { n: r.created.length })}</b> ${r.team ? t('Everyone is in the team {team}.', { team: esc(r.team) }) : ''}
+      ${t('The temporary passwords are shown only now: download the list and send each person their password privately (e.g. by a mail merge). They must choose their own at the first login.')}</p>
+    ${r.created.length ? `<div class="row"><button class="btn primary" id="bkCsv">${t('Download list (CSV)')}</button></div>
+    <textarea readonly rows="${Math.min(8, r.created.length + 1)}" class="mono" aria-label="${t('User names and temporary passwords')}">${esc(r.created.map(u => `${u.username}\t${u.password}`).join('\n'))}</textarea>` : ''}
+    ${r.existing.length ? `<p class="muted small">${t('Already had an account (unchanged): {names}', { names: esc(r.existing.join(', ')) })}</p>` : ''}</div>`;
+  return `<section class="card"><h2>${t('Add a group')}</h2>
+    <p class="muted small">${t('Paste the email addresses of a group: a column copied from Excel, a CSV or an email distribution list. Or choose an Excel or CSV file. Each address becomes a user name with its own temporary password; the server sends no emails.')}</p>
+    <textarea id="bkText" rows="5" placeholder="anna.muster@example.org&#10;ben.beispiel@example.org">${esc(bulk.text)}</textarea>
+    <div class="row"><label>${t('or a file')}<input type="file" id="bkFile" accept=".xlsx,.csv,.tsv,.txt"></label>
+      ${bulk.file ? `<span class="chip">${esc(bulk.file)}</span>` : ''}
+      <button class="btn" id="bkCheck">${t('Check list')}</button></div>
+    ${checked}${done}</section>`;
+}
+
 function render() {
   $('top').innerHTML = header(me.user); wireHeader();
   $('main').innerHTML = `
@@ -57,11 +84,12 @@ function render() {
           <button class="btn small" data-reset="${u.id}" data-name="${esc(u.username)}">${t('Reset password')}</button>
           ${u.id === me.user.id ? '' : `<button class="btn small danger" data-deluser="${u.id}" data-name="${esc(u.username)}">${t('Delete')}</button>`}</td></tr>`).join('')}
     </tbody></table></div>
-    <form class="row" id="userForm"><label>${t('New user name')}<input id="nuName" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._@\\-]{1,63}"></label>
+    <form class="row" id="userForm"><label>${t('New user name')}<input id="nuName" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._@+\\-]{1,63}"></label>
       <label>${t('Role')}<select id="nuRole">${opt('user', 'user', t('user'))}${opt('admin', 'user', t('administrator'))}</select></label>
       <button class="btn primary" type="submit">${t('Create account')}</button></form>
     <p class="small" id="secret" role="status">${esc(notice)}</p>
   </section>
+  ${bulkCard()}
   <section class="card"><h2>${t('Team projects')}</h2>
     <p class="muted small">${t('A team project is one Brightway project shared by its members. Editors change it, viewers read and calculate. All members work in the same project at the same time; changes of one appear for the others.')}</p>
     ${A.teams.map(tm => `<div class="card" style="padding:12px"><div class="row" style="align-items:center"><h3 style="margin-right:auto">${esc(tm.name)}</h3>
@@ -134,6 +162,40 @@ function wire() {
   });
   document.querySelectorAll('[data-stop]').forEach(el => el.onclick = () => act(() => api(`/gw/api/admin/worker/stop?workspace=${encodeURIComponent(el.dataset.stop)}`, {})));
   const bb = $('backupBtn'); if (bb) bb.onclick = () => act(() => api('/gw/api/admin/backup', {}));
+  wireBulk();
+}
+function wireBulk() {
+  $('bkText').oninput = e => { bulk.text = e.target.value; bulk.check = null; };
+  $('bkFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    bulk.check = null; bulk.result = null; bulk.file = f.name; bulk.xlsx = '';
+    if (/\.xlsx$/i.test(f.name)) {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      bulk.xlsx = btoa(bin);
+    } else bulk.text = await f.text();
+    render();
+  };
+  $('bkCheck').onclick = () => act(async () => {
+    bulk.result = null;
+    bulk.check = await api('/gw/api/admin/users/check', { text: bulk.text, xlsx: bulk.xlsx });
+  });
+  const form = $('bkForm');
+  if (form) form.onsubmit = e => { e.preventDefault(); const b = e.submitter; if (b) { b.disabled = true; b.textContent = t('Creating …'); }
+    const team = $('bkTeam').value;
+    act(async () => {
+      const out = await api('/gw/api/admin/users/import', { names: [...bulk.check.new, ...bulk.check.existing], team: team ? +team : null, team_role: $('bkTeamRole').value });
+      bulk.result = { ...out, team: team ? A.teams.find(tm => tm.id === +team)?.name : '' };
+      bulk.check = null; bulk.text = ''; bulk.xlsx = ''; bulk.file = '';
+    }); };
+  const csv = $('bkCsv');
+  if (csv) csv.onclick = () => {
+    // semicolons and a BOM: Excel with Swiss or German settings opens it in columns, with umlauts intact
+    const rows = [[t('User name'), t('Temporary password'), t('Address')], ...bulk.result.created.map(u => [u.username, u.password, location.origin])];
+    const blob = new Blob(['\ufeff' + rows.map(r => r.join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'lca-wrench-accounts.csv'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
 }
 async function load() { A = await api('/gw/api/admin'); render(); }
 (async () => { me = await api('/gw/api/me'); if (me.user.must_change) { location.href = '/'; return; } await load(); })()

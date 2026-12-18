@@ -32,7 +32,11 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 ROLES = ("admin", "user")
 TEAM_ROLES = ("viewer", "editor")
 MIN_PASSWORD = 10
-USERNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{1,63}$")
+USERNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@+-]{1,63}$")
+# email addresses in any text: a pasted Excel column, a CSV, a distribution list ("Name <a@b.ch>; ...")
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+MAX_IMPORT = 500  # accounts in one import
+_TEMP_CHARS = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # nothing to confuse when typed from a list
 
 # failed logins within WINDOW seconds: at most FAIL_USER per user name and address, FAIL_IP per address, and
 # FAIL_NAME per user name from all addresses together (a distributed guessing attack)
@@ -85,6 +89,15 @@ def check_password(pw: str) -> None:
         raise AccountError("The password is too long.")
 
 
+def find_emails(text: str) -> list[str]:
+    """The email addresses in a text, lower case, each once, in their order."""
+    return list(dict.fromkeys(m.lower() for m in EMAIL.findall(text or "")))
+
+
+def temp_password() -> str:
+    return "".join(secrets.choice(_TEMP_CHARS) for _ in range(12))
+
+
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -133,7 +146,7 @@ class Accounts:
                     actor: str | None = None) -> dict:
         username = (username or "").strip()
         if not USERNAME.match(username):
-            raise AccountError("User names have 2 to 64 characters: letters, digits and . _ @ -")
+            raise AccountError("User names have 2 to 64 characters: letters, digits and . _ @ + -")
         if role not in ROLES:
             raise AccountError("Unknown role.")
         check_password(password)
@@ -143,6 +156,34 @@ class Accounts:
                 (username, self.ph.hash(password), role, int(must_change), time.time()))
         self.audit(actor, "create user", f"{username} ({role})")
         return self.user_by_name(username)
+
+    def sort_names(self, names: list[str]) -> dict:
+        """Which of these user names would be new accounts, which have one already, and which are not valid names."""
+        out = {"new": [], "existing": [], "invalid": []}
+        for name in dict.fromkeys(n.strip() for n in names if n and n.strip()):
+            key = "invalid" if not USERNAME.match(name) else "existing" if self.user_by_name(name) else "new"
+            out[key].append(name)
+        return out
+
+    def import_users(self, names: list[str], role: str = "user", actor: str | None = None) -> dict:
+        """Accounts for many people at once (e.g. a group's email addresses), each with its own temporary password that
+        must be changed at the first login. Names that have an account already are left as they are and reported."""
+        if role not in ROLES:
+            raise AccountError("Unknown role.")
+        out = self.sort_names(names)
+        if len(out["new"]) > MAX_IMPORT:
+            raise AccountError(f"At most {MAX_IMPORT} accounts at once.")
+        created = []
+        for name in out["new"]:
+            pw = temp_password()
+            try:
+                user = self.create_user(name, pw, role, must_change=True, actor=actor)
+            except AccountError:  # created in the meantime
+                out["existing"].append(name)
+                continue
+            created.append({**user, "password": pw})
+        self.audit(actor, "import users", f"{len(created)} created, {len(out['existing'])} existing, {len(out['invalid'])} invalid")
+        return {"created": created, "existing": out["existing"], "invalid": out["invalid"]}
 
     @staticmethod
     def _public(row: sqlite3.Row | None) -> dict | None:
