@@ -45,7 +45,7 @@ async function connect(routes) {
 
 test('the server address must be https, plain http only in a local network', () => {
   assert.equal(checkUrl('https://lca.ethz.ch/some/path'), 'https://lca.ethz.ch');
-  assert.equal(checkUrl('http://192.168.178.240:8080'), 'http://192.168.178.240:8080');
+  assert.equal(checkUrl('http://192.168.1.20:8080'), 'http://192.168.1.20:8080');
   assert.equal(checkUrl('http://localhost:8090/'), 'http://localhost:8090');
   for (const bad of ['http://lca.ethz.ch', 'ftp://x', 'lca.ethz.ch', '', 'http://192.169.1.1']) {
     assert.throws(() => checkUrl(bad), LcaWrenchError, bad);
