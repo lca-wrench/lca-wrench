@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import re
@@ -328,8 +329,11 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.get("/gw/api/me")
     def me(request: Request):
         user = require(request, first_login=True, token_ok=True)
-        return {"user": user, "teams": accounts.memberships(user["id"]), "templates": templates.list_templates(cfg.templates),
-                "storage": storage.folder_size(cfg.data / "users" / str(user["id"])), "extension": extension().is_file()}
+        out = {"user": user, "teams": accounts.memberships(user["id"]), "templates": templates.list_templates(cfg.templates),
+               "storage": storage.folder_size(cfg.data / "users" / str(user["id"])), "extension": extension().is_file()}
+        if user["role"] == "admin":  # with an admin's access token a script or Claude can see how a deploy went
+            out["deploy"] = deploy_status()
+        return out
 
     def extension() -> Path:
         """The Claude Desktop extension, if the administration put it there (SERVER.md)."""
@@ -389,7 +393,16 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         require(request, admin=True)
         return {"users": accounts.users(), "tokens": {str(k): v for k, v in accounts.token_counts().items()}, "teams": accounts.teams(), "templates": templates.list_templates(cfg.templates),
                 "workers": pool.status(), "max_workers": pool.max_workers, "audit": accounts.recent_audit(50),
-                "storage": storage_usage(), "backup": backups.status()}
+                "storage": storage_usage(), "backup": backups.status(), "deploy": deploy_status()}
+
+    def deploy_status() -> dict | None:
+        """What scripts/server-autodeploy.sh last did (data/deploy-status.json); None without it."""
+        try:
+            d = json.loads((cfg.data / "deploy-status.json").read_text())
+        except (OSError, ValueError):
+            return None
+        keys = ("state", "commit", "subject", "author", "branch", "time", "message", "log")
+        return {k: str(d[k])[:4000] for k in keys if d.get(k) is not None} if isinstance(d, dict) else None
 
     usage_cache: dict = {}
 

@@ -4,8 +4,9 @@
   create-admin NAME                        a new administrator; asks for a temporary password
   reset-password NAME                      a new temporary password, e.g. when the last administrator forgot theirs
   list-users                               accounts and their roles
-  backup DEST                              a consistent copy of the data folder (accounts, all projects) into DEST
-                                           (nightly backups: LCA_WRENCH_BACKUP_DIR, see SERVER.md)
+  backup [DEST]                            a consistent copy of the data folder (accounts, all projects) into DEST;
+                                           without DEST one more of the rotating backups in LCA_WRENCH_BACKUP_DIR
+                                           (as the nightly ones, see SERVER.md; scripts/server-autodeploy.sh uses it)
 
 Settings come from the environment (SERVER.md): LCA_WRENCH_DATA, LCA_WRENCH_TEMPLATES, LCA_WRENCH_PUBLIC_URL ...
 """
@@ -39,7 +40,7 @@ def main(argv: list[str] | None = None) -> None:
         c.add_argument("--password-stdin", action="store_true", help="read the password from standard input")
     sub.add_parser("list-users")
     b = sub.add_parser("backup")
-    b.add_argument("dest", type=Path)
+    b.add_argument("dest", type=Path, nargs="?")
     args = ap.parse_args(argv)
 
     from .gateway import Config
@@ -56,9 +57,13 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     if args.cmd == "backup":
-        from .storage import backup
+        from .storage import Backups, backup
 
         try:
+            if args.dest is None:
+                b = Backups(cfg.data, cfg.backup_dir, cfg.backup_hour, cfg.backup_keep)
+                print(f"Backup {b.run()} in {cfg.backup_dir}.")
+                return
             print(f"{backup(cfg.data, args.dest)} files copied to {args.dest}.")
         except ValueError as e:
             sys.exit(str(e))

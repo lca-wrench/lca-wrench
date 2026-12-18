@@ -98,3 +98,4 @@ details[open]>summary{margin-bottom:12px}
 .ok:empty{display:none}
 a{color:var(--accent)}
 a:visited{color:var(--accent)}
+.log{max-height:320px;overflow:auto;font:12px/1.45 ui-monospace,monospace;background:var(--surface-2);padding:10px;border-radius:8px;white-space:pre-wrap}

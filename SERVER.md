@@ -215,15 +215,45 @@ or is older than two days, and has a button for a backup now. The backup folder 
 A backup on the server's own disk does not help when the disk fails: copy `backups/` off the server as well, e.g.
 with restic or borg, or have it in the institution's backup.
 
-By hand (e.g. before an update):
+By hand (e.g. before an update): `backup` without a folder makes one more of the rotating backups, with a folder a
+separate copy there:
 
 ```bash
+docker compose exec lca-wrench python -m lca_wrench.server backup
 docker compose exec lca-wrench python -m lca_wrench.server backup /backups/before-update-$(date +%F)
 ```
 
 Each SQLite file in the copy is consistent on its own. For a copy that is consistent across all files of a project at
 one moment, stop the server for the copy (`docker compose stop`, copy `data/`, `docker compose start`) or use a
 file-system snapshot (LVM, ZFS, btrfs). To restore, stop the server and put the folder back as `data/`.
+
+## Deploying by git push
+
+For a test server: `scripts/server-autodeploy.sh` follows one branch of the repository and deploys each new commit,
+so developers deploy with `git push` and nobody needs a login on the server. Set up once on the server, in the
+crontab of the user running Docker (the checkout must hold no own changes: it is reset to the branch):
+
+```bash
+git clone https://github.com/lca-wrench/lca-wrench.git ~/lca-wrench
+crontab -e   # add:
+*/3 * * * * LCAW_SRC=$HOME/lca-wrench LCAW_DIR=$HOME/lcaw-server LCAW_BRANCH=deploy/test $HOME/lca-wrench/scripts/server-autodeploy.sh
+```
+
+`LCAW_DIR` is the folder with `docker-compose.yml`, `server.env` and `data/`. Then deploy with
+
+```bash
+git push --force origin HEAD:deploy/test
+```
+
+Within a few minutes the server makes a backup (one of the rotating ones), builds the image, restarts and waits for
+the health check. If the image does not build or the new version does not come up, the previous one keeps or starts
+running again. A changed `mcp/` also rebuilds the Claude Desktop extension (needs Node.js 20+ on the server). The
+admin page shows the deployed commit under «Version», a failed deploy with its log; for scripts and Claude, an
+administrator's access token gets the same from `/gw/api/me` (`deploy`). The full log is in `LCAW_DIR/deploy.log`.
+A commit that failed is not tried again: push a new one. To go back, push the earlier commit.
+
+Whoever can push to the branch runs code on the server: give the branch only to people who may do that (GitHub:
+branch protection), and use it for test servers. On a production server, deploy releases by hand after reading them.
 
 ## Sizing
 

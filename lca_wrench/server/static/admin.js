@@ -9,6 +9,19 @@ const userSize = id => A.storage.users[String(id)];
 const teamSize = id => A.storage.teams[String(id)];
 const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
 
+// the version on this server, when scripts/server-autodeploy.sh deploys it (SERVER.md, «Deploying by git push»)
+function deployCard() {
+  const d = A.deploy;
+  if (!d) return '';
+  const state = { ok: [t('running'), 'acc'], failed: [t('failed'), 'hot'], deploying: [t('deploying …'), ''] }[d.state] || [d.state || '?', ''];
+  return `<section class="card"><h2>${t('Version')} <span class="chip ${state[1]}">${esc(state[0])}</span></h2>
+    <p class="small"><code>${esc((d.commit || '').slice(0, 10))}</code> ${esc(d.subject || '')}</p>
+    <p class="muted small">${t('Branch {branch} · {author} · {when}', { branch: esc(d.branch || '?'), author: esc(d.author || '?'), when: d.time ? when(Number(d.time)) : '–' })}</p>
+    ${d.message ? `<p class="${d.state === 'failed' ? 'err' : 'small'}">${esc(t(d.message))}</p>` : ''}
+    ${d.state === 'failed' && d.log ? `<details><summary class="btn small">${t('Log')}</summary><pre class="log">${esc(d.log)}</pre></details>` : ''}
+  </section>`;
+}
+
 function storageCard() {
   const s = A.storage, d = s.disk, b = A.backup;
   const low = d.free < d.total * 0.1;
@@ -64,6 +77,7 @@ function render() {
       <label>${t('Background')}<select id="ntTpl">${A.templates.map(tp => opt(tp.name, '', `${tp.name} (${tp.databases.join(', ')})`)).join('')}${opt('', 'x', t('Empty project'))}</select></label>
       <button class="btn primary" type="submit">${t('Create team')}</button></form>
   </section>
+  ${deployCard()}
   ${storageCard()}
   <section class="card"><h2>${t('Background projects')}</h2>
     ${A.templates.length ? `<ul>${A.templates.map(tp => `<li><b>${esc(tp.name)}</b> <span class="muted small">${esc(tp.databases.join(', '))}</span></li>`).join('')}</ul>` : `<p class="muted small">${t('None installed yet.')}</p>`}

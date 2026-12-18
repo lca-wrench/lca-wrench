@@ -6,6 +6,7 @@ copied from the background project bafu-2025 (only read, copy-on-write where the
 Skip the end-to-end part with LCA_WRENCH_SKIP_SERVER=1.
 """
 
+import json
 import os
 import shutil
 import tempfile
@@ -355,6 +356,35 @@ def test_admin_only_for_admins(gw):
     assert gw.get("/gw/api/admin").status_code == 403
     assert gw.post("/gw/api/admin/user", json={"username": "x2", "password": "long password!", "role": "admin"}, headers=h).status_code == 403
     assert gw.get("/admin", follow_redirects=False).headers["location"] == "/"
+
+
+def test_admin_shows_the_deployed_version(gw):
+    admin_login(gw)
+    assert gw.get("/gw/api/admin").json()["deploy"] is None  # no scripts/server-autodeploy.sh on this server
+    status = gw.app.state.cfg.data / "deploy-status.json"
+    status.write_text(json.dumps({"state": "failed", "commit": "abc123", "subject": "<b>x</b>", "time": 1.5,
+                                  "log": "y" * 9000, "other": "dropped"}))
+    d = gw.get("/gw/api/admin").json()["deploy"]
+    assert d["state"] == "failed" and d["subject"] == "<b>x</b>" and len(d["log"]) == 4000 and "other" not in d
+    assert gw.get("/gw/api/me").json()["deploy"]["commit"] == "abc123"  # for an admin's access token too
+    status.write_text("not json")
+    assert gw.get("/gw/api/admin").json()["deploy"] is None
+    make_user(gw, admin_login(gw), "user2")
+    login(gw, "user2", "user2 own password")
+    assert "deploy" not in gw.get("/gw/api/me").json()  # not for users
+
+
+def test_backup_command_without_destination_rotates(tmp_path, monkeypatch, capsys):
+    from lca_wrench.server.__main__ import main
+
+    Accounts(tmp_path / "data" / "gateway.db", hasher=FAST).create_user("judy", "judys password")
+    monkeypatch.setenv("LCA_WRENCH_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("LCA_WRENCH_BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setenv("LCA_WRENCH_BACKUP_KEEP", "2")
+    for _ in range(3):
+        main(["backup"])
+    assert "Backup backup-" in capsys.readouterr().out
+    assert len([p for p in (tmp_path / "backups").iterdir() if not p.name.startswith(".")]) == 2
 
 
 def test_team_access_by_role(gw):
