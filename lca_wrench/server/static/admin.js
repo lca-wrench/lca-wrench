@@ -92,7 +92,7 @@ function render() {
   ${bulkCard()}
   <section class="card"><h2>${t('Team projects')}</h2>
     <p class="muted small">${t('A team project is one Brightway project shared by its members. Editors change it, viewers read and calculate. All members work in the same project at the same time; changes of one appear for the others.')}</p>
-    ${A.teams.map(tm => `<div class="card" style="padding:12px"><div class="row" style="align-items:center"><h3 style="margin-right:auto">${esc(tm.name)}</h3>
+    ${A.teams.map(tm => `<div class="card" id="team-${tm.id}" style="padding:12px"><div class="row" style="align-items:center"><h3 style="margin-right:auto">${esc(tm.name)}</h3>
       <span class="chip">${tm.template ? t('from {name}', { name: esc(tm.template) }) : t('empty project')}</span>
       <span class="chip">${bytes(teamSize(tm.id) ?? 0)}</span>
       <button class="btn small danger" data-delteam="${tm.id}" data-name="${esc(tm.name)}">${t('Remove team')}</button></div>
@@ -198,5 +198,13 @@ function wireBulk() {
   };
 }
 async function load() { A = await api('/gw/api/admin'); render(); }
-(async () => { me = await api('/gw/api/me'); if (me.user.must_change) { location.href = '/'; return; } await load(); })()
+// /admin#team-3 (the link on the start page): show that team once the page is there
+function toTeam() {
+  const el = location.hash.startsWith('#team-') && document.getElementById(location.hash.slice(1));
+  if (!el) return;
+  el.scrollIntoView({ block: 'start' }); el.classList.add('flash');
+  el.querySelector('[data-addmember] select')?.focus({ preventScroll: true });
+  history.replaceState(null, '', location.pathname);  // not again after every reload of the page's data
+}
+(async () => { me = await api('/gw/api/me'); if (me.user.must_change) { location.href = '/'; return; } await load(); toTeam(); })()
   .catch(e => { $('main').innerHTML = `<p class="err">${esc(e.message)}</p>`; });

@@ -33,12 +33,14 @@ function workspaceCards() {
         <span class="muted small">${t('Private: only you see them.')}</span>
         <span class="wsmeta"><span class="chip">${t('private')}</span>${me.storage ? `<span class="muted small">${bytes(me.storage)}</span>` : ''}</span></span>
       <span class="wsgo">${icon('arrow')}</span></a>`;
-  const teams = me.teams.map(tm => `<a class="wscard" href="/w/team-${tm.id}/">
+  // administrators change a team's members on the admin page; the link leads straight to that team
+  const manage = tm => me.user.role === 'admin' ? `<a class="small wsmanage" href="/admin#team-${tm.id}">${t('Manage members')}</a>` : '';
+  const teams = me.teams.map(tm => `<div class="wsitem"><a class="wscard" href="/w/team-${tm.id}/">
       <span class="wsicon team">${icon('team')}</span>
       <span class="wsbody"><b>${esc(tm.name)}</b>
         <span class="muted small">${t('Team project: shared with the members of the team.')}</span>
         <span class="wsmeta"><span class="chip ${tm.role === 'editor' ? 'acc' : ''}">${tm.role === 'editor' ? t('editor') : t('viewer · read only')}</span></span></span>
-      <span class="wsgo">${icon('arrow')}</span></a>`).join('');
+      <span class="wsgo">${icon('arrow')}</span></a>${manage(tm)}</div>`).join('');
   return own + teams;
 }
 

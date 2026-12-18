@@ -67,6 +67,7 @@ const DE = {
   'Delete': 'Löschen',
   'New user name': 'Neuer Benutzername',
   'Create account': 'Konto anlegen',
+  'Manage members': 'Mitglieder verwalten',
   'Add a group': 'Eine Gruppe hinzufügen',
   'Paste the email addresses of a group: a column copied from Excel, a CSV or an email distribution list. Or choose an Excel or CSV file. Each address becomes a user name with its own temporary password; the server sends no emails.': 'Füge die E-Mail-Adressen einer Gruppe ein: eine aus Excel kopierte Spalte, ein CSV oder eine Verteilerliste. Oder wähle eine Excel- oder CSV-Datei. Jede Adresse wird ein Benutzername mit eigenem vorläufigem Passwort; der Server verschickt keine E-Mails.',
   'or a file': 'oder eine Datei',
