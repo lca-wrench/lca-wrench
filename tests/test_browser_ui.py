@@ -183,7 +183,7 @@ def test_loading_line_and_one_calculation_per_click(open_page, example):
     pg = open_page(1280, 800)
     open_setup(pg, example["setup"])
     pg.evaluate("""() => { const f = window.fetch; window.nResults = 0;
-        window.fetch = async (u, i) => { if (String(u).includes('/api/results')) { window.nResults++; await new Promise(r => setTimeout(r, 1500)); } return f(u, i); }; }""")
+        window.fetch = async (u, i) => { if (String(u).includes('api/results')) { window.nResults++; await new Promise(r => setTimeout(r, 1500)); } return f(u, i); }; }""")
     left = pg.evaluate("document.getElementById('famSel').getBoundingClientRect().left")
     btn = pg.locator("[data-act=run-setup]")
     btn.click()

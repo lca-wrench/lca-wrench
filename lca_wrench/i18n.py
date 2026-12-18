@@ -586,4 +586,18 @@ EN = {
         "The reference flow has no timing of its own: it is the process itself.",
     "Verzögerung und Dauer sind ganze Jahre von 0 bis {n}.": "Delay and duration are whole years from 0 to {n}.",
     "Zeitpunkt von «{input}» in «{name}» geändert": "Timing of “{input}” in “{name}” changed",
+    # server mode (serverctx.py, server/)
+    "Nur über die Anmeldung des Servers erreichbar.": "Only reachable through the server's login.",
+    "Du kannst dieses Teamprojekt nur ansehen, nicht ändern.": "You can only view this team project, not change it.",
+    "In einem Teamprojekt arbeiten alle im selben Projekt: anderes Projekt öffnen, kopieren oder importieren geht hier nicht. Dafür gibt es deine eigenen Projekte.":
+        "In a team project everyone works in the same project: opening, copying or importing other projects is not possible here. Use your own projects for that.",
+    "Auf diesem Server importiert nur die Administration Daten. Neue Projekte entstehen aus den Vorlagen auf der Startseite des Servers.":
+        "On this server only the administration imports data. New projects are made from the templates on the server's start page.",
+    "Auf dem Server nur aus einer hochgeladenen Datei oder einem Download.":
+        "On the server only from an uploaded file or a download.",
+    "Die Vorlage «{name}» gibt es nicht.": "There is no template “{name}”.",
+    "Es läuft schon eine Monte-Carlo-Rechnung. Warte, bis sie fertig ist.":
+        "A Monte Carlo run is already running. Wait until it has finished.",
+    "Auf dem Server laufen gerade zu viele Monte-Carlo-Rechnungen. Versuche es in ein paar Minuten nochmals.":
+        "Too many Monte Carlo runs are running on the server right now. Try again in a few minutes.",
 }

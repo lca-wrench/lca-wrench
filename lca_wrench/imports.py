@@ -39,7 +39,7 @@ from pathlib import Path
 import bw2data as bd
 from bw2data.project import ProjectDataset
 
-from . import bafu2026, ecoinvent, exiobase, hestia, rex, scenarios
+from . import bafu2026, ecoinvent, exiobase, hestia, rex, scenarios, serverctx
 from . import service as s
 from .i18n import _, msg, render
 
@@ -103,6 +103,15 @@ def upload_folder() -> Path:
     return folder
 
 
+def _is_upload(path: str) -> bool:
+    """`path` lies in a temporary folder of a file chosen in the browser (upload_folder), not elsewhere on this computer."""
+    try:
+        target = Path(str(path).strip().strip("\"'")).expanduser().resolve()
+    except OSError:
+        return False
+    return any(target.is_relative_to(d.resolve()) for d in _uploads)
+
+
 def drop_upload(path: str) -> None:
     """The temporary folder that holds `path`, if it is a chosen file's (never a file of the user's own)."""
     try:
@@ -124,7 +133,9 @@ def status(job_id: str | None = None) -> dict | None:
 
 def options() -> dict:
     """What the dialog for a new project (or a database added to the open one) can offer on this computer."""
-    out = {"bafu2026": bafu2026.available(), "ecoinvent": ecoinvent.available(),
+    out = {"bafu2026": bafu2026.available() and serverctx.imports_allowed("bafu2026"),
+           "ecoinvent": ecoinvent.available() and serverctx.imports_allowed("ecoinvent-account"),
+           "ecoinvent_files": serverctx.imports_allowed("ecoinvent-files"),
            "ecoinvent_login": ecoinvent.saved_login(), "system_models": list(ecoinvent.SYSTEM_MODELS),
            "exiobase_versions": list(exiobase.VERSIONS), "exiobase_years": exiobase.YEARS,
            "rex": rex.available(), "rex_years": rex.YEARS, "rex_sizes": rex.SIZE,
@@ -183,6 +194,8 @@ def check_target(name: str, add: bool = False) -> str:
 
 def create_project(name: str) -> str:
     """A new, empty Brightway 2.5 project, then opened (like «New project» in the Activity Browser)."""
+    if serverctx.FIXED_PROJECT:
+        raise s.team_project_error()
     name = _name(name)
     if name in bd.projects:
         raise ValueError(_("Das Projekt «{name}» gibt es schon.", name=name))
@@ -197,6 +210,12 @@ def start(name: str, source: str, opts: dict) -> dict:
         raise ValueError(_("Es läuft schon ein Import. Bitte warten, bis er fertig ist."))
     if source not in SOURCES:
         raise ValueError(_("Unbekannte Datenquelle."))
+    if not serverctx.imports_allowed(source):
+        raise s.ReadOnlyError(_("Auf diesem Server importiert nur die Administration Daten. Neue Projekte entstehen "
+                                "aus den Vorlagen auf der Startseite des Servers."))
+    if serverctx.server() and not opts.get("download") and (opts.get("path") or "").strip() and not _is_upload(opts["path"]):
+        # a path typed in the browser would read the server's disk: only a file uploaded in this worker
+        raise s.ReadOnlyError(_("Auf dem Server nur aus einer hochgeladenen Datei oder einem Download."))
     add = bool(opts.get("add")) or source in ADD_ONLY
     name = check_target(name, add)
     if source in EXTERNAL:

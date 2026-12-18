@@ -104,7 +104,7 @@ export async function ensureResolution(ms, after) {
   if (!miss.length || resBusy) return;
   resBusy = true;
   try {
-    const r = await api('/api/methods/resolution', { methods: miss.map(m => m.id) });
+    const r = await api('api/methods/resolution', { methods: miss.map(m => m.id) });
     miss.forEach((m, i) => { S.res[mKey(m.id)] = r.resolution[i]; });
   } catch (_) { miss.forEach(m => { S.res[mKey(m.id)] = null; }); }  // then shown without a symbol
   finally { resBusy = false; }
@@ -159,8 +159,11 @@ export const nMethods = n => n === 1 ? t('1 Methode') : t('{n} Methoden', { n: n
 export const setupMeta = c => `${c.fus === 1 ? t('1 Produkt') : t('{n} Produkte', { n: c.fus })} · ${nMethods(c.methods)}`;
 
 // the server answers in the language of the UI
-// X-LCA-Wrench: the server accepts changes only with it (protection against other websites, see api.local_only)
-export const langHeader = () => ({ 'X-Lang': LANG, 'X-LCA-Wrench': '1' });
+// X-LCA-Wrench: the server accepts changes only with it (protection against other websites, see api.local_only).
+// On the multi-user server every request also carries the session's CSRF token, from the cookie the gateway sets
+// (lca_wrench/server/gateway.py); on the desktop there is none.
+const csrf = () => decodeURIComponent((document.cookie.match(/(?:^|; )lcaw_csrf=([^;]*)/) || [])[1] || '');
+export const langHeader = () => ({ 'X-Lang': LANG, 'X-LCA-Wrench': '1', ...(csrf() ? { 'X-CSRF-Token': csrf() } : {}) });
 
 // fetch, with a message a person understands when the server does not answer at all (stopped, computer asleep)
 export async function request(path, init) {

@@ -14,7 +14,7 @@ export function openPicker({ kind, title, hint, withAmount = true, amountLabel =
   S.mpicker = null; S.chooser = null; S.confirm = null; onPick = pick;
   renderDialog(); showDlg(); setTimeout(() => $('pkQ')?.focus(), 30);
   // the unit and compartment lists come from the data
-  if (!S.sopts && S.st?.databases?.length) api('/api/search/options').then(o => { S.sopts = o; if (S.picker) { const q = $('pkQ')?.value; renderDialog(); if (q != null) $('pkQ').value = q; } }).catch(() => {});
+  if (!S.sopts && S.st?.databases?.length) api('api/search/options').then(o => { S.sopts = o; if (S.picker) { const q = $('pkQ')?.value; renderDialog(); if (q != null) $('pkQ').value = q; } }).catch(() => {});
 }
 export function openMethodPicker(selected, apply) {
   S.mpicker = { sel: new Set(selected.map(mKey)), q: '', open: new Set() };
@@ -263,7 +263,9 @@ function newProjectHtml() {
         <p class="muted" style="font-size:13.5px">${t('Was der Import angelegt hatte, ist wieder entfernt. Die Datei lca-wrench.log im Ordner von LCA Wrench enthält die Einzelheiten.')}</p>
         <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" data-act="dlg-close">${t('Schliessen')}</button><button class="btn primary" data-act="np-back">${t('Zurück')}</button></div>`}`;
   }
-  const src = (v, label, hint, ok = true) => `<label class="npsrc${ok ? '' : ' off'}"><input type="radio" name="nprjSrc" data-np="source" value="${v}" ${n.source === v ? 'checked' : ''} ${ok ? '' : 'disabled'}><span><b>${label}</b><span class="muted">${hint}</span></span></label>`;
+  // on the multi-user server only the sources it allows (state.server.imports); an empty project always
+  const srvOk = v => v === 'empty' || !S.st.server || (S.st.server.imports || []).includes(v);
+  const src = (v, label, hint, ok = true) => (ok = ok && srvOk(v), `<label class="npsrc${ok ? '' : ' off'}"><input type="radio" name="nprjSrc" data-np="source" value="${v}" ${n.source === v ? 'checked' : ''} ${ok ? '' : 'disabled'}><span><b>${label}</b><span class="muted">${hint}</span></span></label>`);
   const ver = `<label class="f">${t('Version')}${n.versions ? `<select data-np="version">${n.versions.map(v => `<option ${v === n.version ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`
     : `<input type="text" data-np="version" value="${esc(n.version)}" placeholder="3.10" style="width:90px">`}</label>`;
   const sm = `<label class="f">${t('Systemmodell')}<select data-np="system_model">${o.system_models.map(m => `<option value="${m}" ${m === n.system_model ? 'selected' : ''}>${m}</option>`).join('')}</select></label>`;

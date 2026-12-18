@@ -23,7 +23,7 @@ export async function loadClimate() {
   if ((c.res && c.res._key === k) || (c.error && c.errorKey === k)) return;
   c.error = null;
   try {
-    const r = await api('/api/climate-time', { id: S.fu.id, amount: S.fu.amount, method: c.method, horizon: c.horizon, fixed: c.fixed, start_year: c.start });
+    const r = await api('api/climate-time', { id: S.fu.id, amount: S.fu.amount, method: c.method, horizon: c.horizon, fixed: c.fixed, start_year: c.start });
     if (k !== ctKey(c)) return;  // another choice meanwhile: its own call shows it
     c.res = r; c.res._key = k;
   } catch (e) { c.res = null; c.error = e.message; c.errorKey = k; }

@@ -650,9 +650,9 @@ def test_07_outside_change_reloads(page):
 
 def test_08_excel_export_import(page, tmp_path):
     page.click("#rail [data-k=modell]")
-    expect(page.locator("a[href^='/api/models/export']")).to_be_visible()
+    expect(page.locator("a[href^='api/models/export']")).to_be_visible()
     with page.expect_download() as dl:
-        page.click("a[href^='/api/models/export']")
+        page.click("a[href^='api/models/export']")
     path = tmp_path / "modell.xlsx"
     dl.value.save_as(path)
     assert path.read_bytes()[:2] == b"PK"

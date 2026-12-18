@@ -22,18 +22,18 @@ import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 async function openProject(name, rebuild) {
   // a large project is prepared on first use (matrix factorization): say so when it takes a while
   const slow = setTimeout(() => toast(t('Öffne «{name}» … beim ersten Mal dauert das bei grossen Datenbanken (ecoinvent) eine bis zwei Minuten.', { name })), 1500);
-  try { await loadState(await api('/api/project', { name, rebuild })); } finally { clearTimeout(slow); }
+  try { await loadState(await api('api/project', { name, rebuild })); } finally { clearTimeout(slow); }
   await afterProjectChange();
 }
 async function copyProject(name) {
-  const r = await api('/api/project/copy', { name });
+  const r = await api('api/project/copy', { name });
   await loadState(r.state);
   await afterProjectChange();
   toast(t('Kopie «{name}» angelegt und geöffnet. Das Original ist unverändert.', { name: r.project }));
 }
 // new project and imports (BAFU 2026, ecoinvent): the import runs on the server, the dialog shows its steps
 async function newProject({ source = 'empty', target = null, name = '', add = false } = {}) {
-  const opts = await api('/api/import/options');
+  const opts = await api('api/import/options');
   const ps = (opts.premise_sources || []).find(x => (opts.premise?.ei_versions || []).includes(x.version)) || (opts.premise_sources || [])[0];
   openNewProject({ opts, target, source, name, add, username: '', password: '', remember: false, versions: null, version: '',
     system_model: 'cutoff', lci_path: '', lcia_path: '', job: null,
@@ -49,13 +49,13 @@ async function followOpenData(job) {
   try {
     while (job?.state === 'läuft') {
       await new Promise(r => setTimeout(r, 1500));
-      job = (await api('/api/opendata/status')).job;
+      job = (await api('api/opendata/status')).job;
       if (S.odata) { S.odata.job = job; renderDialog(); }
     }
   } finally { followingOpenData = false; }
   if (!job) return;
   await loadState(); render();
-  if (S.odata) { Object.assign(S.odata, await api('/api/opendata')); renderDialog(); }
+  if (S.odata) { Object.assign(S.odata, await api('api/opendata')); renderDialog(); }
   if (job.state === 'fehler') toast(t('Fehlgeschlagen: {error}', { error: job.error }));
   else toast(job.result?.written == null ? t('Heruntergeladen und geladen. Die Methoden in einem Projekt mit «… in dieses Projekt übernehmen».')
     : t('Heruntergeladen und geladen; die Methoden sind in diesem Projekt.'));
@@ -67,7 +67,7 @@ async function followImport(job) {
     while (job.state === 'läuft') {
       if (S.newp) { S.newp.job = job; renderDialog(); }
       await new Promise(r => setTimeout(r, 1500));
-      job = (await (await request(`/api/import/status?id=${job.id}`, { headers: langHeader() })).json()).job || { ...job, state: 'fehler', error: '?' };
+      job = (await (await request(`api/import/status?id=${job.id}`, { headers: langHeader() })).json()).job || { ...job, state: 'fehler', error: '?' };
     }
   } finally { S.importing = false; }
   if (job.state === 'fehler') { if (S.newp) { S.newp.job = job; renderDialog(); } else toast(t('Fehlgeschlagen: {error}', { error: job.error }), null, true); await loadState(); render(); return; }
@@ -88,9 +88,9 @@ async function followImport(job) {
 }
 // after a page reload during an import: show it until it is done
 async function resumeImport() {
-  let r; try { r = await (await fetch('/api/import/status', { headers: langHeader() })).json(); } catch (_) { return; }
+  let r; try { r = await (await fetch('api/import/status', { headers: langHeader() })).json(); } catch (_) { return; }
   if (!r.job || r.job.state !== 'läuft') return;
-  const opts = await (await fetch('/api/import/options', { headers: langHeader() })).json();
+  const opts = await (await fetch('api/import/options', { headers: langHeader() })).json();
   openNewProject({ opts, target: r.job.project, source: r.job.source, name: '', username: '', password: '', remember: false, versions: null,
     version: '', system_model: 'cutoff', lci_path: '', lcia_path: '', job: r.job });
   await followImport(r.job);
@@ -98,7 +98,7 @@ async function resumeImport() {
 async function submitNewProject() {
   const n = S.newp;
   if (n.source === 'empty') {
-    const r = await api('/api/project/new', { name: n.name.trim() });
+    const r = await api('api/project/new', { name: n.name.trim() });
     closeDialog(); await loadState(r.state); await afterProjectChange();
     toast(t('Projekt «{name}» angelegt. Es ist leer: Daten importieren oder ein eigenes Modell anlegen.', { name: r.project }));
     return;
@@ -116,7 +116,7 @@ async function submitNewProject() {
     if (!path) throw new Error(n.source === 'hestia' ? t('Bitte die vorbereitete HESTIA-Datei wählen oder ihren Pfad eingeben.')
       : t('Bitte die Datei wählen, oder ihren Pfad oder den des ausgepackten Ordners eingeben.'));
   }
-  const job = await api('/api/import/start', { name: n.target || n.name.trim(), source: n.source, version: n.source === 'exiobase' ? n.exio_version : n.version.trim(), system_model: n.system_model,
+  const job = await api('api/import/start', { name: n.target || n.name.trim(), source: n.source, version: n.source === 'exiobase' ? n.exio_version : n.version.trim(), system_model: n.system_model,
     username: n.username || null, password: n.password || null, remember: n.remember, lci_path: n.lci_path.trim() || null, lcia_path: n.lcia_path.trim() || null,
     add: !!n.add, source_db: n.source_db || null, model: n.model || null, pathway: n.pathway || null, years, key: n.key || null,
     // REX may be left unlinked (''); EXIOBASE's list then shows, and takes, the first flow list
@@ -153,7 +153,7 @@ async function afterProjectChange() {
 
 // ---------- data loading ----------
 async function loadState(st) {
-  S.st = st || await api('/api/state');
+  S.st = st || await api('api/state');
   // the methods' resolutions are asked again when the methods or the regional data change
   const rk = JSON.stringify([S.st.project, S.st.methods.length, S.st.unit_tables, S.st.glam, S.st.regional]);
   if (S.resKey !== rk) { S.res = {}; S.resKey = rk; }
@@ -162,29 +162,29 @@ async function loadState(st) {
   if (!models.some(d => d.name === S.mdb)) { S.mdb = models[0]?.name || null; S.msel = null; S.mact = null; }
 }
 async function sheetFor(id) {
-  try { const a = await api('/api/activity', { id, method: S.method }); noteUse('db', a.database); noteUse('m', S.method); return a; }
+  try { const a = await api('api/activity', { id, method: S.method }); noteUse('db', a.database); noteUse('m', S.method); return a; }
   catch (e) { toast(e.message, null, true); return null; }
 }
 async function loadView() {
-  if (['daten', 'modell', 'rechnen', 'ergebnis'].includes(S.view) && !S.sopts && S.st.databases.length) S.sopts = await api('/api/search/options');
+  if (['daten', 'modell', 'rechnen', 'ergebnis'].includes(S.view) && !S.sopts && S.st.databases.length) S.sopts = await api('api/search/options');
   if (S.view === 'daten' && S.sel) { S.act = await sheetFor(S.sel); if (!S.act) S.sel = null; }
   if (S.view === 'modell') {
-    S.mprocs = S.mdb ? await api(`/api/models/processes?db=${encodeURIComponent(S.mdb)}`) : [];
+    S.mprocs = S.mdb ? await api(`api/models/processes?db=${encodeURIComponent(S.mdb)}`) : [];
     // a product of a process with several products (Activity Browser 3) opens next to its process
     if (S.msel && !S.mprocs.some(p => p.id === S.msel || (p.products || []).includes(S.msel))) { S.msel = null; S.mact = null; }
     if (S.msel) S.mact = await sheetFor(S.msel);
   }
   if (S.view === 'rechnen' && S.setup) {
-    try { S.setup = await api(`/api/setups/get?name=${encodeURIComponent(S.setup.name)}`); } catch (_) { S.setup = null; S.setupRes = null; }
+    try { S.setup = await api(`api/setups/get?name=${encodeURIComponent(S.setup.name)}`); } catch (_) { S.setup = null; S.setupRes = null; }
     if (S.setup && S.setupRes) await runSetup();
   }
   if (S.view === 'ergebnis') await loadErgebnis();
   if (S.view === 'vergleich') await runCompare();
-  if (S.view === 'parameter') S.par.data = await api(`/api/params${S.mdb ? '?db=' + encodeURIComponent(S.mdb) : ''}`);
+  if (S.view === 'parameter') S.par.data = await api(`api/params${S.mdb ? '?db=' + encodeURIComponent(S.mdb) : ''}`);
   if (S.view === 'methode') await loadMethode();
 }
 async function runCompare() {
-  S.cmpRes = S.cmp.length ? await api('/api/compare', { items: S.cmp.map(({ project, id, amount, background }) => ({ project, id, amount, background: background || null })), method: S.method }) : [];
+  S.cmpRes = S.cmp.length ? await api('api/compare', { items: S.cmp.map(({ project, id, amount, background }) => ({ project, id, amount, background: background || null })), method: S.method }) : [];
   // the methods with factors for every product compared: their own ("native") or partly through the flow mapping
   const ok = S.cmpRes.filter(r => !r.error && r.covering);
   S.cmpCover = null;
@@ -203,14 +203,14 @@ async function runSetup() {
   const cs = S.setup;
   if (!cs.fus.length || !cs.methods.length) { S.setupRes = null; return; }
   S.setupVerify = null;
-  S.setupRes = await api('/api/results', { fus: cs.fus.map(f => ({ id: f.id, amount: f.amount })), methods: cs.methods });
+  S.setupRes = await api('api/results', { fus: cs.fus.map(f => ({ id: f.id, amount: f.amount })), methods: cs.methods });
   noteUse('m', ...cs.methods); noteUse('db', ...new Set(cs.fus.map(f => f.database)));
 }
 async function saveSetup(oldName) {
   const cs = S.setup;
-  const r = await api('/api/setups/save', { name: cs.name, old_name: oldName ?? cs.name, fus: cs.fus.map(f => ({ id: f.id, amount: f.amount })), methods: cs.methods });
+  const r = await api('api/setups/save', { name: cs.name, old_name: oldName ?? cs.name, fus: cs.fus.map(f => ({ id: f.id, amount: f.amount })), methods: cs.methods });
   await loadState(r.state);
-  S.setup = await api(`/api/setups/get?name=${encodeURIComponent(r.name)}`);
+  S.setup = await api(`api/setups/get?name=${encodeURIComponent(r.name)}`);
 }
 // the Parameter view is drawn only with fresh values: old ones would flash up, and typing into them would get lost
 async function go(view) {
@@ -230,7 +230,7 @@ async function setFu(id, tab) {
 }
 const currentSheet = () => S.view === 'modell' ? S.mact : S.act;
 async function refreshSheet() {
-  if (S.view === 'modell') { S.mprocs = await api(`/api/models/processes?db=${encodeURIComponent(S.mdb)}`); if (S.msel) S.mact = await sheetFor(S.msel); }
+  if (S.view === 'modell') { S.mprocs = await api(`api/models/processes?db=${encodeURIComponent(S.mdb)}`); if (S.msel) S.mact = await sheetFor(S.msel); }
   else if (S.sel) S.act = await sheetFor(S.sel);
 }
 async function afterModelChange(st) {
@@ -263,6 +263,7 @@ function renderTop() {
   $('railNav')?.setAttribute('aria-label', t('Ansichten'));
   text('tourBtn', t('Rundgang'));
   text('undoBtn', '↶\u00a0' + t('Rückgängig'));  // the arrow stays with the word when the text wraps
+  text('homeBtn', '←\u00a0' + t('Arbeitsbereiche'));  // multi-user server: back to the workspaces
   const lb = $('langBtn');
   if (lb) { lb.textContent = LANG === 'en' ? 'Deutsch' : 'English'; lb.lang = LANG === 'en' ? 'de' : 'en'; lb.title = LANG === 'en' ? 'Oberfläche auf Deutsch' : 'Switch the interface to English'; }
   $('projSel').innerHTML = (S.st.project ? '' : `<option value="" selected disabled>${t('– Projekt wählen –')}</option>`)
@@ -293,11 +294,13 @@ function renderTop() {
         + `<option value="*edit">${t('Kombinieren …')}</option>`;
     }
   }
-  $('copyChip').innerHTML = S.st.is_copy
+  const sv = S.st.server;  // multi-user server: who is logged in, which workspace, and back to the workspaces
+  $('homeBtn').hidden = !sv;
+  $('copyChip').innerHTML = (sv ? `<span class="chip" title="${t('Angemeldet als {user}', { user: esc(sv.user || '') })}">${esc(sv.user || '')}${sv.team_project ? ' · ' + t('Teamprojekt') : ''}</span>${sv.read_only ? ` <span class="chip hot">${t('nur ansehen')}</span>` : ''} ` : '') + (S.st.is_copy
     ? `<span class="chip hot" title="${t('Kopie von {name}', { name: esc(S.st.original) })}">${S.st.changes.length === 1 ? t('Arbeitskopie · 1 Änderung') : t('Arbeitskopie · {n} Änderungen', { n: S.st.changes.length })}</span>`
-    : S.st.is_testcopy ? `<span class="chip acc" title="${t('Kopie von {name}', { name: esc(S.st.original) })}">${t('Testkopie')}</span>` : '';
+    : S.st.is_testcopy ? `<span class="chip acc" title="${t('Kopie von {name}', { name: esc(S.st.original) })}">${t('Testkopie')}</span>` : '');
   const j = S.st.journal || [];
-  $('undoBtn').hidden = !j.length;
+  $('undoBtn').hidden = !j.length || !!sv?.read_only;
   $('undoBtn').title = j.length ? t('Rückgängig: {label} (⌘Z / Ctrl+Z)', { label: j[0].label }) : '';
   const eb = $('explainBtn'); eb.setAttribute('aria-pressed', S.explain); eb.textContent = S.explain ? t('Erklärungen an') : t('Erklärungen aus');
   const rail = $('rail');
@@ -361,7 +364,7 @@ async function followJob(store, job, onDone) {
   try {
     while (store.job === job && job.state === 'läuft') {
       await new Promise(r => setTimeout(r, 700));
-      const st = await (await request(`/api/mc/status?id=${job.id}`, { headers: langHeader() })).json();
+      const st = await (await request(`api/mc/status?id=${job.id}`, { headers: langHeader() })).json();
       if (!st.state) throw new Error(typeof st.detail === 'string' ? st.detail : t('Der Hintergrundauftrag ist nicht mehr erreichbar.'));
       Object.assign(job, st);
       if (S.view === 'rechnen' && store.job === job) render();
@@ -379,7 +382,7 @@ const cwRow = () => S.cw.res?.rows.find(r => r.key === S.cw.open);
 const cwPrice = () => { const v = parseFloat(($('cwPrice')?.value || '').replace(',', '.')); return v > 0 ? { price: v } : {}; };
 async function cwChoose(choice) {
   const r = cwRow(); if (!r) return;
-  await api('/api/crosswalk/choose', { source_database: r.database, source_code: r.code, target_database: S.cw.database, ...choice });
+  await api('api/crosswalk/choose', { source_database: r.database, source_code: r.code, target_database: S.cw.database, ...choice });
   S.cw.open = null; S.cw.hits = null;
   await A['cw-run']();
 }
@@ -420,17 +423,17 @@ const A = {
   sksel(k) { S.sksel = +k; render(); },
   async 'verify-fu'() {
     S.fuVerify = 'running'; render();
-    try { S.fuVerify = await api('/api/verify', { fus: [{ id: S.fu.id, amount: S.fu.amount }], methods: [S.method] }); } catch (e) { S.fuVerify = null; throw e; } finally { render(); }
+    try { S.fuVerify = await api('api/verify', { fus: [{ id: S.fu.id, amount: S.fu.amount }], methods: [S.method] }); } catch (e) { S.fuVerify = null; throw e; } finally { render(); }
   },
 
   // working copy (background edits)
-  async copy() { toast(t('Lege Arbeitskopie an, das dauert bis zu einer Minute …')); await loadState(await api('/api/copy', {})); await loadView(); render(); toast(t('Arbeitskopie «{name}» angelegt. Jetzt kannst du auch Hintergrunddaten ändern.', { name: S.st.project })); },
-  async 'undo-copy'(k) { await loadState(await api('/api/undo', { exchange: k })); await loadView(); render(); },
+  async copy() { toast(t('Lege Arbeitskopie an, das dauert bis zu einer Minute …')); await loadState(await api('api/copy', {})); await loadView(); render(); toast(t('Arbeitskopie «{name}» angelegt. Jetzt kannst du auch Hintergrunddaten ändern.', { name: S.st.project })); },
+  async 'undo-copy'(k) { await loadState(await api('api/undo', { exchange: k })); await loadView(); render(); },
 
   // own models
   async 'example-model'() {
     toast(t('Lege das Beispielmodell an …'));
-    const r = await api('/api/beispiel', {});
+    const r = await api('api/beispiel', {});
     await loadState(r.state);
     S.mdb = r.database; S.msel = r.process; S.prevScore = null;
     await go('modell');
@@ -451,7 +454,7 @@ const A = {
       title: t('Modell löschen'), ok: t('Löschen'), danger: true, busy: t('Wird gelöscht …'),
       text: t('Modell «{name}» mit allen Prozessen löschen? Das lässt sich nicht rückgängig machen.', { name: esc(k) }),
       run: async () => {
-        await loadState(await api('/api/models/db/delete', { name: k }));
+        await loadState(await api('api/models/db/delete', { name: k }));
         S.msel = null; S.mact = null; await loadView(); render(); toast(t('«{name}» gelöscht.', { name: k }));
       },
     });
@@ -462,28 +465,28 @@ const A = {
       title: t('In welches Modell kopieren?'), text: t('Der Prozess wird mit allen Inputs und Emissionen kopiert. Das Original bleibt unverändert, die Kopie kannst du frei anpassen.'),
       options: dbs.map(d => ({ value: d.name, label: d.name, meta: t('{n} Prozesse', { n: d.count }) })), newLabel: t('In neues Modell'), newPlaceholder: t('Name des neuen Modells'),
       choose: async (db, isNew) => {
-        if (isNew) await loadState(await api('/api/models/db', { name: db }));
-        const r = await api('/api/models/copy', { id: k, database: db });
+        if (isNew) await loadState(await api('api/models/db', { name: db }));
+        const r = await api('api/models/copy', { id: k, database: db });
         closeDialog(); await loadState(); S.mdb = db; S.msel = r.id; S.prevScore = null; await go('modell');
         toast(t('Kopie angelegt. Änderungen hier wirken sofort auf das Ergebnis.'));
       },
     });
   },
   async 'dup-proc'(k) {
-    const r = await api('/api/models/copy', { id: k, database: S.mdb });
+    const r = await api('api/models/copy', { id: k, database: S.mdb });
     await loadState(); S.msel = r.id; S.prevScore = null; await loadView(); render(); toast(t('Prozess dupliziert.'));
   },
   async 'del-proc'(k) {
-    await api('/api/models/process/delete', { id: k });
+    await api('api/models/process/delete', { id: k });
     await loadState(); S.msel = null; S.mact = null; await loadView(); render();
     toast(t('Prozess gelöscht.'), { act: 'undo', label: t('Rückgängig') });
   },
   // several products: compare every allocation (nothing saved), or take over shares typed in by hand
-  async 'alloc-cmp'() { const a = currentSheet(); S.allocCmp = await api('/api/allocation/compare', { id: a.id, method: S.method }); render(); },
+  async 'alloc-cmp'() { const a = currentSheet(); S.allocCmp = await api('api/allocation/compare', { id: a.id, method: S.method }); render(); },
   async 'alloc-manual'() {
     const a = currentSheet(), manual = {};
     for (const el of document.querySelectorAll('[data-alloc]')) { const v = parseFloat(el.value); if (!isFinite(v) || v < 0) { toast(t('Bitte eine Zahl eingeben.')); return; } manual[el.dataset.alloc] = v; }
-    await api('/api/models/allocation', { id: a.allocation.process, strategy: 'manual', manual }); S.allocCmp = null; await afterModelChange(); render();
+    await api('api/models/allocation', { id: a.allocation.process, strategy: 'manual', manual }); S.allocCmp = null; await afterModelChange(); render();
   },
   // products and their properties (Activity Browser 3 format)
   'prod-add'() { const a = currentSheet(), id = a.allocation ? a.allocation.process : a.id; S.prodForm = S.prodForm === id ? null : id; S.propForm = null; render(); $('prodName')?.focus(); },
@@ -491,19 +494,19 @@ const A = {
     const name = ($('prodName')?.value || '').trim(), amount = parseFloat($('prodAmt')?.value || '1');
     if (!name) { toast(t('Bitte einen Namen eingeben.')); return; }
     if (!isFinite(amount) || !amount) { toast(t('Bitte eine Zahl eingeben.')); return; }
-    await api('/api/models/product/add', { id: S.prodForm, name, unit: $('prodUnit').value, amount }); S.prodForm = null; S.allocCmp = null; await afterModelChange(); render();
+    await api('api/models/product/add', { id: S.prodForm, name, unit: $('prodUnit').value, amount }); S.prodForm = null; S.allocCmp = null; await afterModelChange(); render();
   },
-  async 'prod-del'(k) { await api('/api/models/product/delete', { id: k }); S.allocCmp = null; await afterModelChange(); render(); },
+  async 'prod-del'(k) { await api('api/models/product/delete', { id: k }); S.allocCmp = null; await afterModelChange(); render(); },
   'prop-add'() { const a = currentSheet(); S.propForm = S.propForm === a.allocation.process ? null : a.allocation.process; S.prodForm = null; render(); $('propLabel')?.focus(); },
   async 'prop-add-save'() {
     const label = ($('propLabel')?.value || '').trim(); if (!label) { toast(t('Bitte einen Namen eingeben.')); return; }
-    await api('/api/models/property/add', { id: S.propForm, label, unit: ($('propUnit')?.value || '').trim() }); S.propForm = null; S.allocCmp = null; await afterModelChange(); render();
+    await api('api/models/property/add', { id: S.propForm, label, unit: ($('propUnit')?.value || '').trim() }); S.propForm = null; S.allocCmp = null; await afterModelChange(); render();
   },
-  async 'prop-del'(k) { const a = currentSheet(); await api('/api/models/property/delete', { id: a.allocation.process, label: k }); S.allocCmp = null; await afterModelChange(); render(); },
-  async 'ex-del'(k) { await api('/api/models/exchange/delete', { exchange: k }); await afterModelChange(); render(); },
+  async 'prop-del'(k) { const a = currentSheet(); await api('api/models/property/delete', { id: a.allocation.process, label: k }); S.allocCmp = null; await afterModelChange(); render(); },
+  async 'ex-del'(k) { await api('api/models/exchange/delete', { exchange: k }); await afterModelChange(); render(); },
   'pick-input'() {
     const a = currentSheet();
-    const add = async (item, amount) => { await api('/api/models/exchange/add', { id: a.id, input: item.id, amount }); closeDialog(); await afterModelChange(); render(); toast(t('«{name}» hinzugefügt.', { name: item.name })); };
+    const add = async (item, amount) => { await api('api/models/exchange/add', { id: a.id, input: item.id, amount }); closeDialog(); await afterModelChange(); render(); toast(t('«{name}» hinzugefügt.', { name: item.name })); };
     openPicker({
       kind: 'process', title: t('Input für «{name}»', { name: a.name }), hint: t('Menge pro {amount} {unit} {name}. Eigene Prozesse stehen zuoberst.', { amount: a.production, unit: esc(a.unit), name: esc(a.name) }),
       // a waste treatment as ecoinvent 3 stores it takes the waste in: waste that arises is entered negative. Asked,
@@ -518,7 +521,7 @@ const A = {
   },
   // a model LCA Wrench only reads (made in the Activity Browser) as an own model that can be changed
   async 'copy-db'(k) {
-    const r = await api('/api/models/db/copy', { name: k });
+    const r = await api('api/models/db/copy', { name: k });
     await loadState(r.state); S.mdb = r.database; S.msel = null; S.mact = null; noteUse('db', r.database);
     await go('modell');
     toast(t('Kopie «{name}» angelegt: ein eigenes Modell, das sich ändern lässt. Das Original bleibt, wie es ist.', { name: r.database }));
@@ -527,16 +530,16 @@ const A = {
     const a = currentSheet();
     openPicker({
       kind: 'flow', title: t('Emission oder Ressource für «{name}»', { name: a.name }), hint: t('Direkte Emissionen in Luft, Wasser, Boden oder entnommene Ressourcen.'),
-      pick: async (item, amount) => { await api('/api/models/exchange/add', { id: a.id, input: item.id, amount }); closeDialog(); await afterModelChange(); render(); toast(t('«{name}» hinzugefügt.', { name: item.name })); },
+      pick: async (item, amount) => { await api('api/models/exchange/add', { id: a.id, input: item.id, amount }); closeDialog(); await afterModelChange(); render(); toast(t('«{name}» hinzugefügt.', { name: item.name })); },
     });
   },
   async undo() {
-    const r = await api('/api/models/undo', {});
+    const r = await api('api/models/undo', {});
     await afterModelChange(r.state); afterUndo(r); resetErgebnis(); S.setupRes = null; await loadView(); render();
     toast(t('Rückgängig: {label}', { label: r.undone }));
   },
   async 'undo-to'(k) {
-    const r = await api('/api/models/undo', { n: +k });
+    const r = await api('api/models/undo', { n: +k });
     await afterModelChange(r.state); afterUndo(r); resetErgebnis(); S.setupRes = null; await loadView(); render();
     toast(t('Zurück bis vor: {label}', { label: r.undone }));
   },
@@ -547,7 +550,7 @@ const A = {
     S.me = { q: '', limit: ME_LIMIT }; await go('methode');
   },
   async 'me-copy'() {
-    const r = await api('/api/methods/copy', { method: S.method });
+    const r = await api('api/methods/copy', { method: S.method });
     await loadState(r.state); S.method = r.method; noteUse('m', S.method); S.me = { q: S.me?.q || '', limit: ME_LIMIT };
     await methodChanged();
     toast(t('Kopie «{name}» angelegt: eine eigene Methode, die sich hier bearbeiten lässt.', { name: r.method.join(' · ') }), { act: 'undo', label: t('Rückgängig') });
@@ -558,7 +561,7 @@ const A = {
       kind: 'flow', title: t('Stofffluss für «{name}»', { name: d.name }), amountLabel: t('Faktor'),
       hint: t('Der Faktor gilt pro Einheit des Flusses, in {unit}. Hat die Methode den Fluss schon, ändert sich sein Faktor.', { unit: esc(d.unit || '–') }),
       pick: async (item, amount) => {
-        const r = await api('/api/methods/factor', { method: S.method, flow: item.id, location: null, factor: amount });
+        const r = await api('api/methods/factor', { method: S.method, flow: item.id, location: null, factor: amount });
         closeDialog(); await methodChanged(r.state);
         toast(r.added ? t('«{name}» hinzugefügt.', { name: item.name }) : t('Faktor von «{name}» geändert.', { name: item.name }), { act: 'undo', label: t('Rückgängig') });
       },
@@ -566,7 +569,7 @@ const A = {
   },
   async 'me-del-row'(k) {
     const r = S.me.data.rows[+k];
-    const res = await api('/api/methods/factor/delete', { method: S.method, flow: r.flow, location: r.location, whole: r.location === null });
+    const res = await api('api/methods/factor/delete', { method: S.method, flow: r.flow, location: r.location, whole: r.location === null });
     await methodChanged(res.state);
     toast(r.location === null ? t('«{name}» entfernt.', { name: r.name }) : t('Faktor für {loc} entfernt.', { loc: r.location_label }), { act: 'undo', label: t('Rückgängig') });
   },
@@ -576,7 +579,7 @@ const A = {
     const r = S.me.data.rows[S.me.addLoc], code = ($('meLocCode')?.value || '').trim(), v = parseFloat($('meLocVal')?.value);
     if (!code) { toast(t('Bitte einen Ort eingeben, z.B. CH.'), null, true); return; }
     if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.'), null, true); return; }
-    const res = await api('/api/methods/factor', { method: S.method, flow: r.flow, location: code, factor: v });
+    const res = await api('api/methods/factor', { method: S.method, flow: r.flow, location: code, factor: v });
     S.me.addLoc = null; await methodChanged(res.state);
   },
   'me-rename'() { S.me.renaming = !S.me.renaming; render(); document.querySelector('[data-mname="1"]')?.focus(); },
@@ -587,13 +590,13 @@ const A = {
       title: t('Methode löschen'), ok: t('Löschen'), danger: true, busy: t('Wird gelöscht …'),
       text: t('Die eigene Methode «{name}» löschen?', { name: esc(name) }) + (d.setups.length ? ' ' + t('Die Rechnungen {list} verlieren sie.', { list: esc(d.setups.join(', ')) }) : '') + ' ' + t('«Rückgängig» bringt sie zurück.'),
       run: async () => {
-        const r = await api('/api/methods/delete', { method: d.method });
+        const r = await api('api/methods/delete', { method: d.method });
         await loadState(r.state); resetErgebnis(); S.setupRes = null; S.me = null; await go('start');
         toast(t('Methode «{name}» gelöscht.', { name }) + (r.setups.length ? ' ' + t('Aus den Rechnungen entfernt: {list}.', { list: r.setups.join(', ') }) : ''), { act: 'undo', label: t('Rückgängig') });
       },
     });
   },
-  async 'me-export'(k) { await download('/api/methods/export', { method: S.method, format: k }); },
+  async 'me-export'(k) { await download('api/methods/export', { method: S.method, format: k }); },
   async 'me-more'() { S.me.limit += ME_LIMIT; await loadMethode(); render(); },
   'me-report-close'() { S.me.report = null; render(); },
 
@@ -603,7 +606,7 @@ const A = {
   async 'open-setup'(k) {
     if (!S.setup || S.setup.name !== k) { S.mc = { ...S.mc, job: null, res: null, error: null }; S.sens = { j: 0, job: null, res: null, error: null }; }
     const same = S.setup && S.setup.name === k;  // the same setup again: keep its numbers until the new ones are there
-    S.setup = await api(`/api/setups/get?name=${encodeURIComponent(k)}`); if (!same) S.setupRes = null; S.setupVerify = null;
+    S.setup = await api(`api/setups/get?name=${encodeURIComponent(k)}`); if (!same) S.setupRes = null; S.setupVerify = null;
     S.view = 'rechnen'; render(); showDetail(); if (S.setup.fus.length && S.setup.methods.length) { await runSetup(); render(); } else { S.setupRes = null; render(); }
   },
   'del-setup'() {
@@ -611,7 +614,7 @@ const A = {
     openConfirm({
       title: t('Rechnung löschen'), ok: t('Löschen'), danger: true, busy: t('Wird gelöscht …'),
       text: t('Rechnung «{name}» löschen?', { name: esc(name) }),
-      run: async () => { await loadState(await api('/api/setups/delete', { name })); S.setup = null; S.setupRes = null; render(); },
+      run: async () => { await loadState(await api('api/setups/delete', { name })); S.setup = null; S.setupRes = null; render(); },
     });
   },
   async 'run-setup'() { await runSetup(); render(); },
@@ -619,29 +622,29 @@ const A = {
     const cs = S.setup, mc = S.mc;
     mc.error = null; mc.res = null; mc.k = 0;
     const sig = mcSignature();
-    const job = mc.job = await api('/api/mc/start', { fus: cs.fus.map(f => ({ id: f.id, amount: f.amount })), methods: cs.methods, n: mc.n });
+    const job = mc.job = await api('api/mc/start', { fus: cs.fus.map(f => ({ id: f.id, amount: f.amount })), methods: cs.methods, n: mc.n });
     render();
     await followJob(mc, job, () => { mc.res = { ...job.result, seconds: job.seconds }; mc.sig = sig; });
   },
   async 'sens-start'() {
     const cs = S.setup, sn = S.sens, j = Math.min(sn.j, cs.fus.length - 1), k = Math.min(S.mc.k, cs.methods.length - 1);
     sn.error = null; sn.res = null;
-    const job = sn.job = await api('/api/mc/sensitivity', { id: cs.fus[j].id, amount: cs.fus[j].amount, method: cs.methods[k], n: sn.n });
+    const job = sn.job = await api('api/mc/sensitivity', { id: cs.fus[j].id, amount: cs.fus[j].amount, method: cs.methods[k], n: sn.n });
     render();
     await followJob(sn, job, () => { sn.res = job.result; });
   },
   'mc-method'(k) { S.mc.k = +k; render(); },
   async 'verify-setup'() {
     S.setupVerify = 'running'; render();
-    try { S.setupVerify = await api('/api/verify', { fus: S.setup.fus.map(f => ({ id: f.id, amount: f.amount })), methods: S.setup.methods }); } catch (e) { S.setupVerify = null; throw e; } finally { render(); }
+    try { S.setupVerify = await api('api/verify', { fus: S.setup.fus.map(f => ({ id: f.id, amount: f.amount })), methods: S.setup.methods }); } catch (e) { S.setupVerify = null; throw e; } finally { render(); }
   },
   async 'export-setup'(k) {
-    await download('/api/export/setup', { name: S.setup.name, format: k, fus: S.setup.fus.map(f => ({ id: f.id, amount: f.amount })), methods: S.setup.methods });
+    await download('api/export/setup', { name: S.setup.name, format: k, fus: S.setup.fus.map(f => ({ id: f.id, amount: f.amount })), methods: S.setup.methods });
   },
   async 'export-result'(k) {
     const c = S.cats, cats = S.tab === 'kategorien';
     const fams = cats ? (c.a === '*' ? ['*'] : [c.a, c.b].filter(Boolean)) : null;
-    await download('/api/export/result', { id: S.fu.id, amount: S.fu.amount, method: S.method, families: fams, topic: cats ? c.topic || null : null, format: k });
+    await download('api/export/result', { id: S.fu.id, amount: S.fu.amount, method: S.method, families: fams, topic: cats ? c.topic || null : null, format: k });
   },
   async 'ss-open'(k) {
     S.method = S.ss.res.rows[+k].method; S.tab = 'beitraege'; render(); await loadView(); render();
@@ -656,12 +659,12 @@ const A = {
     const m = S.move; m.location = $('moveLoc').value.trim(); m.scope = $('moveScope').value; m.which = $('moveWhich')?.value || 'this';
     if (!m.location) { $('moveLoc').focus(); return; }
     const dbs = m.which === 'all' ? S.st.databases.filter(d => d.role === 'model').map(d => d.name) : [S.mdb];
-    m.plan = await Promise.all(dbs.map(async db => ({ db, ...(await api('/api/models/reproject/plan', { database: db, location: m.location, scope: m.scope })) })));
+    m.plan = await Promise.all(dbs.map(async db => ({ db, ...(await api('api/models/reproject/plan', { database: db, location: m.location, scope: m.scope })) })));
     render();
   },
   async 'move-run'() {
     const m = S.move, dbs = m.plan.map(p => p.db);
-    const r = await api('/api/models/reproject', { database: dbs[0], databases: dbs.length > 1 ? dbs : null, location: m.location, scope: m.scope, lat: m.lat ?? null, lon: m.lon ?? null });
+    const r = await api('api/models/reproject', { database: dbs[0], databases: dbs.length > 1 ? dbs : null, location: m.location, scope: m.scope, lat: m.lat ?? null, lon: m.lon ?? null });
     const made = r.made; await loadState(r.state);
     S.move = null; S.mdb = made[0].database; S.msel = null; S.mact = null; await loadView(); render();
     toast(made.length === 1 ? t('Kopie «{name}» angelegt: {n} Inputs aus {loc}. Das Original ist unverändert.', { name: made[0].database, n: made[0].changed, loc: made[0].target })
@@ -699,7 +702,7 @@ const A = {
       title: t('In welcher Rechnung die Unsicherheit berechnen?'), options: S.st.setups.map(c => ({ value: c.name, label: c.name, meta: setupMeta(c) })),
       newLabel: t('Neue Rechnung'), newPlaceholder: t('Name der neuen Rechnung'),
       choose: async (name, isNew) => {
-        const cs = isNew ? { name, fus: [], methods: [S.method] } : await api(`/api/setups/get?name=${encodeURIComponent(name)}`);
+        const cs = isNew ? { name, fus: [], methods: [S.method] } : await api(`api/setups/get?name=${encodeURIComponent(name)}`);
         if (!cs.fus.some(f => String(f.id) === String(fu.id) && f.amount === fu.amount)) cs.fus.push(fu);
         if (!cs.methods.length) cs.methods.push(S.method);
         S.setup = cs; await saveSetup(isNew ? null : name); closeDialog();
@@ -713,7 +716,7 @@ const A = {
       newLabel: t('Neue Rechnung'), newPlaceholder: t('Name der neuen Rechnung'),
       choose: async (name, isNew) => {
         if (isNew) S.setup = { name, fus: [], methods: [S.method] };
-        else S.setup = await api(`/api/setups/get?name=${encodeURIComponent(name)}`);
+        else S.setup = await api(`api/setups/get?name=${encodeURIComponent(name)}`);
         S.setup.fus.push({ id: k, amount: 1 });
         if (!S.setup.methods.length) S.setup.methods.push(S.method);
         await saveSetup(isNew ? null : name); closeDialog(); S.setupRes = null;
@@ -738,34 +741,34 @@ const A = {
       ...invRows().map(r => [r.name, r.categories, r.amount, r.unit, lab[r.status], r.factor ?? '', r.namesake ? r.namesake.categories : (r.source || ''), r.estimate ?? ''])]);
   },
   async 'csv-completed'() {
-    const d = await api('/api/completion/factors', { method: S.method });
+    const d = await api('api/completion/factors', { method: S.method });
     csvDownload(`${t('Ergänzte Faktoren')} ${S.method.join(' - ')}.csv`, [[t('Stoff'), t('Kompartiment'), t('Einheit'), t('Faktor'), t('Übernommen von')], ...d.rows.map(r => [r.name, r.categories, r.unit, r.factor, r.source])]);
   },
   async 'csv-regional'() {
-    const d = await api('/api/regional/factors', { method: S.method });
+    const d = await api('api/regional/factors', { method: S.method });
     csvDownload(`${t('Faktoren nach Ort')} ${S.method.join(' - ')}.csv`, [[t('Stoff'), t('Kompartiment'), t('Einheit'), t('Ort'), t('Faktor'), t('Normaler Faktor'), t('Herkunft')],
       ...d.rows.map(r => [r.name, r.categories, r.unit, r.location, r.factor, r.normal, r.source === 'copy' ? t('Länderkopie «{name}»', { name: r.copy || '' }) : r.source === 'file' ? t('Datei «{name}»', { name: r.file || '' }) : t('Zeile mit Ort')])]);
   },
   'contrib-loc'() { S.tab = 'beitraege'; S.contrib = 'loc'; render(); },
   async 'reg-unload'(k) {
-    S.st.regional = await api('/api/regional/unload', { name: k });
+    S.st.regional = await api('api/regional/unload', { name: k });
     resetErgebnis(); S.setupRes = null; await loadView(); render();
   },
   async 'glam-write'() {
-    const d = await api('/api/glam/write', {});
+    const d = await api('api/glam/write', {});
     await loadState(d.state); render();
     toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
   },
   // the common methods of ecoinvent's LCIA implementation, written into the open project (lcia_methods.py)
-  async 'lcia-open'() { openLcia(await api('/api/lcia-methods')); },
+  async 'lcia-open'() { openLcia(await api('api/lcia-methods')); },
   async 'lcia-write'() {
     const c = S.lcia;
     if (!c?.sel.size) return;
     c.busy = true; renderDialog();
     try {
-      const d = await api('/api/lcia-methods/write', { families: [...c.sel] });
+      const d = await api('api/lcia-methods/write', { families: [...c.sel] });
       await loadState(d.state); resetErgebnis(); S.setupRes = null;
-      const cat = await api('/api/lcia-methods');
+      const cat = await api('api/lcia-methods');
       if (S.lcia) Object.assign(S.lcia, cat, { sel: new Set(), result: d.written });
       render();
       const n = Object.values(d.written.families).reduce((a, f) => a + f.methods, 0);
@@ -773,43 +776,43 @@ const A = {
     } finally { if (S.lcia) { S.lcia.busy = false; renderDialog(); } }
   },
   async 'lcia-remove'(k) {
-    const d = await api('/api/lcia-methods/remove', { families: [k] });
+    const d = await api('api/lcia-methods/remove', { families: [k] });
     await loadState(d.state); resetErgebnis(); S.setupRes = null;
-    if (S.lcia) { Object.assign(S.lcia, await api('/api/lcia-methods'), { result: null }); S.lcia.sel.delete(k); renderDialog(); }
+    if (S.lcia) { Object.assign(S.lcia, await api('api/lcia-methods'), { result: null }); S.lcia.sel.delete(k); renderDialog(); }
     render();
     toast(t('{methods} entfernt.', { methods: nMethods(d.removed.removed) })
       + (d.removed.setups.length ? ' ' + t('Nicht mehr in den Rechnungen: {list}.', { list: d.removed.setups.join(', ') }) : ''));
   },
   // open data for regionalized assessment: the catalogue, a download with its progress (opendata.py)
   async 'odata-open'() {
-    openOpenData(await api('/api/opendata'));
+    openOpenData(await api('api/opendata'));
     if (S.odata?.job?.state === 'läuft') followOpenData(S.odata.job);
   },
   async 'odata-download'(k) {
-    const r = await api('/api/opendata/download', { name: k });
+    const r = await api('api/opendata/download', { name: k });
     if (S.odata) { S.odata.job = r.job; renderDialog(); }
     followOpenData(r.job);
   },
   // every source not loaded yet, one after the other (the layer first), as one job
   async 'odata-download-all'() {
-    const r = await api('/api/opendata/download-all', {});
+    const r = await api('api/opendata/download-all', {});
     if (S.odata) { S.odata.job = r.job; renderDialog(); }
     followOpenData(r.job);
   },
   async 'units-write'() {
-    const d = await api('/api/units/write', {});
+    const d = await api('api/units/write', {});
     await loadState(d.state); render();
     toast(t('{n} Methoden aus Tabellen nach räumlicher Einheit geschrieben.', { n: nf(d.written.count) })
       + (d.written.without?.includes('aware') ? ' ' + t('AWARE findet in diesem Projekt keine Wasserflüsse (Entnahmen oder Rückgaben von Süsswasser).') : ''));
   },
   async 'units-unload'(k) {
-    S.st.unit_tables = await api('/api/units/unload', { name: k }); resetErgebnis(); S.setupRes = null; render();
+    S.st.unit_tables = await api('api/units/unload', { name: k }); resetErgebnis(); S.setupRes = null; render();
   },
   async 'glam-unload'(k) {
-    S.st.glam = await api('/api/glam/unload', { name: k }); render();
+    S.st.glam = await api('api/glam/unload', { name: k }); render();
   },
   async 'layer-unload'() {
-    S.st.regional = await api('/api/regional/layer/unload', {});
+    S.st.regional = await api('api/regional/layer/unload', {});
     resetErgebnis(); S.setupRes = null; await loadView(); render();
   },
   async 'inv-filter'(k) { S.tab = 'inventar'; S.invF = k; S.invQ = ''; render(); await loadErgebnis(); render(); document.getElementById('invTbl')?.scrollIntoView({ block: 'nearest' }); },
@@ -848,12 +851,12 @@ const A = {
   async 'import-here'(k) { await newProject({ source: k, target: S.st.project }); },
   async 'add-db'(k) { await newProject({ source: k || 'ecoinvent-account', target: S.st.project, add: true }); },
   async 'np-premise-setup'() {
-    const job = await api('/api/import/start', { name: S.st.project, source: 'premise-setup' });
+    const job = await api('api/import/start', { name: S.st.project, source: 'premise-setup' });
     S.newp.job = job; renderDialog(); await followImport(job);
   },
   async 'bg-apply'() {
     const f = S.bgForm, dbs = f.mode === 'single' ? [f.single] : f.mode === 'combined' ? [...f.multi] : [];
-    await loadState(await api('/api/background', { mode: f.mode, databases: dbs })); S.bgForm = null; noteUse('db', ...dbs);
+    await loadState(await api('api/background', { mode: f.mode, databases: dbs })); S.bgForm = null; noteUse('db', ...dbs);
     S.sopts = null; resetErgebnis(); S.setupRes = null; await loadView(); render();
     toast(t('Hintergrund: {list}', { list: S.st.background.used.join(', ') }));
   },
@@ -864,7 +867,7 @@ const A = {
       title: t('Datenbank entfernen'), ok: t('Entfernen'), danger: true, busy: t('Wird entfernt …'),
       text: t('Datenbank «{name}» aus dem Projekt entfernen? Das lässt sich nicht rückgängig machen; sie lässt sich aber neu importieren.', { name: esc(k) }),
       run: async () => {
-        await loadState(await api('/api/background/remove', { name: k })); S.bgForm = null;
+        await loadState(await api('api/background/remove', { name: k })); S.bgForm = null;
         S.cmp = S.cmp.filter(c => !(c.background || []).includes(k));
         S.sopts = null; resetErgebnis(); S.setupRes = null; await loadView(); render(); toast(t('«{name}» entfernt.', { name: k }));
       },
@@ -878,7 +881,7 @@ const A = {
   'np-back'() { S.newp.job = null; renderDialog(); },
   async 'np-login'() {
     const n = S.newp;
-    n.versions = (await api('/api/ecoinvent/versions', { username: n.username || null, password: n.password || null })).versions;
+    n.versions = (await api('api/ecoinvent/versions', { username: n.username || null, password: n.password || null })).versions;
     if (!n.versions.includes(n.version)) n.version = n.versions[0] || '';
     renderDialog();
   },
@@ -899,11 +902,11 @@ const A = {
   'par-add-cancel'() { S.par.adding = null; render(); },
   'par-add-proc'() { A['par-add'](JSON.stringify({ scope: 'activity', database: S.par.data.database.name, activity: $('parProc').value })); },
   async 'par-add-save'(k) {
-    const r = await api('/api/params/set', { ...JSON.parse(k), name: $('parNewName').value.trim(), value: $('parNewValue').value, view: S.mdb });
+    const r = await api('api/params/set', { ...JSON.parse(k), name: $('parNewName').value.trim(), value: $('parNewValue').value, view: S.mdb });
     S.par.adding = null; S.par.data = r.overview; await loadState(r.state); render();
   },
   async 'par-del'(k) {
-    const r = await api('/api/params/delete', { ...JSON.parse(k), view: S.mdb });
+    const r = await api('api/params/delete', { ...JSON.parse(k), view: S.mdb });
     S.par.data = r.overview; await loadState(r.state); render(); toast(t('Parameter gelöscht.'), { act: 'undo', label: t('Rückgängig') });
   },
   async 'open-proc-from-par'(k) { S.msel = k; S.mact = null; S.prevScore = null; await go('modell'); },
@@ -922,17 +925,17 @@ const A = {
   async 'ver-run'() {
     const v = S.ver;
     v.running = true; v.error = null; v.res = null; v.detail = null; v.k = null; render();
-    try { v.res = await api('/api/versions', { id: S.fu.id, amount: S.fu.amount, method: S.method, project: v.project, database: v.database }); }
+    try { v.res = await api('api/versions', { id: S.fu.id, amount: S.fu.amount, method: S.method, project: v.project, database: v.database }); }
     catch (e) { v.error = e.message; }
     finally { v.running = false; render(); }
   },
-  async 'ver-detail'(k) { S.ver.k = +k; S.ver.detail = await api(`/api/versions/detail?k=${+k}`); render(); },
+  async 'ver-detail'(k) { S.ver.k = +k; S.ver.detail = await api(`api/versions/detail?k=${+k}`); render(); },
 
   // BAFU <-> ecoinvent: the product with another background database
   async 'cw-run'() {
     const c = S.cw;
     c.running = true; c.error = null; c.trace = {}; render();
-    try { c.res = await api('/api/crosswalk', { id: S.fu.id, amount: S.fu.amount, method: S.method, project: c.project, database: c.database, target_method: c.method ? JSON.parse(c.method) : null }); }
+    try { c.res = await api('api/crosswalk', { id: S.fu.id, amount: S.fu.amount, method: S.method, project: c.project, database: c.database, target_method: c.method ? JSON.parse(c.method) : null }); }
     catch (e) { c.error = e.message; c.res = null; }
     finally { c.running = false; render(); }
   },
@@ -951,7 +954,7 @@ const A = {
     if (tr[path]) { Object.keys(tr).filter(p => p === path || p.startsWith(path + '/')).forEach(p => delete tr[p]); render(); return; }
     tr[path] = { loading: true }; render();
     try {
-      const res = await api('/api/crosswalk/trace', { ...traceSpec(path), method: c.res.a.method, project: c.res.b.project, database: c.res.b.database, target_method: c.res.b.method });
+      const res = await api('api/crosswalk/trace', { ...traceSpec(path), method: c.res.a.method, project: c.res.b.project, database: c.res.b.database, target_method: c.res.b.method });
       if (tr[path]) tr[path] = { res };
     } catch (e) { if (tr[path]) tr[path] = { error: e.message }; }
     render();
@@ -960,7 +963,7 @@ const A = {
   async 'cw-search'() {
     const c = S.cw, r = cwRow();
     c.q = $('cwQ')?.value.trim() || ''; c.loc = $('cwLoc')?.value.trim() ?? null;
-    c.hits = c.q ? await api('/api/crosswalk/search', { project: c.project, database: c.database, q: c.q, unit: r?.unit_long, location: c.loc || null }) : null;
+    c.hits = c.q ? await api('api/crosswalk/search', { project: c.project, database: c.database, q: c.q, unit: r?.unit_long, location: c.loc || null }) : null;
     render(); $('cwQ')?.focus();
   },
   async 'cw-pick'(code) { await cwChoose({ target_code: code, ...cwPrice() }); },
@@ -973,20 +976,20 @@ const A = {
   async 'cw-reset'() { await cwChoose({ reset: true }); },
   async 'cw-ok'(k) {
     const r = S.cw.res.rows[+k];
-    await api('/api/crosswalk/choose', { source_database: r.database, source_code: r.code, target_database: S.cw.database, target_code: r.match.code });
+    await api('api/crosswalk/choose', { source_database: r.database, source_code: r.code, target_database: S.cw.database, target_code: r.match.code });
     await A['cw-run']();
   },
   // the product's model (with the models it uses) to the other database for good: a copy, after a preview
   async 'cw-move'() {
     const c = S.cw, w = c.res; if (!w) return;
     const body = { model: w.product.database, target: w.b.database, project: w.b.project, together: true };
-    const p = await api('/api/crosswalk/move/plan', body);
+    const p = await api('api/crosswalk/move/plan', body);
     const pv = movePreview(p), title = t('«{name}» auf «{db}» verschieben', { name: p.databases[0], db: p.target });
     if (pv.nothing) { openInfo({ title, text: t('Kein Input hat in «{db}» ein sicheres oder bestätigtes Gegenstück: es gibt nichts zu verschieben. Bestätige zuerst die Vorschläge in der Tabelle.', { db: esc(p.target) }), body: pv.body }); return; }
     openConfirm({
       title, text: pv.text, body: pv.body, ok: t('Kopie anlegen und verschieben'), busy: t('Verschiebe und rechne die Kopie …'),
       run: async () => {
-        const r = await api('/api/crosswalk/move', { ...body, id: S.fu.id, amount: S.fu.amount, method: S.method, target_method: c.method ? JSON.parse(c.method) : null });
+        const r = await api('api/crosswalk/move', { ...body, id: S.fu.id, amount: S.fu.amount, method: S.method, target_method: c.method ? JSON.parse(c.method) : null });
         await loadState(r.state); noteUse('db', r.database);
         // the new model, with the result of the move over it; a copy of background data (HESTIA) is background data
         // too: it joins the background databases under Start, the comparison stays open
@@ -1001,7 +1004,7 @@ const A = {
     c.res.rows.filter(r => r.origin === 'auto' && r.quality === 'good' && r.match)
       .forEach(r => (by[r.database] = by[r.database] || []).push({ source: r.code, target: r.match.code }));
     let n = 0;
-    for (const [db, pairs] of Object.entries(by)) n += (await api('/api/crosswalk/confirm', { source_database: db, target_database: c.database, pairs })).saved;
+    for (const [db, pairs] of Object.entries(by)) n += (await api('api/crosswalk/confirm', { source_database: db, target_database: c.database, pairs })).saved;
     toast(t('{n} Zuordnungen bestätigt.', { n }));
     await A['cw-run']();
   },
@@ -1037,7 +1040,7 @@ const A = {
     }
     const fields = { lca_wrench_lat: p.lat ?? '', lca_wrench_lon: p.lon ?? '' };
     if (p.setLoc && p.unit?.country) fields.location = p.unit.country;
-    await api('/api/models/process/update', { id: p.id, fields });
+    await api('api/models/process/update', { id: p.id, fields });
     closeDialog(); await afterModelChange(); render();
     toast(p.lat == null ? t('Koordinaten entfernt.') : t('Ort gesetzt: {lat}, {lon}{unit}.', { lat: p.lat, lon: p.lon, unit: p.unit ? ' · ' + t('Einheit {id}', { id: p.unit.unit }) : '' }));
   },
@@ -1046,7 +1049,7 @@ const A = {
     if (p.mode !== 'process') {  // the point of a copy or of a new process: not saved yet
       closeDialog(); A[p.mode === 'move' ? 'move-point-clear' : 'np-point-clear'](); return;
     }
-    await api('/api/models/process/update', { id: p.id, fields: { lca_wrench_lat: '', lca_wrench_lon: '' } });
+    await api('api/models/process/update', { id: p.id, fields: { lca_wrench_lat: '', lca_wrench_lon: '' } });
     closeDialog(); await afterModelChange(); render(); toast(t('Koordinaten entfernt.'));
   },
   async 'pk-pick'(k) { const amt = parseFloat($('pkAmt')?.value ?? '1'); await picked(S.picker.results[+k], isFinite(amt) ? amt : 1); },
@@ -1103,18 +1106,18 @@ document.addEventListener('submit', ev => {
     if (f.id === 'plSearch' && S.place) await placeSearch($('plQ').value);
     else if (f.id === 'searchForm') {
       S.q = $('q').value; S.loc = $('loc').value.trim(); S.dbf = $('dbf').value; S.unit = $('unit').value; noteUse('db', S.dbf);
-      S.results = await api(`/api/search?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&db=${encodeURIComponent(S.dbf)}&unit=${encodeURIComponent(S.unit)}`); render(); $('q').focus();
+      S.results = await api(`api/search?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&db=${encodeURIComponent(S.dbf)}&unit=${encodeURIComponent(S.unit)}`); render(); $('q').focus();
     } else if (f.id === 'pkForm') {
       const p = S.picker; p.q = $('pkQ').value; p.loc = ($('pkLoc')?.value || '').trim(); p.amount = parseFloat($('pkAmt')?.value ?? '1') || 1;
       p.unit = $('pkUnit')?.value || ''; p.comp = $('pkComp')?.value || '';
-      p.results = await api(`/api/search?q=${encodeURIComponent(p.q)}&loc=${encodeURIComponent(p.loc)}&kind=${p.kind}&unit=${encodeURIComponent(p.unit)}&comp=${encodeURIComponent(p.comp)}&limit=80`); renderDialog(); $('pkQ').focus();
+      p.results = await api(`api/search?q=${encodeURIComponent(p.q)}&loc=${encodeURIComponent(p.loc)}&kind=${p.kind}&unit=${encodeURIComponent(p.unit)}&comp=${encodeURIComponent(p.comp)}&limit=80`); renderDialog(); $('pkQ').focus();
     } else if (f.id === 'newDbForm') {
       const name = $('newDbName').value.trim();
-      await loadState(await api('/api/models/db', { name })); S.newDb = false; S.mdb = name; S.msel = null; S.mact = null; noteUse('db', name); await loadView(); render();
+      await loadState(await api('api/models/db', { name })); S.newDb = false; S.mdb = name; S.msel = null; S.mact = null; noteUse('db', name); await loadView(); render();
       toast(t('Modell «{name}» angelegt. Jetzt den ersten Prozess anlegen.', { name }));
     } else if (f.id === 'newProcForm') {
       const n = S.newProc || {};
-      const r = await api('/api/models/process', { database: S.mdb, name: $('npName').value.trim(), unit: $('npUnit').value, location: $('npLoc').value.trim() || 'GLO', comment: ($('npDesc')?.value || '').trim(), lat: n.lat ?? null, lon: n.lon ?? null });
+      const r = await api('api/models/process', { database: S.mdb, name: $('npName').value.trim(), unit: $('npUnit').value, location: $('npLoc').value.trim() || 'GLO', comment: ($('npDesc')?.value || '').trim(), lat: n.lat ?? null, lon: n.lon ?? null });
       S.newProc = false; await loadState(); S.msel = r.id; S.prevScore = null; await loadView(); render();
       toast(t('Prozess angelegt. Füge jetzt Inputs hinzu.'));
     } else if (f.id === 'newSetupForm') {
@@ -1126,15 +1129,15 @@ document.addEventListener('submit', ev => {
       const scores = {}; f.querySelectorAll('[data-ped]').forEach(x => { scores[x.dataset.ped] = +x.value; });
       const spec = { type: $('uncType').value, gsd2: v('uncGsd'), sd: v('uncSd'), minimum: v('uncMin'), maximum: v('uncMax'), scores, basic: v('uncBasic') };
       const a = currentSheet(); if (a) S.prevScore = { id: a.id, v: a.score };
-      await api('/api/models/exchange/uncertainty', { exchange: f.dataset.k, spec }); S.uncFor = null;
+      await api('api/models/exchange/uncertainty', { exchange: f.dataset.k, spec }); S.uncFor = null;
       await afterModelChange(); render(); toast(t('Unsicherheit gespeichert. Sie gilt in der Unsicherheitsrechnung.'));
     } else if (f.id === 'timForm') {
-      await api('/api/models/exchange/timing', { exchange: f.dataset.k, delay: +$('timDelay').value || 0, spread: +$('timSpread').value || 0 });
+      await api('api/models/exchange/timing', { exchange: f.dataset.k, delay: +$('timDelay').value || 0, spread: +$('timSpread').value || 0 });
       S.timFor = null; await afterModelChange(); render();
       toast(t('Zeitpunkt gespeichert. Er gilt im Ergebnis «Klima über Zeit».'), { act: 'undo', label: t('Rückgängig') });
     } else if (f.id === 'meRenameForm') {
       const name = [...f.querySelectorAll('[data-mname]')].map(x => x.value);
-      const r = await api('/api/methods/update', { method: S.method, name, unit: $('meUnit').value });
+      const r = await api('api/methods/update', { method: S.method, name, unit: $('meUnit').value });
       await loadState(r.state); S.method = r.method; noteUse('m', S.method); S.me.renaming = false; await methodChanged();
       toast(r.setups.length ? t('Gespeichert; die Rechnungen {list} verwenden den neuen Namen.', { list: r.setups.join(', ') }) : t('Gespeichert.'), { act: 'undo', label: t('Rückgängig') });
     } else if (f.id === 'chNewForm') {
@@ -1166,18 +1169,18 @@ document.addEventListener('change', ev => {
       S.method = (ms.find(m => m.topic === tp && tp !== 'other') || recentFirst(ms, 'm', m => m.id)[0]).id; noteUse('m', S.method); render(); await loadView(); render();
     }
     else if (el.id === 'complChk') {
-      S.st.completion = await api('/api/completion', { enabled: el.checked });
+      S.st.completion = await api('api/completion', { enabled: el.checked });
       if (S.invF === 'completed') S.invF = '';
       resetErgebnis(); S.setupRes = null; await loadView(); render();
     }
     else if (el.id === 'regChk') {
-      S.st.regional = await api('/api/regional', { enabled: el.checked });
+      S.st.regional = await api('api/regional', { enabled: el.checked });
       resetErgebnis(); S.setupRes = null; await loadView(); render();
     }
     else if (el.id === 'regFile') {
       const f = el.files[0]; el.value = ''; if (!f) return;
       toast(t('Lese «{name}» … (etwa eine halbe Minute)', { name: f.name }));
-      const r = await fetch(`/api/regional/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+      const r = await fetch(`api/regional/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
       await loadState(d.state);
@@ -1189,7 +1192,7 @@ document.addEventListener('change', ev => {
       let d = null, count = 0;
       for (const f of files) {  // e.g. Scherer et al.'s ecoregion and global tables together
         toast(t('Lese «{name}» … (einige Minuten)', { name: f.name }));
-        const r = await fetch(`/api/units/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: f });
+        const r = await fetch(`api/units/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: f });
         d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
         count = d.written.count;
@@ -1207,7 +1210,7 @@ document.addEventListener('change', ev => {
       renderDialog();
       const show = () => { const box = $('exioPick'); if (box && S.newp === n) box.innerHTML = exioPick(n); };
       try {
-        const d = await upload(`/api/import/upload?name=${encodeURIComponent(f.name)}&source=${source}`, f, p => { n.upload.p = p; show(); });
+        const d = await upload(`api/import/upload?name=${encodeURIComponent(f.name)}&source=${source}`, f, p => { n.upload.p = p; show(); });
         n.upload = { name: d.name, size: d.size, path: d.path, busy: false, source };
       } catch (e) { n.upload = null; throw e; } finally { show(); }
     }
@@ -1216,7 +1219,7 @@ document.addEventListener('change', ev => {
       let d = null;
       for (const f of files) {  // public and researcher workbooks, one after the other
         toast(t('Lese «{name}» … (einige Minuten)', { name: f.name }));
-        const r = await fetch(`/api/glam/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+        const r = await fetch(`api/glam/load?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
         d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
       }
@@ -1224,7 +1227,7 @@ document.addEventListener('change', ev => {
       toast(t('{n} GLAM-Methoden geschrieben, {k} Metallflüsse mit Faktoren nach Gewässertyp.', { n: nf(d.written.methods.length), k: nf(d.written.typed) }));
     }
     else if (el.id === 'pointsChk') {
-      S.st.regional = await api('/api/regional/points', { enabled: el.checked });
+      S.st.regional = await api('api/regional/points', { enabled: el.checked });
       resetErgebnis(); S.setupRes = null; await loadView(); render();
     }
     else if (el.id === 'layerFile') {
@@ -1232,7 +1235,7 @@ document.addEventListener('change', ev => {
       let d = null;
       for (const f of files) {  // the shapefile zip and the description workbook, one after the other
         toast(t('Lese «{name}» … (etwa eine halbe Minute)', { name: f.name }));
-        const r = await fetch(`/api/regional/layer?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+        const r = await fetch(`api/regional/layer?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
         d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
       }
@@ -1242,7 +1245,7 @@ document.addEventListener('change', ev => {
       resetErgebnis(); S.setupRes = null; await loadView(); render();
     }
     else if (el.id === 'invF') { S.invF = el.value; render(); }
-    else if (el.id === 'flowmapChk') { S.st.flowmap = await api('/api/flowmap', { enabled: el.checked }); await runCompare(); render(); }
+    else if (el.id === 'flowmapChk') { S.st.flowmap = await api('api/flowmap', { enabled: el.checked }); await runCompare(); render(); }
     else if ((el.id === 'pkUnit' || el.id === 'pkComp') && S.picker) { if ($('pkQ').value.trim()) $('pkForm').requestSubmit(); }
     else if (el.id === 'projSel') {
       const name = el.value;
@@ -1252,13 +1255,13 @@ document.addEventListener('change', ev => {
     else if (el.dataset.mf !== undefined && S.me?.data) {
       const r = S.me.data.rows[+el.dataset.mf], v = parseFloat(el.value);
       if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.'), null, true); render(); return; }
-      await methodChanged((await api('/api/methods/factor', { method: S.method, flow: r.flow, location: r.location, factor: v })).state);
+      await methodChanged((await api('api/methods/factor', { method: S.method, flow: r.flow, location: r.location, factor: v })).state);
     }
     else if (el.id === 'meMode' && S.me) { S.me.mode = el.value; }
     else if (el.id === 'meFile') {
       const f = el.files[0]; el.value = ''; if (!f) return;
       const q = new URLSearchParams({ method: JSON.stringify(S.method), mode: $('meMode')?.value || 'replace', name: f.name });
-      const r = await request(`/api/methods/import?${q}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+      const r = await request(`api/methods/import?${q}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
       S.me.report = d; await methodChanged(d.state);
@@ -1267,23 +1270,23 @@ document.addEventListener('change', ev => {
     else if (el.dataset.ex) {
       const v = parseFloat(el.value); if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.'), null, true); render(); return; }
       const a = currentSheet(); if (a) S.prevScore = { id: a.id, v: a.score };
-      await loadState(await api('/api/edit', { exchange: el.dataset.ex, amount: v }));
+      await loadState(await api('api/edit', { exchange: el.dataset.ex, amount: v }));
       await refreshSheet(); render();
     }
     else if (el.id === 'uncType') { S.uncType = el.value; render(); document.querySelector('#uncForm input')?.focus(); }
     else if (el.dataset.extype) {
-      await api('/api/models/exchange/update', { exchange: el.dataset.extype, kind: el.value }); await afterModelChange(); render();
+      await api('api/models/exchange/update', { exchange: el.dataset.extype, kind: el.value }); await afterModelChange(); render();
     }
     else if (el.dataset.prop) {
       const v = parseFloat(el.value); if (!isFinite(v)) { toast(t('Bitte eine Zahl eingeben.')); render(); return; }
-      await api('/api/models/property/set', { id: el.dataset.k, label: el.dataset.prop, amount: v }); S.allocCmp = null; await afterModelChange(); render();
+      await api('api/models/property/set', { id: el.dataset.k, label: el.dataset.prop, amount: v }); S.allocCmp = null; await afterModelChange(); render();
     }
     else if (el.dataset.pp) {
-      await api('/api/models/process/update', { id: el.dataset.k, fields: { [el.dataset.pp]: el.value } }); await afterModelChange(); render();
+      await api('api/models/process/update', { id: el.dataset.k, fields: { [el.dataset.pp]: el.value } }); await afterModelChange(); render();
     }
     else if (el.id === 'allocSel') {
       const a = currentSheet();
-      await api('/api/models/allocation', { id: a.allocation.process, strategy: el.value }); S.allocCmp = null; await afterModelChange(); render();
+      await api('api/models/allocation', { id: a.allocation.process, strategy: el.value }); S.allocCmp = null; await afterModelChange(); render();
     }
     else if ((el.id === 'plLat' || el.id === 'plLon') && S.place) {
       const lat = parseFloat($('plLat').value), lon = parseFloat($('plLon').value);
@@ -1293,14 +1296,14 @@ document.addEventListener('change', ev => {
     else if (el.id === 'mapSpread') { S.mapSpread = el.checked; render(); }
     else if (el.dataset.pf) {
       const a = currentSheet();
-      const r = await api('/api/models/process/update', { id: a.id, fields: { [el.dataset.pf]: el.value } }); await afterModelChange(); render();
+      const r = await api('api/models/process/update', { id: a.id, fields: { [el.dataset.pf]: el.value } }); await afterModelChange(); render();
       // a location in another country than the process's point: the point went with the old location
       if (r?.dropped_point) toast(t('Koordinaten entfernt: Der Punkt lag in {country}, nicht in {code}.', { country: r.dropped_point, code: el.value.trim() }), { act: 'undo', label: t('Rückgängig') });
     }
     else if (el.id === 'xlsxIn') {
       const f = el.files[0]; el.value = ''; if (!f) return;
       toast(t('Lese «{name}» …', { name: f.name }));
-      const r = await request('/api/models/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+      const r = await request('api/models/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
       await loadState(d.state); S.mdb = d.database; S.msel = null; S.mact = null; S.view = 'modell'; await loadView(); render();
@@ -1315,13 +1318,13 @@ document.addEventListener('change', ev => {
         : S.par.data.processes.find(p => p.id === key.activity).params;
       const p = list.find(x => x.name === key.name);
       const body = el.dataset.pv ? { ...key, value: el.value } : { ...key, name: el.value.trim(), old_name: key.name, value: p.formula ?? String(p.amount) };
-      try { const r = await api('/api/params/set', { ...body, view: S.mdb }); S.par.data = r.overview; await loadState(r.state); }
+      try { const r = await api('api/params/set', { ...body, view: S.mdb }); S.par.data = r.overview; await loadState(r.state); }
       finally { render(); }
     }
     else if (el.dataset.exf) {
       const a = currentSheet(); if (a) S.prevScore = { id: a.id, v: a.score };
       S.formulaFor = null;
-      try { await afterModelChange(await api('/api/models/exchange/formula', { exchange: el.dataset.exf, formula: el.value })); }
+      try { await afterModelChange(await api('api/models/exchange/formula', { exchange: el.dataset.exf, formula: el.value })); }
       finally { render(); }
     }
     else if (el.id === 'parDb') { S.mdb = el.value; S.msel = null; S.mact = null; S.par.adding = null; noteUse('db', S.mdb); await loadView(); render(); }
@@ -1333,7 +1336,7 @@ document.addEventListener('change', ev => {
     else if (el.id === 'cwFile') {
       const f = el.files[0]; el.value = ''; if (!f || !S.cw.res) return;
       const src = S.cw.res.rows[0]?.database || S.fu.database;
-      const r = await request(`/api/crosswalk/import?source_database=${encodeURIComponent(src)}&target_database=${encodeURIComponent(S.cw.database)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
+      const r = await request(`api/crosswalk/import?source_database=${encodeURIComponent(src)}&target_database=${encodeURIComponent(S.cw.database)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...langHeader() }, body: await f.arrayBuffer() });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : t('Der Import ist fehlgeschlagen.'));
       toast(t('{n} Zuordnungen aus «{name}» geladen.', { n: d.saved, name: f.name }));
@@ -1382,7 +1385,7 @@ document.addEventListener('change', ev => {
     else if (el.dataset.mp) { const k = el.dataset.mp; el.checked ? S.mpicker.sel.add(k) : S.mpicker.sel.delete(k); renderDialog(); }
     else if (el.dataset.np && S.newp) {
       S.newp[el.dataset.np] = el.type === 'checkbox' ? el.checked : el.value;
-      if (el.dataset.npGuess && el.value.trim()) Object.assign(S.newp, await api(`/api/ecoinvent/guess?path=${encodeURIComponent(el.value.trim())}`));
+      if (el.dataset.npGuess && el.value.trim()) Object.assign(S.newp, await api(`api/ecoinvent/guess?path=${encodeURIComponent(el.value.trim())}`));
       if (el.dataset.np === 'source' || el.dataset.npGuess || el.dataset.npRender) renderDialog();
     }
   });
@@ -1422,7 +1425,7 @@ guard(async () => { await resumeImport(); await loadState(); clearInterval(loadT
 async function pollExternal() {
   if (!S.st || S.busy || S.importing || document.hidden) return;
   let p;
-  try { p = await (await fetch('/api/poll', { headers: langHeader() })).json(); } catch (_) { return; }
+  try { p = await (await fetch('api/poll', { headers: langHeader() })).json(); } catch (_) { return; }
   if (typeof p.external !== 'number' || p.external === S.st.external) return;
   await loadState();
   resetErgebnis(); S.cw.targets = null;  // a database added from outside is offered under «Other database» too

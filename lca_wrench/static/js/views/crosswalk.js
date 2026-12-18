@@ -16,7 +16,7 @@ export async function loadCw() {
     c.targets = null;
   }
   if (!c.targets) {
-    c.targets = await api(`/api/crosswalk/targets?project=${encodeURIComponent(c.project)}`);
+    c.targets = await api(`api/crosswalk/targets?project=${encodeURIComponent(c.project)}`);
     const dbs = c.targets.databases.map(d => d.name);
     if (!dbs.includes(c.database)) c.database = dbs.find(n => /ecoinvent/i.test(n)) || dbs.find(n => n !== S.fu.database) || dbs[0] || null;
     if (c.method && !c.targets.methods.some(m => JSON.stringify(m) === c.method)) c.method = '';
@@ -232,7 +232,7 @@ export function tCw() {
     w.unsure_share > 0.0005 ? t('Unsichere Vorschläge: Datensätze mit {p} des Ergebnisses hier. Bitte prüfen.', { p: pct(w.unsure_share) }) : '',
   ].filter(Boolean);
   const pctDiff = w.a.score ? w.difference / Math.abs(w.a.score) : 0;
-  const exp = `/api/crosswalk/export?source_database=${encodeURIComponent(srcDb || '')}&target_database=${encodeURIComponent(w.b.database)}`;
+  const exp = `api/crosswalk/export?source_database=${encodeURIComponent(srcDb || '')}&target_database=${encodeURIComponent(w.b.database)}`;
   // a product of an own model can be moved to the other database, if that is in this project; so can background data
   // LCA Wrench added on top of another background (HESTIA on BAFU 2026), as a copy that is background data too
   const onTop = (S.st.background?.options || []).some(o => o.name === w.product.database && o.movable);
