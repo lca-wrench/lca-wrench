@@ -47,14 +47,19 @@ function workspaceCards() {
 function newProjectCard() {
   const tiles = me.templates.map((tp, i) => `<label class="tile"><input type="radio" name="tpl" value="${esc(tp.name)}" ${i === 0 ? 'checked' : ''}>
       <span>${icon('db')}<b>${esc(tp.name)}</b><span class="muted small">${esc(tp.databases.join(' · '))}</span></span></label>`).join('');
+  // administrators may create a team project here too; its members are then chosen on the admin page
+  const kinds = me.user.role !== 'admin' ? '' : `<div class="tiles" role="radiogroup" aria-label="${t('Kind of project')}">
+      <label class="tile"><input type="radio" name="kind" value="private" checked><span>${icon('user')}<b>${t('Private')}</b><span class="muted small">${t('Only you see it.')}</span></span></label>
+      <label class="tile"><input type="radio" name="kind" value="team"><span>${icon('team')}<b>${t('Team project')}</b><span class="muted small">${t('Shared with the members you choose next.')}</span></span></label></div>`;
   return `<form class="card" id="newForm">
-    <div class="cardhead">${icon('plus', 'acc')}<h2>${t('New private project')}</h2></div>
+    <div class="cardhead">${icon('plus', 'acc')}<h2>${me.user.role === 'admin' ? t('New project') : t('New private project')}</h2></div>
+    ${kinds}
     <p class="muted small">${me.templates.length ? t('A copy of a background project installed on the server. Your models go into your copy; the original stays as it is.') : t('No background project is installed on this server yet. Ask your administrator (see SERVER.md), or create an empty project.')}</p>
     <div class="tiles" role="radiogroup" aria-label="${t('Background')}">${tiles}
       <label class="tile"><input type="radio" name="tpl" value="" ${me.templates.length ? '' : 'checked'}>
         <span>${icon('plus')}<b>${t('Empty project')}</b><span class="muted small">${t('Without background data')}</span></span></label></div>
     <div class="row"><label>${t('Name of the new project')}<input id="tplName" required maxlength="100" placeholder="${t('e.g. Bicycle frame 2027')}"></label>
-      <button class="btn primary" type="submit">${t('Create and open')}</button></div>
+      <button class="btn primary" type="submit" id="newBtn">${t('Create and open')}</button></div>
     <p class="err" id="newErr" role="alert"></p>
   </form>`;
 }
@@ -91,11 +96,21 @@ function render() {
         </section>
       </aside>
     </div>`;
+  document.querySelectorAll('input[name="kind"]').forEach(r => r.onchange = () => {
+    $('newBtn').textContent = r.value === 'team' && r.checked ? t('Create and choose members') : t('Create and open');
+  });
   $('newForm').onsubmit = async e => {
     e.preventDefault(); $('newErr').textContent = '';
     const btn = e.submitter, label = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = t('Copying … (large databases take a minute)'); }
     const tpl = document.querySelector('input[name="tpl"]:checked')?.value || '';
-    try { await api('/w/me/api/server/from-template', { template: tpl, name: $('tplName').value.trim() }); location.href = '/w/me/'; }
+    const team = document.querySelector('input[name="kind"]:checked')?.value === 'team';
+    try {
+      if (team) {  // the team, with its creator as editor; then the admin page at that team, to add the members
+        const tm = await api('/gw/api/admin/team', { name: $('tplName').value.trim(), template: tpl });
+        await api('/gw/api/admin/team/member', { team: tm.id, user: me.user.id, role: 'editor' });
+        location.href = `/admin#team-${tm.id}`;
+      } else { await api('/w/me/api/server/from-template', { template: tpl, name: $('tplName').value.trim() }); location.href = '/w/me/'; }
+    }
     catch (err) { $('newErr').textContent = err.message; if (btn) { btn.disabled = false; btn.textContent = label; } }
   };
   wirePassword();
