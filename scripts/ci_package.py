@@ -195,6 +195,33 @@ def stop(folder: Path, port: int) -> None:
     sys.exit(f"Port {port} still answers after stopping.")
 
 
+# ---------- another Brightway folder ----------
+
+def change_folder(port: int) -> None:
+    """To a new Brightway folder and back, as on Start: the installed app starts again by itself (folder.py)."""
+    url = f"http://127.0.0.1:{port}"
+    first = _get(f"{url}/api/folder")
+    with tempfile.TemporaryDirectory(prefix="lca-wrench-folder-", ignore_cleanup_errors=True) as new:
+        for path, create in ((new, True), (first["path"], False)):
+            answer, t = _post(f"{url}/api/folder", {"path": path, "create": create}), time.time()
+            while True:
+                try:
+                    now = _get(f"{url}/api/folder", timeout=5)
+                    if now["boot"] != answer["boot"]:
+                        break
+                except (urllib.error.URLError, OSError, ValueError):
+                    pass
+                if time.time() - t > 180:
+                    sys.exit(f"The app did not start again in {path}.")
+                time.sleep(0.5)
+            if now["path"] != answer["path"] or now["missing"]:
+                sys.exit(f"The app started again in {now}, not in {answer['path']}.")
+            names = [p["name"] for p in _get(f"{url}/api/state", timeout=600)["projects"]]
+            log(f"started again in {now['path']} after {time.time() - t:.0f} s, projects: {', '.join(names)}")
+            if create and names != ["default"]:
+                sys.exit("The new folder shows projects of the other one.")
+
+
 # ---------- reference result ----------
 
 def reference(port: int, project: str) -> None:
@@ -243,6 +270,8 @@ def main() -> None:
         a.add_argument("--port", type=int, default=8787)
         if name == "start":
             a.add_argument("--wait", type=float, default=600, help="seconds until it must answer")
+    a = sub.add_parser("change-folder")
+    a.add_argument("--port", type=int, default=8787)
     a = sub.add_parser("reference")
     a.add_argument("--port", type=int, default=8787)
     a.add_argument("--project", default="bafu-2025")
@@ -259,6 +288,8 @@ def main() -> None:
         start(args.folder, args.port, args.wait)
     elif args.cmd == "stop":
         stop(args.folder, args.port)
+    elif args.cmd == "change-folder":
+        change_folder(args.port)
     else:
         reference(args.port, args.project)
 

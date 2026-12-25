@@ -52,6 +52,9 @@ original. Everything can be changed in the copy, the original stays as it is.
 - Projects from the Activity Browser 3 can also be opened directly. Databases not made in LCA Wrench are protected
   there: view and calculate yes, change only in a test copy.
 - Do not have the Activity Browser and LCA Wrench open with the same project at the same time.
+Projects in another folder, e.g. on an external drive: "Choose another folder ..." on the start page, under the
+current project. To take your projects there, close LCA Wrench and copy the whole folder "Brightway3" to the
+drive first. The drive has to stay connected while LCA Wrench works on it.
 
 If something goes wrong: send the file "lca-wrench.log" from this folder (and "installation-log.txt" if the
 installation failed). They hold the errors and the version of LCA Wrench.
@@ -97,5 +100,6 @@ Meldet ./install.sh, der Ordner sei unvollständig, Schritt 2 nochmals machen. A
 leeren Ordner geht: LCA Wrench findet die Projekte wieder, denn sie liegen nicht in seinem Ordner.
 
 Daten, eigene Projekte, Fehler und Entfernen: wie oben im englischen Teil. Brightway-Projekte liegen in
-~/.local/share/Brightway3. Wenn etwas nicht klappt: «lca-wrench.log» (und bei einer misslungenen Installation
+~/.local/share/Brightway3, oder im Ordner, der auf der Startseite gewählt ist («Anderen Ordner wählen …»).
+Wenn etwas nicht klappt: «lca-wrench.log» (und bei einer misslungenen Installation
 «installation-log.txt») aus diesem Ordner schicken.

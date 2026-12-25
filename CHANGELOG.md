@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Brightway folder**: Start shows which folder the projects come from, and "Choose another folder …" works in
+  another one, e.g. on an external drive (before, only with the environment variable `BRIGHTWAY2_DIR`). The dialog
+  lists the folders used before, looks through this computer's folders and drives, marks those with Brightway projects
+  and can make a new, empty one. LCA Wrench then starts again by itself in that folder and remembers it. When the drive
+  is not connected, Start says so and nothing is made in its place; before, LCA Wrench did not start with a
+  `BRIGHTWAY2_DIR` that was not there.
+
 ## 0.2.0
 
 Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are part of this release.

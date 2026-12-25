@@ -19,7 +19,8 @@ On `ubuntu-latest`, `windows-latest` and `macos-latest`:
 4. **Known result**: the app is started with the package's own start script, and through its HTTP API
    1 kWh "Electricity, low voltage, at grid" (CH), climate change, must give **0.0142065 kg CO2-eq** as stored and
    **0.0970550 kg CO2-eq** with completed factors (relative tolerance 1e-5; the same values as
-   `tests/test_completion.py` and [validation.md](validation.md)).
+   `tests/test_completion.py` and [validation.md](validation.md)). Before that it changes to a new Brightway folder and
+   back, as on Start: the app starts again by itself each time (on Windows through a loop in the start script).
 5. **Lint and all tests** (`ruff`, `pytest`) on the packages of that installation, the browser tests in Chromium.
    On macOS the browser tests run a second time in **WebKit**, the engine of Safari. The test tools come from
    `requirements-dev.txt`, with ruff pinned (0.17.7): a new ruff release cannot fail Lint on unchanged code.

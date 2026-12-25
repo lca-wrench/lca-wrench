@@ -157,8 +157,15 @@ Options: `python -m lca_wrench --port 8790 --no-browser`. On macOS `./start.sh` 
 
 ### Projects
 
-The app shows all Brightway projects in the default Brightway folder (`~/Library/Application Support/Brightway3` on
-macOS). A project with ecoinvent can be selected at the top; its databases stay unchanged. At start the app opens the
+The app shows all projects in Brightway's standard folder (`~/Library/Application Support/Brightway3` on macOS) or in
+the folder chosen on Start, e.g. on an external drive ([features.md](features.md#start-the-brightway-folder)). The
+choice is in `settings.json` in `~/Library/Application Support/LCA Wrench` (macOS), `%LOCALAPPDATA%\LCA Wrench`
+(Windows) or `~/.config/LCA Wrench` (Linux; another file with `LCA_WRENCH_SETTINGS=<file>`). The environment variable
+`BRIGHTWAY2_DIR=<folder>`, which Brightway reads itself, still works. If both are there, the choice made on Start
+counts, unless `BRIGHTWAY2_DIR` has changed since: then the variable does, so that a script can start LCA Wrench in a
+folder of its own. `setup_daten.py` and `lca_wrench.repair` work in the same folder as the app.
+
+A project with ecoinvent can be selected at the top; its databases stay unchanged. At start the app opens the
 project last chosen in the app, otherwise `bafu-2025`, otherwise `bafu-2026`, otherwise none: then the start page shows
 the project selection. With `LCA_WRENCH_PROJECT=<name>` it starts directly in a given project. Without a BAFU project
 only the example model and the two derived methods are missing.
