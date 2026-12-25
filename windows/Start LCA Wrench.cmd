@@ -35,7 +35,11 @@ set "PYTHONUTF8=1"
 set "LCA_WRENCH_LOG=%CD%\lca-wrench.log"
 rem opens the browser once the server answers (a fixed wait was too short on slow PCs: "cannot reach this page")
 start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for ($i = 0; $i -lt 240; $i++) { try { $c = New-Object Net.Sockets.TcpClient('127.0.0.1', %PORT%); $c.Close(); break } catch { Start-Sleep -Milliseconds 500 } }; Start-Process '%URL%'"
+rem exit code 75: another Brightway folder was chosen in the app, start again with it (lca_wrench/folder.py)
+set "LCA_WRENCH_SUPERVISED=1"
+:serve
 ".venv\Scripts\python.exe" -m uvicorn lca_wrench.api:app --host 127.0.0.1 --port %PORT% --log-level warning
+if %ERRORLEVEL% equ 75 goto serve
 echo.
 echo %NAME% has stopped.
 pause

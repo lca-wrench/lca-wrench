@@ -366,6 +366,36 @@ a factor per flow and category (chosen at the top of the window); and the calcul
 (Calculate, then Result). Compare puts products from several projects side by side. Each view in the diagram opens on a
 click.
 
+## Start: the Brightway folder
+
+Brightway keeps all projects of a user in one folder. Start shows which one, and **Choose another folder …** changes
+it, for example to a folder on an external drive:
+
+- **Other folders** lists the folders used before and Brightway's standard folder, with their number of projects.
+- **Look for a folder** goes through the folders of this computer and its drives, or to a path typed in. A Brightway
+  folder is the one that holds the file `projects.db` (usually named `Brightway3`); it is marked in the list.
+- **Make a new Brightway folder here** makes an empty one for new projects: in the folder itself when it is empty,
+  else as `Brightway3` in it.
+
+LCA Wrench checks the folder first (its list of projects can be read, it can be written to, Brightway opens it), then
+starts again by itself and loads the page anew, which takes a few seconds. It opens the project used last in that
+folder and stays with the folder at the next starts. Not while an import, a download or a Monte Carlo run is under way.
+
+Only the folder changes; nothing is copied or moved. To take existing projects to a drive, close LCA Wrench and the
+Activity Browser, copy the **whole** folder `Brightway3` there (not single projects: they are listed in its
+`projects.db`), then choose the copy. The two folders are independent from then on, even where projects have the same
+name. What LCA Wrench keeps itself (own models' history, working copies, loaded method data) is in the Brightway folder
+and goes along; the list in Compare is emptied when the folder changes, as it belongs to the projects of the other one.
+
+A drive has to stay connected while LCA Wrench works on it. Before ejecting it, choose another folder or close LCA
+Wrench. If the folder is not there, at the start or later, Start says so and offers to try again or to choose another
+one; until then no project opens, and nothing is made in its place. Drives in the Windows format NTFS are read-only on
+a Mac, and Brightway has to write even to read a project; exFAT works on both. On a slow drive (a hard
+disk, the network) opening a project takes longer.
+
+The choice is kept per user, outside the Brightway folders ([install.md](install.md#projects)); the Activity Browser and
+other programs do not see it. Tested in `tests/test_folder.py` and in the browser.
+
 ## Start: the databases and methods used last
 
 With many databases and methods, Start stays short. "Current project" lists the five databases used last, "Impact

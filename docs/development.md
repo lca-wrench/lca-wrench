@@ -52,6 +52,8 @@ texts (`LCA_WRENCH_LANG=de`).
   original unchanged, foreign databases protected, undo against changes from outside, start without a project,
   Activity Browser 2 projects).
 - `tests/test_i18n.py`: every text has an English version with the same placeholders; no unused UI entry remains.
+- `tests/test_folder.py`, `tests/test_browser_folder.py`: the Brightway folder chosen on Start, with servers of their own
+  on empty folders that start again; no data needed.
 - `tests/test_climate_time.py`: climate over time against a model followed by hand, bw2calc and dynamic_characterization;
   timing in the data sheet, undo, Excel and the API.
 - Further files cover imports (`ecoinvent_mini.py`, `fake_premise/`), backgrounds (premise, EXIOBASE, REX), BAFU
@@ -109,6 +111,7 @@ lca_wrench/exiobase.py   EXIOBASE import (bw2io), run as a separate process
 lca_wrench/rex.py        REX (resolved EXIOBASE) import: footprints, main inputs, run as a separate process
 lca_wrench/repair.py     Rebuilding an empty or broken databases.json
 lca_wrench/registry.py   lca-wrench.json (reads an older werkbank.json)
+lca_wrench/folder.py     Which Brightway folder to work in (imported before bw2data), and starting again in another
 lca_wrench/i18n.py       Language of the server messages (English/German)
 lca_wrench/api.py        FastAPI, only 127.0.0.1, language per request, versioned UI paths
 lca_wrench/data/         Flow mapping, EXIOBASE sectors, GDP by country, single-score factors, REX labels (README each)

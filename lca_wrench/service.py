@@ -37,7 +37,7 @@ from bw2data.project import ProjectDataset
 from bw2data.serialization import JsonWrapper
 from bw_processing import safe_filename
 
-from . import (analysis, backgrounds, bafu2026, beispiel, climate_time, completion, engine, factor_files, flowmap,
+from . import (analysis, backgrounds, bafu2026, beispiel, climate_time, completion, engine, factor_files, flowmap, folder,
                functional, geocode, glam, i18n, method_editor, models, montecarlo, overview, regional, regions, registry,
                repair, setups, spatial, unit_tables)
 from .analysis import short_unit
@@ -102,13 +102,14 @@ def _project_list(reg: dict) -> list[dict]:
 
 
 def state() -> dict:
-    reg = registry.load()
-    base = {"project": None, "projects": _project_list(reg), "is_copy": False, "is_testcopy": False, "original": None,
+    gone = folder.gone()  # the Brightway folder is not there (external drive): nothing to list, Start says so
+    reg = {} if gone else registry.load()
+    base = {"folder": folder.info(), "project": None, "projects": [] if gone else _project_list(reg), "is_copy": False, "is_testcopy": False, "original": None,
             "changes": [], "databases": [], "methods": [], "default_method": None, "profile_family": None, "examples": [],
             "setups": [], "journal": [], "model_errors": [], "example_available": False, "external": EXTERNAL["count"],
             "load_error": None,
-            "bafu2026_import": bafu2026.available() and bafu2026.PROJECT not in bd.projects}
-    if not project_open():
+            "bafu2026_import": not gone and bafu2026.available() and bafu2026.PROJECT not in bd.projects}
+    if gone or not project_open():
         return base
     cur = bd.projects.current
     try:
@@ -318,6 +319,19 @@ def release_files() -> None:
     request threads keep its file open, and on Windows the project cannot be deleted meanwhile (by LCA Wrench or by
     another program). About 0.1 s."""
     gc.collect()
+
+
+def busy() -> str | None:
+    """What runs in the background and would be lost with the server: an import, a download, a Monte Carlo run."""
+    from . import imports, opendata  # (they import service)
+
+    if imports.running():
+        return _("Es läuft ein Import. Bitte warten, bis er fertig ist.")
+    if (opendata.status() or {}).get("state") == "läuft":
+        return _("Es läuft ein Download. Bitte warten, bis er fertig ist.")
+    if any(j.state == "läuft" for j in list(montecarlo.JOBS.values())):
+        return _("Es läuft eine Monte-Carlo-Rechnung. Bitte warten, bis sie fertig ist.")
+    return None
 
 
 def pick_start_project(preferred: str | None = None) -> str | None:
@@ -1558,4 +1572,5 @@ def sync_external() -> bool:
 
 
 def poll() -> dict:
-    return {"external": EXTERNAL["count"], "what": EXTERNAL["what"]}
+    at = folder.info()
+    return {"external": EXTERNAL["count"], "what": EXTERNAL["what"], "folder": at["path"], "missing": at["missing"]}

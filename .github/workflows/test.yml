@@ -94,6 +94,7 @@ jobs:
         timeout-minutes: 15
         run: |
           python scripts/ci_package.py start "$APP"
+          python scripts/ci_package.py change-folder
           python scripts/ci_package.py reference
           python scripts/ci_package.py stop "$APP"
 

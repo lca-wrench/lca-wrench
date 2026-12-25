@@ -15,10 +15,12 @@ Only touches the projects named here, never other projects.
 
 import sys
 
-import bw2data as bd
-from bw2io import remote
-
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
+from lca_wrench import folder  # noqa: E402  (before bw2data: the Brightway folder chosen in the app)
+
+import bw2data as bd  # noqa: E402
+from bw2io import remote  # noqa: E402
+
 from lca_wrench import bafu2026  # noqa: E402
 from lca_wrench.service import CLIMATE_METHOD, PROFILE_FAMILY, UBP_TOTAL_METHOD  # noqa: E402
 
@@ -27,6 +29,8 @@ TEMPLATE = "BAFU-2025-v2"
 
 
 def main() -> None:
+    if folder.MISSING:
+        sys.exit(folder.gone_text())
     if PROJECT not in bd.projects:
         print(f"Downloading the template {TEMPLATE} (about 62 MB) ...")
         remote.install_project(TEMPLATE, PROJECT)

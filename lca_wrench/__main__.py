@@ -41,7 +41,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"LCA Wrench {__version__} starts on {url}")
     print("The first build takes a few seconds. Stop with Ctrl+C.")
-    if not args.no_browser:
+    # started again for another Brightway folder (folder.restart): the page is open already
+    if not args.no_browser and not os.environ.get("LCA_WRENCH_RESTARTED"):
         def _open() -> None:
             import time
 

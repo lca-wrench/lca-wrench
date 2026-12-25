@@ -208,6 +208,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--write", action="store_true", help="write the rebuilt list (otherwise only show it)")
     ap.add_argument("--drop", action="append", default=[], help="remove this database (repeatable)")
     a = ap.parse_args(argv)
+    from . import folder  # before bw2data: the Brightway folder chosen in the app
+
+    if folder.MISSING:
+        raise SystemExit(folder.gone_text())
     rebuild(a.project, write=a.write, drop=tuple(a.drop))
     return 0
 

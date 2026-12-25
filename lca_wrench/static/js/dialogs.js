@@ -3,6 +3,7 @@
 import { S, $, api, esc, mKey, methodLabel, familyLabel, familySections, RES_SYMBOL, resolutionText, ensureResolution, isModelDb, spellingNote, unitGroups, compartments, nf, nMethods, t } from './core.js';
 import { locList } from './views/daten.js';
 import { placeHtml, mountPlace } from './place.js';
+import { folderHtml } from './folder.js';
 
 let onPick = null;
 let onChoose = null;
@@ -91,8 +92,15 @@ export function openLcia(cat) {
   renderDialog(); showDlg();
 }
 
+// the Brightway folder (folder.js): data from /api/folder/overview, `at` the folder looked at, `busy` while changing it
+export function openFolder(f) {
+  S.folder = { data: null, at: null, busy: null, error: null, ...f };
+  S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = S.odata = S.lcia = null;
+  renderDialog(); showDlg();
+}
+
 function showDlg() { const d = $('dlg'); if (!d.open) d.showModal(); }
-export function closeDialog() { const d = $('dlg'); if (d.open) d.close(); d.removeAttribute('role'); S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = S.odata = S.lcia = null; onPick = onChoose = onConfirm = onAlt = null; }
+export function closeDialog() { const d = $('dlg'); if (d.open) d.close(); d.removeAttribute('role'); S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = S.odata = S.lcia = S.folder = null; onPick = onChoose = onConfirm = onAlt = null; }
 
 export function renderDialog() {
   const body = $('dlgBody');
@@ -104,6 +112,7 @@ export function renderDialog() {
   else if (S.place) { body.innerHTML = placeHtml(); mountPlace(); }
   else if (S.odata) body.innerHTML = opendataHtml();
   else if (S.lcia) body.innerHTML = lciaHtml();
+  else if (S.folder) body.innerHTML = `<div class="dlghead"><h2>${t('Brightway-Ordner')}</h2>${S.folder.busy ? '' : closeBtn()}</div>${folderHtml()}`;
   // screen readers announce the dialog by its heading and, for a question, its text
   const d = $('dlg'), h = body.querySelector('h2'), p = body.querySelector('.dlgtext');
   if (h) { h.id = 'dlgTitle'; d.setAttribute('aria-labelledby', 'dlgTitle'); } else d.removeAttribute('aria-labelledby');

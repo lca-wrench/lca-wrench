@@ -41,6 +41,36 @@ EN = {
     # api
     "Nur lokal erreichbar.": "Only reachable from this computer.",
     "Nicht gefunden.": "Not found.",
+    # Brightway folder (folder.py)
+    "Der Brightway-Ordner «{path}» ist nicht erreichbar. Ist die Festplatte verbunden?":
+        "The Brightway folder “{path}” cannot be reached. Is the drive connected?",
+    "Bitte den ganzen Pfad des Ordners angeben, z.B. {example}.": "Please give the full path of the folder, e.g. {example}.",
+    "LCA Wrench darf den Ordner «{path}» nicht lesen.": "LCA Wrench may not read the folder “{path}”.",
+    "Den Ordner «{path}» gibt es nicht. Ist die Festplatte verbunden?":
+        "The folder “{path}” does not exist. Is the drive connected?",
+    "«{name}» ist ein einzelnes Projekt. Wähle den Ordner darüber: {path}":
+        "“{name}” is a single project. Choose the folder above it: {path}",
+    "Die Projekte liegen eine Ebene tiefer. Wähle diesen Ordner: {path}":
+        "The projects are one level further down. Choose this folder: {path}",
+    "In «{path}» liegt kein Brightway-Ordner: Die Datei projects.db fehlt. Beim Kopieren gehört der ganze Ordner "
+    "«Brightway3» dazu, nicht nur einzelne Projekte.":
+        "“{path}” is not a Brightway folder: the file projects.db is missing. When copying, take the whole folder "
+        "“Brightway3”, not only single projects.",
+    "Die Projektliste in «{path}» (projects.db) lässt sich nicht lesen.":
+        "The list of projects in “{path}” (projects.db) cannot be read.",
+    "In «{path}» kann LCA Wrench nicht schreiben. Brightway braucht das auch zum Lesen von Projekten. Festplatten im "
+    "Windows-Format NTFS sind auf dem Mac schreibgeschützt.":
+        "LCA Wrench cannot write to “{path}”. Brightway needs to, even to read projects. Drives in the Windows format "
+        "NTFS are read-only on a Mac.",
+    "In «{path}» liegen schon Brightway-Projekte.": "“{path}” already holds Brightway projects.",
+    "«{path}» gibt es schon.": "“{path}” already exists.",
+    "Brightway kann den Ordner «{path}» nicht öffnen: {error}": "Brightway cannot open the folder “{path}”: {error}",
+    "Auf diesem Server ist der Brightway-Ordner fest.": "On this server the Brightway folder is fixed.",
+    "LCA Wrench wechselt den Ordner schon.": "LCA Wrench is already changing the folder.",
+    "LCA Wrench arbeitet schon in diesem Ordner.": "LCA Wrench already works in this folder.",
+    "Es läuft ein Download. Bitte warten, bis er fertig ist.": "A download is running. Please wait until it has finished.",
+    "Es läuft eine Monte-Carlo-Rechnung. Bitte warten, bis sie fertig ist.":
+        "A Monte Carlo run is under way. Please wait until it has finished.",
     "Diese Wirkungsmethode gibt es in diesem Projekt nicht.": "This impact assessment method does not exist in this project.",
     # example
     "Das Beispiel braucht die Datenbank BAFU-2025-v2 in diesem Projekt.": "The example needs the database BAFU-2025-v2 in this project.",

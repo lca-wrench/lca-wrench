@@ -62,6 +62,9 @@ and needs about as much disk space as the project.
   protected there: view and calculate yes, change only in a test copy. If the project was made with an older
   Brightway version, LCA Wrench asks first: Brightway rebuilds its calculation data when it is first opened.
 - Do not have the Activity Browser and LCA Wrench open with the same project at the same time.
+Projects in another folder, e.g. on an external drive: "Choose another folder ..." on the start page, under the
+current project. To take your projects there, close LCA Wrench and copy the whole folder "Brightway3" to the
+drive first. The drive has to stay connected while LCA Wrench works on it.
 
 If something goes wrong: send the file "lca-wrench.log" (or "installation-log.txt") from this folder.
 It holds the errors and the version of LCA Wrench.
@@ -137,6 +140,10 @@ das einige Minuten und braucht etwa so viel Speicherplatz wie das Projekt.
   Wurde das Projekt mit einer älteren Brightway-Version angelegt, fragt LCA Wrench vorher: Brightway baut
   beim ersten Öffnen seine Rechendaten neu auf.
 - Activity Browser und LCA Wrench nicht gleichzeitig mit demselben Projekt offen haben.
+Projekte in einem anderen Ordner, z.B. auf einer externen Festplatte: «Anderen Ordner wählen …» auf der
+Startseite, unter dem aktuellen Projekt. Um die Projekte dorthin mitzunehmen, zuerst LCA Wrench schliessen und
+den ganzen Ordner «Brightway3» auf die Festplatte kopieren. Sie muss verbunden bleiben, solange LCA Wrench
+darauf arbeitet.
 
 Wenn etwas nicht klappt: die Datei «lca-wrench.log» (oder «installation-log.txt») in diesem Ordner schicken.
 Darin stehen die Fehler und die Version von LCA Wrench.

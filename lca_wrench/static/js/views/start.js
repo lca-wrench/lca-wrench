@@ -1,6 +1,7 @@
 // Start: project overview and entry points.
 'use strict';
 import { S, esc, nf, icon, views, lastUse, recentFirst, mKey, methodInfo, methodLabel, familyLabel, t } from '../core.js';
+import { folderLine, folderGone } from '../folder.js';
 
 const role = r => ({ background: t('Hintergrunddaten'), model: t('Eigene Modelle'), biosphere: t('Stoffflüsse'), empty: t('Leer') })[r];
 // a long list on Start: the five used last, the others behind a button (S.more, per list)
@@ -40,11 +41,12 @@ function vChoose() {
   const err = st.load_error ? `<div class="warnbox"><b>${t('Das Projekt «{name}» lässt sich nicht laden.', { name: esc(st.project) })}</b><span>${esc(st.load_error)}</span><span>${t('Wähle ein anderes Projekt. Der Fehler steht auch in der Datei lca-wrench.log im Ordner von LCA Wrench.')}</span></div>` : '';
   return `${err}<section class="card" style="display:flex;flex-direction:column;gap:12px;max-width:820px">
     <h2>${t('Welches Projekt?')}</h2>
-    <p class="muted">${t('LCA Wrench zeigt alle Brightway-Projekte dieses Rechners. Zum Ausprobieren mit eigenen Daten empfohlen: eine <b>Testkopie</b>. Darin lässt sich alles ändern, das Original bleibt wie es ist. Schliesse vorher den Activity Browser.')}</p>
+    <p class="muted">${t('LCA Wrench zeigt alle Projekte im Brightway-Ordner. Zum Ausprobieren mit eigenen Daten empfohlen: eine <b>Testkopie</b>. Darin lässt sich alles ändern, das Original bleibt wie es ist. Schliesse vorher den Activity Browser.')}</p>
     ${st.projects.length ? `<div class="reslist">${st.projects.map(p => `<div class="row" style="justify-content:space-between;gap:8px">
       <span>${esc(p.name)}${tag(p) ? ` <span class="muted">· ${tag(p)}</span>` : ''}</span>
       <span class="row" style="gap:6px">${p.legacy || p.name === st.project ? '' : `<button class="btn small" data-act="open-project" data-k="${esc(p.name)}">${t('Öffnen')}</button>`}<button class="btn small primary" data-act="copy-project" data-k="${esc(p.name)}">${t('Testkopie anlegen')}</button></span></div>`).join('')}</div>`
-    : `<p class="empty">${t('Auf diesem Rechner gibt es noch kein Brightway-Projekt.')}</p>`}
+    : `<p class="empty">${t('In diesem Brightway-Ordner gibt es noch kein Projekt.')}</p>`}
+    ${folderLine()}
   </section>${newProjects()}`;
 }
 
@@ -176,6 +178,7 @@ function structureCard(st) {
 
 export function vStart() {
   const st = S.st;
+  if (st.folder?.missing) return folderGone();
   if (!st.project || st.load_error) return vChoose();
   const hasModels = st.databases.some(d => d.role === 'model');
   // a machine with only Activity Browser 2 projects: LCA Wrench starts in an empty project and offers copies
@@ -207,6 +210,7 @@ export function vStart() {
         <tr><td>${t('Wirkungsmethoden')}</td><td class="num" style="text-align:right">${nf(st.methods.length)}</td></tr>
         <tr><td>${t('Gespeicherte Rechnungen')}</td><td class="num" style="text-align:right">${st.setups.length}</td></tr>
       </tbody></table>
+      ${folderLine()}
     </div>
     ${newProjects()}
   </section>${structureCard(st)}${backgroundCard()}${methodsCard()}`;

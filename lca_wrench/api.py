@@ -8,17 +8,21 @@ or Sec-Fetch-Site), which could otherwise trigger simple POSTs such as a copy.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import os
 import re
+import signal
 import threading
 import uuid
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlsplit
+
+from . import folder  # before bw2data: it says which Brightway folder to work in
 
 import bw2data as bd
 from bw2data.backends.schema import ExchangeDataset
@@ -52,6 +56,9 @@ log = logging.getLogger("lca_wrench")
 
 def _warm_up():
     """Open the start project and build the matrix cache so the first click is fast."""
+    if folder.gone():
+        log.warning("Start without a Brightway folder: %s is not there", folder.current())
+        return  # Start says so, and offers another
     with s.LOCK:
         version = Path(__file__).parent.parent / "VERSION"
         log.info("Start, version %s, Brightway folder %s, bw2data %s, bw2calc %s",
@@ -75,6 +82,8 @@ def _warm_up():
 async def lifespan(_app):
     threading.Thread(target=_warm_up, daemon=True).start()
     yield
+    if folder.RESTART:  # another Brightway folder was chosen (post_folder): the port is free, no request is running
+        folder.restart()
 
 
 app = FastAPI(title="LCA Wrench", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -124,6 +133,10 @@ _WITHOUT_PROJECT = {s.state, s.poll, s.set_project, s.copy_project_files, s.copy
 
 def run(fn, *args, **kwargs):
     with s.LOCK:
+        if folder.gone():  # e.g. on an external drive that is not connected: only the state, which says so
+            if fn in (s.state, s.poll):
+                return fn(*args, **kwargs)
+            raise HTTPException(409, folder.gone_text())
         try:
             s.sync_external()
             if fn not in _WITHOUT_PROJECT and not s.project_open():
@@ -446,6 +459,54 @@ def post_project_copy_older(body: ProjectIn):
 def post_project_new(body: ProjectIn):
     """A new, empty project, then opened."""
     return {"project": run(imports.create_project, body.name), "state": run(s.state)}
+
+
+# ---------- the Brightway folder (folder.py) ----------
+
+class FolderIn(BaseModel):
+    path: str = Field(max_length=4096)
+    create: bool = False  # make a new, empty Brightway folder there
+
+
+@app.get("/api/folder")
+def get_folder():
+    """The folder in use. No lock: the page asks for it until the server has started again."""
+    return folder.info()
+
+
+@app.get("/api/folder/overview")
+def get_folder_overview():
+    _folder_changeable()
+    return folder.overview()
+
+
+@app.post("/api/folder/list")
+def post_folder_list(body: FolderIn):
+    """The folders in a folder of this computer: a web page cannot name the path of a folder chosen in the browser."""
+    _folder_changeable()
+    try:
+        return folder.listing(body.path)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/folder")
+async def post_folder(body: FolderIn):
+    """Work in another Brightway folder: check it, keep the choice, then start the server again."""
+    _folder_changeable()
+    try:
+        path = await run_in_threadpool(folder.choose, body.path, body.create, s.busy)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    # after this answer: uvicorn shuts down as with Ctrl+C (requests under way are finished), then lifespan restarts it
+    folder.RESTART = True
+    asyncio.get_running_loop().call_later(0.2, signal.raise_signal, signal.SIGINT)
+    return {"path": path, "boot": folder.BOOT}
+
+
+def _folder_changeable() -> None:
+    if folder.FIXED:
+        raise HTTPException(403, _("Auf diesem Server ist der Brightway-Ordner fest."))
 
 
 # ---------- importing data: BAFU 2026, ecoinvent (background jobs) ----------

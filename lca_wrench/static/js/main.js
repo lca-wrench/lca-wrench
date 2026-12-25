@@ -14,7 +14,7 @@ import { vVergleich } from './views/vergleich.js';
 import { vParameter } from './views/parameter.js';
 import { vMethode, loadMethode, ME_LIMIT } from './views/methode.js';
 import { mcSignature } from './views/unsicherheit.js';
-import { rexYear, openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData, openLcia, exioPick, uploadFits } from './dialogs.js';
+import { rexYear, openFolder, openPicker, openMethodPicker, openChooser, openConfirm, openInfo, confirmed, confirmedAlt, picked, chosen, methodsApplied, closeDialog, renderDialog, refreshPicker, openNewProject, openPlacePicker, openOpenData, openLcia, exioPick, uploadFits } from './dialogs.js';
 import { setPoint, zoom as placeZoom, search as placeSearch, pickResult, allowOnline } from './place.js';
 import { startTour, shouldAutoStart, positionTour, tourKey } from './tour.js';
 
@@ -30,6 +30,23 @@ async function copyProject(name) {
   await loadState(r.state);
   await afterProjectChange();
   toast(t('Kopie «{name}» angelegt und geöffnet. Das Original ist unverändert.', { name: r.project }));
+}
+// Work in another Brightway folder: the server checks it and starts again with it, then the page loads anew
+async function useFolder(path, create = false) {
+  const { data = null, at = null } = S.folder || {};
+  openFolder({ data, at, busy: t('Der Ordner wird geprüft …') });
+  let boot;
+  try { boot = (await api('/api/folder', { path, create })).boot; } catch (e) {
+    openFolder({ data: data || await api('/api/folder/overview'), at, error: e.message });
+    return;
+  }
+  openFolder({ busy: t('LCA Wrench startet neu mit diesem Ordner. Das dauert einige Sekunden …') });
+  for (let i = 0; i < 240; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    let now; try { now = await (await fetch('/api/folder', { headers: langHeader(), cache: 'no-store' })).json(); } catch (_) { continue; }
+    if (now.boot && now.boot !== boot) { location.reload(); return; }
+  }
+  openFolder({ error: t('LCA Wrench ist nicht wieder gestartet. Starte es neu wie gewohnt; es arbeitet dann im gewählten Ordner.') });
 }
 // new project and imports (BAFU 2026, ecoinvent): the import runs on the server, the dialog shows its steps
 async function newProject({ source = 'empty', target = null, name = '', add = false } = {}) {
@@ -154,6 +171,10 @@ async function afterProjectChange() {
 // ---------- data loading ----------
 async function loadState(st) {
   S.st = st || await api('/api/state');
+  // another Brightway folder than last time in this browser: what is in Compare belongs to the projects of that one
+  const at = S.st.folder?.path;
+  let before = null; try { before = localStorage.getItem('wb-folder'); } catch (_) { /* storage unavailable */ }
+  if (at && at !== before) { if (before) { S.cmp = []; savePref('wb-compare', S.cmp); } savePref('wb-folder', at); }
   // the methods' resolutions are asked again when the methods or the regional data change
   const rk = JSON.stringify([S.st.project, S.st.methods.length, S.st.unit_tables, S.st.glam, S.st.regional]);
   if (S.resKey !== rk) { S.res = {}; S.resKey = rk; }
@@ -780,6 +801,15 @@ const A = {
     toast(t('{methods} entfernt.', { methods: nMethods(d.removed.removed) })
       + (d.removed.setups.length ? ' ' + t('Nicht mehr in den Rechnungen: {list}.', { list: d.removed.setups.join(', ') }) : ''));
   },
+  // the Brightway folder (folder.js): the dialog, going into folders, and working in another one
+  async 'folder-open'() { openFolder({ data: await api('/api/folder/overview') }); },
+  async 'folder-go'(k) {
+    const f = S.folder;
+    try { f.at = await api('/api/folder/list', { path: k }); f.error = null; } catch (e) { f.error = e.message; }
+    if (S.folder === f) { renderDialog(); $('folderList')?.scrollTo(0, 0); }  // not closed meanwhile
+  },
+  async 'folder-use'(k) { await useFolder(k); },
+  async 'folder-new'(k) { await useFolder(k, true); },
   // open data for regionalized assessment: the catalogue, a download with its progress (opendata.py)
   async 'odata-open'() {
     openOpenData(await api('/api/opendata'));
@@ -1100,7 +1130,8 @@ document.addEventListener('submit', ev => {
   const f = ev.target; ev.preventDefault();
   guard(async () => {
     if (f.id === 'moveForm') await A['move-preview']();
-    if (f.id === 'plSearch' && S.place) await placeSearch($('plQ').value);
+    if (f.id === 'folderForm') await A['folder-go']($('folderPath').value);
+    else if (f.id === 'plSearch' && S.place) await placeSearch($('plQ').value);
     else if (f.id === 'searchForm') {
       S.q = $('q').value; S.loc = $('loc').value.trim(); S.dbf = $('dbf').value; S.unit = $('unit').value; noteUse('db', S.dbf);
       S.results = await api(`/api/search?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&db=${encodeURIComponent(S.dbf)}&unit=${encodeURIComponent(S.unit)}`); render(); $('q').focus();
@@ -1404,9 +1435,9 @@ document.addEventListener('toggle', ev => {
   const d = ev.target; if (d.classList?.contains('mfam') && S.mpicker) { d.open ? S.mpicker.open.add(d.dataset.fam) : S.mpicker.open.delete(d.dataset.fam); }
   if (d.classList?.contains('mfam') && S.mpicker && d.open) ensureResolution(S.st.methods.filter(m => m.family === d.dataset.fam), refreshPicker);
 }, true);
-$('dlg').addEventListener('close', () => { S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = null; });
+$('dlg').addEventListener('close', () => { S.picker = S.mpicker = S.chooser = S.confirm = S.newp = S.place = S.folder = null; });
 // Esc must not hide a running copy or import
-$('dlg').addEventListener('cancel', ev => { if (S.confirm?.running || (S.newp?.job?.state === 'läuft' && !['premise', 'premise-setup', 'exiobase'].includes(S.newp.job.source))) ev.preventDefault(); });
+$('dlg').addEventListener('cancel', ev => { if (S.confirm?.running || S.folder?.busy || (S.newp?.job?.state === 'läuft' && !['premise', 'premise-setup', 'exiobase'].includes(S.newp.job.source))) ev.preventDefault(); });
 
 loadPrefs();
 renderBusy();
@@ -1423,6 +1454,9 @@ async function pollExternal() {
   if (!S.st || S.busy || S.importing || document.hidden) return;
   let p;
   try { p = await (await fetch('/api/poll', { headers: langHeader() })).json(); } catch (_) { return; }
+  // another page changed the Brightway folder, or its drive has gone: ids and names on this page mean nothing any more
+  if (p.folder && p.folder !== S.st.folder?.path) { location.reload(); return; }
+  if (p.missing && !S.st.folder?.missing) { closeDialog(); await loadState(); render(); return; }
   if (typeof p.external !== 'number' || p.external === S.st.external) return;
   await loadState();
   resetErgebnis(); S.cw.targets = null;  // a database added from outside is offered under «Other database» too

@@ -19,6 +19,8 @@ BACKGROUND_DBS = {"BAFU-2025-v2", "BAFU-2025-biosphere"}
 
 _registry_dir = tempfile.mkdtemp(prefix="lca-wrench-test-registry-")
 os.environ["LCA_WRENCH_REGISTRY"] = str(Path(_registry_dir) / "lca-wrench.json")
+# the Brightway folder chosen in the app is the user's too: the tests stay in BRIGHTWAY2_DIR
+os.environ["LCA_WRENCH_SETTINGS"] = str(Path(_registry_dir) / "settings.json")
 # the tests were written against the German texts (the keys); English is the default for users (test_i18n checks it)
 os.environ["LCA_WRENCH_LANG"] = "de"
 
@@ -69,7 +71,7 @@ def _ensure_test_project() -> bool:
 
 
 # Tests that need no Brightway data at all: they run on a fresh clone, before setup_daten.py.
-NO_DATA = {"test_lock.py", "test_i18n.py::test_every_server_text_has_english",
+NO_DATA = {"test_lock.py", "test_folder.py", "test_browser_folder.py", "test_i18n.py::test_every_server_text_has_english",
            "test_i18n.py::test_every_ui_text_has_english", "test_i18n.py::test_rendered_later_in_the_readers_language"}
 
 
