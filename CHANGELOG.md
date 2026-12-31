@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **REX3** (Resolved EXIOBASE version 3, Cabernard & Pfister, doi:10.5281/zenodo.10354283, CC BY 4.0): "Add a
+  database" → REX offers REX3 next to REX, the years 1995 to 2022 from Zenodo (about 4.4 GB each) or a downloaded
+  `REX3_<year>.zip` or its folder. Same database as REX (sectors with their main inputs and the rest of the supply
+  chain, the nine indicators); REX3's own order of countries and industries (`data/rex/rex3.json`), its table read
+  from the dense `T_REX3.mat` (x = T 1 + Y 1).
+- **Open LCI and social extension of REX3 2022**: with REX3 2022 in a project with BAFU 2026, every sector also
+  carries 1,602 elementary flows of EF 3.1 (BAFU 2026 inventories and HESTIA's on-farm emissions anchored on REX3;
+  CC BY 4.0, from the public folder of github.com/stephan-pfister/mrio-browser at a pinned commit, checked against
+  sha256), its own and the rest of its supply chain per flow, so every method on these flows (EF 3.1, also with
+  factors by location) gives the sector's whole footprint; and seven social indicators from ILOSTAT (workers, fatal
+  and non-fatal injuries, informal employment, hours worked, child labour, risk-weighted employment after Zimdars et
+  al. 2018), with a method each (family "REX social (ILO)"). REX's climate flows are then not added to other methods
+  and water and land are not linked, so nothing counts twice.
+
+### Changed
+
+- **REX import**: footprints are solved exactly within each country and only trade between countries is summed as a
+  series. REX3 2022 takes 19 terms instead of some 3,000; the results are the same (to 2·10⁻⁷).
+
 ## 0.2.0
 
 Everything since 0.1.0. A 0.1.1 was prepared but not released; its fixes are part of this release.

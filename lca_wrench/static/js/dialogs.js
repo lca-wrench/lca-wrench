@@ -372,23 +372,37 @@ function fileBlock(n, label, example, accept = '.zip', folder = true) {
       </div>`;
 }
 
-const rexYears = o => o.rex_years || [2015];
-export const rexYear = (n, o) => { const ys = rexYears(o); return ys.includes(+n.rex_year) ? +n.rex_year : ys[ys.length - 1]; };
+const rex3 = n => n.rex_version === 'rex3';
+const rexYears = (o, n = {}) => (rex3(n) ? o.rex3_years : o.rex_years) || [rex3(n) ? 2022 : 2015];
+export const rexYear = (n, o) => { const ys = rexYears(o, n); return ys.includes(+n.rex_year) ? +n.rex_year : ys[ys.length - 1]; };
+// the open LCI and social extension: REX3, the year it is made for (a file: the server checks its year)
+export const rexExtension = (n, o) => rex3(n) && !!n.rex_ext && (n.exio_mode === 'file' || rexYear(n, o) === (o.rex_extension_year || 2022));
 
 function rexHtml(n, o) {
   const local = n.exio_mode === 'file';
+  const v3 = rex3(n);
+  const extYear = o.rex_extension_year || 2022;
+  const extOffered = v3 && (local || rexYear(n, o) === extYear);
+  const ext = extOffered && !!n.rex_ext;
+  const sizes = v3 ? o.rex3_sizes : o.rex_sizes;
   return `<p class="muted" style="font-size:13.5px">${t('REX (Cabernard & Pfister 2021) löst EXIOBASE in 189 Länder auf, mit neun Indikatoren je Sektor statt Emissionen: Materialentnahme, Klimawandel, Gesundheitsschäden durch Feinstaub, Wasserstress, Biodiversitätsverlust durch Landnutzung, Wertschöpfung, Arbeitskräfte, Blauwasserverbrauch und Landfläche. Die Tabelle ist zu gross, um sie wie EXIOBASE zu rechnen: der Import berechnet einmal den Fussabdruck jedes Sektors und speichert seine wichtigsten Inputs (je mindestens 1 % eines Fussabdrucks) und den Rest der Lieferkette als einen Wert je Indikator. Jeder Sektor ergibt so genau den Fussabdruck von REX. Der Import braucht etwa 3 GB Arbeitsspeicher und 11 GB freien Speicherplatz (6 GB mit einer heruntergeladenen Datei).')}</p>
+    <div class="row" style="gap:14px;font-size:13.5px">
+      <label class="row" style="gap:6px"><input type="radio" name="rexVersion" data-np="rex_version" data-np-render="1" value="rex1" ${v3 ? '' : 'checked'}> ${t('REX (2006 bis 2015)')}</label>
+      <label class="row" style="gap:6px"><input type="radio" name="rexVersion" data-np="rex_version" data-np-render="1" value="rex3" ${v3 ? 'checked' : ''}> ${t('REX3 (1995 bis 2022)')}</label>
+    </div>
     <div class="row" style="gap:14px;font-size:13.5px">
       <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="download" ${local ? '' : 'checked'}> ${t('Herunterladen von Zenodo')}</label>
       <label class="row" style="gap:6px"><input type="radio" name="exioMode" data-np="exio_mode" data-np-render="1" value="file" ${local ? 'checked' : ''}> ${t('Heruntergeladene Datei oder Ordner')}</label>
     </div>
-    ${local ? fileBlock(n, t('Datei Year_2015_RMRIO.zip oder ausgepackter Ordner'), '~/Downloads/Year_2015_RMRIO.zip') : ''}
+    ${local ? (v3 ? fileBlock(n, t('Datei REX3_2022.zip oder ausgepackter Ordner'), '~/Downloads/REX3_2022.zip') : fileBlock(n, t('Datei Year_2015_RMRIO.zip oder ausgepackter Ordner'), '~/Downloads/Year_2015_RMRIO.zip')) : ''}
     <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
-      ${local ? '' : `<label class="f">${t('Jahr')}<select data-np="rex_year" data-np-render="1">${rexYears(o).slice().reverse().map(y => `<option value="${y}" ${y === rexYear(n, o) ? 'selected' : ''}>${y} · ${((o.rex_sizes?.[y] || 0) / 1e9).toFixed(1)} GB</option>`).join('')}</select></label>`}
-      <label class="f">${t('Wasser und Landfläche verknüpfen mit')}<select data-np="biosphere"><option value="" ${n.biosphere ? '' : 'selected'}>${t('nicht verknüpfen')}</option>${(o.biospheres || []).map(b => `<option ${b === n.biosphere ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></label>
-      <label class="f">${t('Name der Datenbank (freiwillig)')}<input type="text" data-np="db_name" value="${esc(n.db_name)}" placeholder="REX${local ? '' : ' ' + rexYear(n, o)}"></label>
+      ${local ? '' : `<label class="f">${t('Jahr')}<select data-np="rex_year" data-np-render="1">${rexYears(o, n).slice().reverse().map(y => `<option value="${y}" ${y === rexYear(n, o) ? 'selected' : ''}>${y} · ${((sizes?.[y] || 0) / 1e9).toFixed(1)} GB</option>`).join('')}</select></label>`}
+      ${ext ? '' : `<label class="f">${t('Wasser und Landfläche verknüpfen mit')}<select data-np="biosphere"><option value="" ${n.biosphere ? '' : 'selected'}>${t('nicht verknüpfen')}</option>${(o.biospheres || []).map(b => `<option ${b === n.biosphere ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></label>`}
+      <label class="f">${t('Name der Datenbank (freiwillig)')}<input type="text" data-np="db_name" value="${esc(n.db_name)}" placeholder="${v3 ? 'REX3' : 'REX'}${local ? '' : ' ' + rexYear(n, o)}${ext ? ' LCI' : ''}"></label>
     </div>
-    <p class="muted" style="font-size:12.5px">${t('Die Indikatoren sind Flüsse einer eigenen Datenbank, mit einer Methode je Indikator (Familie REX). Die Klimaflüsse zählen zudem in allen Methoden in kg CO2-eq mit 1, so rechnet ein Modell aus Prozessdaten und REX das ganze Klima. Blauwasser und Landfläche sind zudem Stoffflüsse der gewählten Datenbank (ecoinvent oder EF 3.1), der Rest der Lieferkette nach Herkunftsland: Methoden mit Faktoren nach Ort (AWARE, LC-IMPACT, GLAM, EF 3.1) bewerten sie dort, wo sie anfallen. Quelle: Cabernard & Pfister (2021), doi:10.1016/j.scitotenv.2020.142587; Daten doi:10.5281/zenodo.3993659, CC BY 4.0.')}</p>`;
+    ${extOffered ? `<label class="row" style="gap:6px;font-size:13.5px;align-items:flex-start"><input type="checkbox" data-np="rex_ext" data-np-render="1" ${n.rex_ext ? 'checked' : ''}> <span>${t('Offene LCI- und Sozial-Erweiterung von REX3 {year}: 1’602 Stoffflüsse von EF 3.1 je Sektor (BAFU 2026 und HESTIA, verankert an REX) und soziale Indikatoren von ILOSTAT', { year: extYear })}</span></label>` : ''}
+    ${ext ? `<p class="muted" style="font-size:12.5px">${t('Jeder Sektor trägt seine eigenen Stoffflüsse und die seiner Lieferkette, je Fluss: jede Methode auf EF 3.1 (auch mit Faktoren nach Ort, an der Stelle des Sektors) ergibt seinen ganzen Fussabdruck. Das sind etwa 49 Millionen Einträge: der Import braucht etwa 9 GB Arbeitsspeicher und 13 GB freien Speicherplatz, etwa 20 bis 40 Minuten; jede Rechnung mit REX3 braucht etwa 1 GB mehr Speicher. Dazu sieben soziale Indikatoren (Familie REX social (ILO)): Beschäftigte, tödliche und nicht tödliche Arbeitsunfälle, informelle Beschäftigung, Arbeitsstunden, Kinderarbeit und die risikogewichtete Beschäftigung (Social Risk Factor nach Zimdars et al. 2018 aus ILO-Daten). Die Klimaflüsse von REX zählen dann nicht in anderen Methoden, und Wasser und Fläche werden nicht verknüpft: die Erweiterung hat sie schon. Braucht BAFU 2026 im Projekt. Quelle: github.com/stephan-pfister/mrio-browser (public), CC BY 4.0; ILOSTAT, CC BY 4.0.')}</p>` : ''}
+    <p class="muted" style="font-size:12.5px">${t('Die Indikatoren sind Flüsse einer eigenen Datenbank, mit einer Methode je Indikator (Familie REX). Die Klimaflüsse zählen zudem in allen Methoden in kg CO2-eq mit 1, so rechnet ein Modell aus Prozessdaten und REX das ganze Klima. Blauwasser und Landfläche sind zudem Stoffflüsse der gewählten Datenbank (ecoinvent oder EF 3.1), der Rest der Lieferkette nach Herkunftsland: Methoden mit Faktoren nach Ort (AWARE, LC-IMPACT, GLAM, EF 3.1) bewerten sie dort, wo sie anfallen. Quelle: Cabernard & Pfister (2021), doi:10.1016/j.scitotenv.2020.142587; Daten doi:10.5281/zenodo.3993659, CC BY 4.0.')}${v3 ? ' ' + t('REX3: Daten doi:10.5281/zenodo.10354283, CC BY 4.0.') : ''}</p>`;
 }
 
 // HESTIA's crops on BAFU 2026, from a prepared file (hestia.py): offered when the project has BAFU 2026, or a background

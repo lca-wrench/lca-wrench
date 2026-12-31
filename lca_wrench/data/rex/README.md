@@ -13,3 +13,11 @@ in REX's matrices is country × 163 + industry.
   Antilles and SU for the former USSR).
 - The industry names are EXIOBASE's industries (with their NACE codes), so the sector matching of
   `data/sectors` applies to REX as well.
+
+`rex3.json`: the same 189 countries and 163 industries in the order of REX3 (Resolved EXIOBASE version 3), as
+`lca_wrench/rex.py` needs them to name the sectors of `REX3_<year>.zip`. REX3 orders both differently from REX (the
+former USSR is the 77th country; 39 industries change places).
+
+- Source: `REX3_Labels.zip` of Cabernard, L., Pfister, S.: Resolved Exiobase version 3 (REX3). Zenodo,
+  https://doi.org/10.5281/zenodo.10354283, CC BY 4.0.
+- Changes: the industry names without the quotation marks of the original; the ISO codes as in `rex.json`.

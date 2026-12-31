@@ -1302,3 +1302,132 @@ def test_exiobase_proxies_industries_and_products_for_ecoinvent_and_bafu(world, 
         _drop(src, *made, *[m + " biosphere" for m in made])
         bd.Method(GWP).write(gwp)
         engine.bump_background(TEST_PROJECT)
+
+
+def _rex3_files(root: Path) -> tuple[Path, Path, dict]:
+    """A small REX3 in its file format (MATLAB 7.3, dense T stored transposed, Q and Y) with REX3's 163 industries in
+    two countries (Austria, Brazil; the labels are patched to these two), and a small open extension in the layout of
+    the mrio-browser's public/ folder: four elementary flows (three of ef-3.1-biosphere, one of bafu-2026-residual)
+    and the social rows. Returns the REX3 folder, the extension folder and the matrices."""
+    import h5py
+    import scipy.sparse as sps
+
+    k = 163
+    n = 2 * k
+    num = {"AT0": 0, "AT1": 1, "AT2": 2, "BR0": k, "BR1": k + 1}
+    T = np.zeros((n, n))
+    for (i, j), v in {("AT1", "AT0"): 20.0, ("BR0", "AT0"): 10.0, ("AT0", "AT1"): 2.5, ("BR1", "AT1"): 6.0,
+                      ("BR1", "BR0"): 15.0, ("BR0", "BR1"): 24.0, ("AT0", "BR0"): 1.6, ("AT2", "AT0"): 0.04,
+                      ("BR0", "AT2"): 0.5}.items():
+        T[num[i], num[j]] = v
+    Y = np.zeros((n, 2))
+    for key, v in {"AT0": 70.0, "AT1": 41.5, "AT2": 0.96, "BR0": 52.4, "BR1": 30.0}.items():
+        Y[num[key], 0 if key.startswith("AT") else 1] = v
+    x = T.sum(axis=1) + Y.sum(axis=1)
+    Q = np.zeros((18, n))
+    F = np.zeros((4, n))
+    soc = np.zeros((6, n))
+    risk = np.zeros((2, n))
+    for key, j in num.items():
+        Q[:, j] = x[j] * (np.arange(18) + 1) * (1 + j % 5)
+        F[:, j] = x[j] * np.array([0.5, 0.01, 2.0, 0.3]) * (1 + j % 3)
+        soc[:, j] = x[j] * np.array([0.01, 1e-4, 1e-3, 0.004, 0.02, 2e-4]) * (1 + j % 2)
+        risk[:, j] = [soc[0, j], soc[0, j] * (2.0 + j % 4)]
+    d = root / "REX3_2022"
+    d.mkdir(parents=True)
+    for name, arr in (("T_REX3", T.T), ("Q_REX3", Q.T), ("Y_REX3", Y.T)):  # h5py sees MATLAB's matrices transposed
+        with h5py.File(d / f"{name}.mat", "w") as h:
+            ds = h.create_dataset(name, data=arr, compression="gzip")
+            ds.attrs["MATLAB_class"] = np.bytes_(b"double")
+    e = root / "public"
+    (e / "extension").mkdir(parents=True)
+    (e / "social" / "ilo_risk").mkdir(parents=True)
+    sps.save_npz(e / "extension" / "F_REX_bafu_hestia.npz", sps.csr_matrix(F))
+    sps.save_npz(e / "social" / "F_social.npz", sps.csr_matrix(soc))
+    sps.save_npz(e / "social" / "ilo_risk" / "F_social_ilo_risk.npz", sps.csr_matrix(risk))
+    flows = [("ef-3.1-biosphere", "co2", "Carbon dioxide, fossil", "kilogram"),
+             ("ef-3.1-biosphere", "ch4", "Methane, fossil", "kilogram"),
+             ("ef-3.1-biosphere", "water", "Water, unspecified natural origin", "cubic meter"),
+             ("bafu-2026-residual", "resid", "Residual flow", "kilogram")]
+    (e / "extension" / "flows.csv").write_text(
+        "row,database,code,name,compartment,unit\n" + "".join(f"{i},{db},{c},\"{nm}\",air,{u}\n"
+                                                             for i, (db, c, nm, u) in enumerate(flows)),
+        encoding="utf-8")
+    return d, e, {"num": num, "T": T, "x": x, "Q": Q, "F": F, "soc": soc, "risk": risk, "flows": flows}
+
+
+EXT_METHOD = ("Test", "EF on the extension")
+
+
+def test_rex3_with_the_open_lci_extension(world, tmp_path, monkeypatch):
+    """REX3 with the open extension: every sector's footprint per elementary flow, s (I - A)^-1 with A = T diag(1/x)
+    and x = T 1 + Y 1, is what a method on the project's flows gives (own plus rest of the supply chain, beyond the
+    main inputs); the social indicators are REX-like indicators with their own methods; REX's climate flows are not
+    added to other methods (the extension's own climate flows count), and nothing is linked."""
+    pytest.importorskip("h5py")
+    from lca_wrench import rex
+
+    bd.projects.set_current(TEST_PROJECT)
+    if set(rex.EXT_DBS) & set(bd.databases):
+        pytest.skip("the test project has BAFU 2026's flow lists of its own")
+    lab3 = rex.labels("rex3")
+    small = {"countries": [["Austria", "AT"], ["Brazil", "BR"]], "sectors": lab3["sectors"]}
+    real = rex.labels
+    monkeypatch.setattr(rex, "labels", lambda version="rex1": small if version == "rex3" else real(version))
+    folder, efolder, f = _rex3_files(tmp_path)
+    name = "REX3 test LCI"
+    _drop(name, name + " biosphere", *rex.EXT_DBS)
+    for db_, codes in (("ef-3.1-biosphere", ("co2", "ch4", "water")), ("bafu-2026-residual", ("resid",))):
+        bd.Database(db_).write({(db_, c): {"name": nm, "categories": ("air",), "unit": u, "type": "emission"}
+                                for d_, c, nm, u in f["flows"] if d_ == db_ and c in codes})
+    cf = {"co2": 1.0, "ch4": 25.0, "water": 2.0}  # the residual flow has no factor, as in BAFU 2026
+    m_ = bd.Method(EXT_METHOD)
+    m_.register(unit="test")
+    m_.write([(bd.get_node(database="ef-3.1-biosphere", code=c).id, v) for c, v in cf.items()])
+    gwp0 = bd.Method(GWP).load()
+    try:
+        ext = rex.read_extension(rex.extension_files(tmp_path, efolder), 2 * len(small["sectors"]))
+        b = rex.build(folder, ext)
+        assert b["version"] == "rex3" and len(b["inds"]) == len(rex.INDICATORS) + len(rex.SOCIAL)
+        used = list(b["used"])
+        T, x = f["T"], f["x"]
+        A = T[np.ix_(used, used)] / np.where(x[used] > 0, x[used], 1)[None, :]
+        L = np.linalg.inv(np.eye(len(used)) - A)
+        xs = x[used]
+        inv = np.where(xs > 0, 1 / np.where(xs > 0, xs, 1), 0)
+        m_ext = (f["F"][:, used] * inv) @ L
+        info = rex.write(folder, name, 2022, str(folder), ext=ext)
+        assert info["version"] == "rex3" and info["extension_flows"] == 4 and info["patched_methods"] == 0
+        assert info["linked"] == {} and info["biosphere_entries"] > 0
+        assert info["methods"] == len(rex.INDICATORS) + len(rex.SOCIAL)
+        assert sorted(bd.Method(GWP).load()) == sorted(gwp0)  # REX's climate flows not added
+        assert set(rex.EXT_DBS) <= set(bd.databases[name]["depends"])
+        engine.bump_background(TEST_PROJECT)
+        acts = [a for a in bd.Database(name) if a["unit"] == rex.UNIT]
+        assert {a["location"] for a in acts} == {"AT", "BR"} and len(acts) == 5
+        sec = small["sectors"]
+        social_scale = rex.scales("rex3", rex.SOCIAL)
+        soc_rows = np.vstack([f["soc"], f["risk"][1:]])
+        m_soc = (soc_rows[:, used] * inv) @ L
+        for a in acts:
+            j = used.index((0 if a["location"] == "AT" else 1) * len(sec) + sec.index(a["name"]))
+            S = models.system_for(a.id)
+            want = sum(v * m_ext[q, j] for q, v in zip((0, 1, 2), cf.values()))
+            assert S.score({a.id: 1}, EXT_METHOD) == pytest.approx(want, rel=1e-5), a["name"]
+            for q, (_k, _f, _u, _s, _t, mt) in enumerate(rex.SOCIAL):
+                assert S.score({a.id: 1}, mt) == pytest.approx(m_soc[q, j] * social_scale[q], rel=1e-5), mt
+            # REX3's own indicators: biodiversity in global PDF (REX3 gives 10^12 global PDF)
+            bio = [i for i, (k_, *_r) in enumerate(rex.INDICATORS) if k_ == "biodiversity"][0]
+            want_bio = ((f["Q"][rex.Q3_ROWS["biodiversity"], used] * inv) @ L)[j] * 1e-12
+            assert S.score({a.id: 1}, rex.INDICATORS[bio][5]) == pytest.approx(want_bio, rel=1e-5)
+        st = s.remove_background(name)
+        assert name not in bd.databases and name + " biosphere" not in bd.databases
+        assert not [m for m in bd.methods if m[0] == rex.SOCIAL_FAMILY]
+        assert name not in st["background"]["used"]
+    finally:
+        bd.Method(GWP).write(gwp0)
+        backgrounds.set_choice("auto", [], models.roles())
+        _drop(name, name + " biosphere")
+        for mt in [m for m in bd.methods if m[0] in ("REX", rex.SOCIAL_FAMILY) or m == EXT_METHOD]:
+            bd.Method(mt).deregister()
+        _drop(*rex.EXT_DBS)

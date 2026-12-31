@@ -228,7 +228,8 @@ importer, as a separate process). About 200 products in 49 regions in million eu
 ## REX (resolved EXIOBASE)
 
 "Add a database", **REX**: the resolved EXIOBASE of Cabernard & Pfister (2021), 189 countries × 163 industries in
-million euro, downloaded from Zenodo (a year from 2006 to 2015, 4.1 to 4.9 GB, md5 checked) or from
+million euro; its successor REX3 and an extension with elementary flows are described at the end of this section. REX is
+downloaded from Zenodo (a year from 2006 to 2015, 4.1 to 4.9 GB, md5 checked) or read from
 `Year_<year>_RMRIO.zip` or its unpacked
 folder (`lca_wrench/rex.py`, as a separate process; other years of the same record have the same files). REX carries
 nine indicators per sector instead of emissions: material extraction, climate change (kg CO₂-eq), particulate matter
@@ -239,8 +240,11 @@ workforce, blue water consumption and land use. The labels (countries with ISO c
 - **Why not like EXIOBASE:** REX 2015 has 587 million coefficients (62 % of a 30,807 × 30,807 matrix). As a full table
   it needs 3.8 GB in single precision and 7.6 GB in double, more than a laptop can spare next to the app for every
   calculation. So the import does the matrix work once, in its own process: the footprint of every sector,
-  m = s (I − A)⁻¹, as the power series s + sA + sA² + … (2015: 156 terms to a relative change below 10⁻¹⁰, with the
-  footprints by origin country below). The import of 2015 from the unpacked folder took 150 s and 2.9 GB of memory
+  m = s (I − A)⁻¹. The sectors of each country are solved exactly (189 small matrices), only trade between countries is
+  left to a series, summed to a relative change below 10⁻¹⁰, with the footprints by origin country below. REX3 2022
+  takes 19 terms; the plain series s + sA + sA² + … would take some 3,000, because one small sector there uses 99 % of
+  its own output. With the plain series, used until version 0.2.0 (156 terms for 2015; the results agree to 2·10⁻⁷ on
+  REX3), the import of 2015 from the unpacked folder took 150 s and 2.9 GB of memory
   (resident; 3.8 GB peak footprint) on an Apple M-series laptop; from the zip, unpacking (5.6 GB on disk, removed
   afterwards) comes on top.
 - **What is stored:** each sector with output (2015: 23,939) is a process of 1 million euro with its own indicators,
@@ -280,7 +284,7 @@ workforce, blue water consumption and land use. The labels (countries with ISO c
   supply chain" and "Land use, rest of the supply chain" in each country (2015: 347), each with one unit of REX's
   rest flow and of the linked flow. A sector buys from every country with at least 0.1 % of its rest, the smaller
   ones together from "other countries" (GLO, valued with a method's global factor). The split comes from the
-  footprints of what arises in each country alone, in the same power series (387 rows instead of 9): what arises in
+  footprints of what arises in each country alone, in the same calculation (387 rows instead of 9): what arises in
   country c minus the sector's own indicator (if it is in c) minus what its main inputs bring from c. Summed over the
   countries this is the rest itself, so REX's own methods give REX's footprints as before. 2015: 1.91 million inputs
   for blue water and 2.15 million for land; the database's matrix file grows from 26 to 111 MB. Many columns that
@@ -303,6 +307,41 @@ workforce, blue water consumption and land use. The labels (countries with ISO c
   result by origin country (matrix inverse), and with "other countries" at the global factor; engine.LeafLU against
   SuperLU, as is and transposed. The real 2015 file was imported with the same code (see above for its numbers), and
   the app's results for six sectors (all nine indicators) matched the import's footprints to 5·10⁻⁸.
+
+### REX3 and its open LCI and social extension
+
+**REX3** (Resolved EXIOBASE version 3, Cabernard & Pfister, [Zenodo](https://doi.org/10.5281/zenodo.10354283),
+CC BY 4.0) is offered next to REX for the years 1995 to 2022, about 4.4 GB each, or from a downloaded
+`REX3_<year>.zip` or its folder. It has the same 189 countries, 163 industries and nine indicators and becomes the same
+kind of database; its files differ (a dense table `T_REX3.mat`, output taken as x = T 1 + Y 1, the order of countries
+and industries in `data/rex/rex3.json`).
+
+For **2022** and a project with BAFU 2026 the dialog also offers the **open LCI and social extension** (12.6 MB from the
+public folder of [mrio-browser](https://github.com/stephan-pfister/mrio-browser/tree/d38f5abd860de35f15054cad29057fef05fd7f78/public)
+at this commit, each file checked against its SHA-256):
+
+- **Elementary flows:** every sector carries 1,602 flows of EF 3.1, made of BAFU 2026 inventories and HESTIA's on-farm
+  emissions scaled to REX3's indicators, with 17 air pollutants pulled to EXIOBASE's level. How they are made, how
+  uncertain they are and what they lack is described in the `README.md` there; EXIOBASE makes this part share-alike
+  (CC BY-SA 4.0). A sector's own flows and, per flow, the rest of its supply chain are stored with it, so every method
+  on these flows gives the sector's whole footprint. Because the rest carries no country, a method with factors by
+  location values it at the sector's own country; water and land are not linked by origin country here, and REX's
+  climate flows are not added to other methods, so nothing counts twice.
+- **Social indicators** from ILOSTAT (CC BY 4.0): workers, fatal and non-fatal occupational injuries, informal
+  employment, hours worked, child labour, and employment weighted with a risk score after Zimdars et al. (2018); one
+  method each, family "REX social (ILO)".
+- **Size:** 27,280 sectors with output, 965,417 inputs between them, 38.3 million values of elementary flows. The import
+  of the unpacked files took 12 minutes on a Windows laptop and about 9 GB of memory (the import asks for a computer
+  with 12 GB); the project folder with BAFU 2026 and HESTIA is 1.6 GB afterwards. The inventory of a demand over all
+  23,000 sectors Switzerland buys from took 112 s.
+- **Checked** with the real files: the footprints of the world's final demand against the direct amounts of all sectors:
+  99.4 to 100.0 % for the 16 indicators, 99.6 to 100.2 % for the 1,402 flows with a value (median 99.99 %). The Swiss
+  consumption footprint calculated in the project equals the published one to four digits for climate change,
+  acidification, particulate matter, water use, land use and freshwater eutrophication, and for all seven social
+  indicators. 6,390 small sectors buy inputs worth more than their output; their process says so.
+- **Tests:** a small REX3 table in its own file format with an extension: the app's result of every sector for a method
+  on the flows and for the social indicators against a matrix inverse, REX's climate flows left out of other methods,
+  removal.
 
 ## HESTIA: crops on BAFU 2026
 
@@ -476,6 +515,8 @@ The test data in `tests/` are made up. When publishing results, cite what was us
 | ecoinvent | Wernet, G. et al. (2016): The ecoinvent database version 3 (part I): overview and methodology. Int J Life Cycle Assess 21(9), 1218–1230. https://doi.org/10.1007/s11367-016-1087-8 |
 | EXIOBASE 3 (CC BY-SA 4.0) | Stadler, K. et al. (2018): EXIOBASE 3: Developing a time series of detailed environmentally extended multi-regional input-output tables. J Ind Ecol 22(3), 502–515. https://doi.org/10.1111/jiec.12715 |
 | REX (CC BY 4.0) | Cabernard, L., Pfister, S. (2021): A highly resolved MRIO database for analyzing environmental footprints and Green Economy Progress. Sci Total Environ 755, 142587. https://doi.org/10.1016/j.scitotenv.2020.142587. Data: https://doi.org/10.5281/zenodo.3993659 |
+| REX3 (CC BY 4.0) | Cabernard, L., Pfister, S.: Resolved Exiobase version 3 (REX3). Zenodo, https://doi.org/10.5281/zenodo.10354283 |
+| Open LCI and social extension of REX3 2022 (CC BY 4.0) | github.com/stephan-pfister/mrio-browser, folder `public/` (commit d38f5ab): BAFU 2026 inventories and HESTIA's on-farm emissions anchored on REX3; ILOSTAT (CC BY 4.0) social indicators. EXIOBASE 3 (CC BY-SA 4.0) calibrates 17 air pollutants of the extension, which makes it a derived work of EXIOBASE: share it under the same terms. |
 | HESTIA aggregated data (CC BY 4.0) | As the Registry of Open Data on AWS asks: "HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was accessed on DATE from https://registry.opendata.aws/hestia-aggregated-data." (DATE: when the release was taken from the bucket; 2026-12-11 for the prepared file of the 2026-04-30 release). Name the release (e.g. 2026-04-30) and that it was prepared for BAFU 2026 (inputs linked to BAFU 2026, economic allocation). HESTIA: https://www.hestia.earth, University of Oxford |
 | premise | Sacchi, R. et al. (2022): PRospective EnvironMental Impact asSEment (premise). Renew Sustain Energy Rev 160, 112311. https://doi.org/10.1016/j.rser.2022.112311 |
 | Regionalization layer (CC BY 4.0) | Sonderegger, T., Pfister, S., Oberschelp, C. (2020): Layer for regionalized LCA data (LCI) and characterization factors (LCIA). Mendeley Data, v2. https://doi.org/10.17632/8zxc3kzwxj.2 |
