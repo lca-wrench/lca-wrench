@@ -1416,7 +1416,7 @@ def test_extension_files_needs_every_file(tmp_path):
         rex.extension_files(tmp_path, e)
 
 
-def test_the_extension_can_be_read_from_a_checkout(tmp_path):
+def test_the_extension_can_be_read_from_a_checkout(tmp_path, monkeypatch):
     """Instead of downloading it, which a private repository refuses: the public/ folder of a checkout, or the
     checkout itself. A folder without the files is refused while the dialog is open, not during the import."""
     from lca_wrench import imports, rex
@@ -1432,6 +1432,8 @@ def test_the_extension_can_be_read_from_a_checkout(tmp_path):
     assert imports._extension_folder({"extension_path": public}) == public
     assert imports._extension_folder({"extension_path": str(root)}) == public  # the checkout, not its public/
     assert imports._extension_folder({"extension_path": f'"{root}"'}) == public  # pasted with its quotes
+    monkeypatch.chdir(tmp_path)  # the import runs elsewhere: a relative path is answered with the absolute one
+    assert imports._extension_folder({"extension_path": "mrio-browser/public"}) == public
     with pytest.raises(ValueError, match="nicht gefunden"):
         imports._extension_folder({"extension_path": str(tmp_path / "gibt-es-nicht")})
     (root / "public" / rex.EXT_ACCOUNTS).unlink()
@@ -1441,8 +1443,6 @@ def test_the_extension_can_be_read_from_a_checkout(tmp_path):
         imports._extension_folder({"extension_path": str(root)})
     with pytest.raises(ValueError, match="ist eine Datei"):
         imports._extension_folder({"extension_path": str(root / "public" / rex.EXT_FLOWS)})
-    assert Path(imports._extension_folder({"extension_path": public.replace(str(tmp_path), str(tmp_path) + "/.")}
-                                          )).is_absolute()  # the import runs elsewhere: the answer is absolute
     assert ImportIn(name="p", source="rex", extension_path=public).model_dump()["extension_path"] == public
     assert ImportIn(name="p", source="rex").model_dump()["extension_path"] is None  # it reaches the task at all
 
