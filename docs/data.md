@@ -352,18 +352,21 @@ at this commit, each file checked against its SHA-256):
   method each, family "REX social (ILO)".
 - **Size:** 27,280 sectors with output, 965,417 inputs between them. Version 2 of the extension wrote 38.3 million
   values of elementary flows; version 3, with 2,608 flows instead of 1,602 and 2,607 of them with a value, writes
-  about 71 million. The arrays that grow with the flows are 1.4 GB larger, so the import asks for a computer with
-  14 GB and should need about 11 GB.
-- **Measured with version 2, not with version 3:** the import of the unpacked files took 12 minutes on a Windows
-  laptop and about 9 GB of memory; the project folder with BAFU 2026 and HESTIA was 1.6 GB afterwards; the inventory
-  of a demand over all 23,000 sectors Switzerland buys from took 112 s. The footprints of the world's final demand
-  came to 99.4 to 100.0 % of the direct amounts of all sectors for the 16 indicators and 99.6 to 100.2 % for the 1,402
-  flows with a value (median 99.99 %); the Swiss consumption footprint calculated in the project equalled the
-  published one to four digits for climate change, acidification, particulate matter, water use, land use and
-  freshwater eutrophication, and for all seven social indicators; 6,390 small sectors buy inputs worth more than their
-  output, and their process says so. **Version 3 has not been imported from the real files yet**: what is checked with
-  the real files of version 3 is that the two factors multiply out to 2,608 × 30,807 in REX3's own order, that every
-  flow is one of BAFU 2026's, that no value is negative or missing, and that the five pinned files on GitHub are
+  70.7 million. The arrays that grow with the flows are 1.4 GB larger, so the import asks for a computer with
+  14 GB and should need about 11 GB: version 2 needed about 9 GB, and the peak of version 3 has not been measured.
+- **Measured with version 3** (1 January 2027): the import of the unpacked files, with the extension read from a
+  folder whose five files have the checksums the code carries, took 14 minutes on a Windows laptop; the project folder
+  with BAFU 2026 and HESTIA was 2.4 GB afterwards, and the first calculation took 64 s to set up its matrices.
+  - The Swiss consumption footprint calculated in the project equals the `v3 (industry)` column of the published
+    `results/footprint_Switzerland.csv` in all 25 categories of EF 3.1: to 0.02 % in 24 of them and to 0.06 % for
+    climate change from land use and land use change (median 0.003 %). The six social indicators published for
+    Switzerland agree to 0.002 %.
+  - The footprints of the world's final demand, solved on the stored database without the app's engine, come to 99.4 to
+    100.0 % of the direct amounts of all sectors for the 16 indicators and to 99.6 to 100.0 % for the 2,607 flows with
+    a value (median 99.97 %).
+  - 6,390 small sectors buy inputs worth more than their output, and their process says so.
+- **Checked on the files of version 3 themselves:** the two factors multiply out to 2,608 × 30,807 in REX3's own
+  order, every flow is one of BAFU 2026's, no value is negative or missing, and the five pinned files on GitHub are
   byte-for-byte the ones whose checksums the code carries.
 - **Tests:** a small REX3 table in its own file format with an extension of its own, published as two factors: the
   app's result of every sector for a method on the flows and for the social indicators against a matrix inverse,
