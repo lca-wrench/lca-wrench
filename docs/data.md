@@ -340,6 +340,13 @@ at this commit, each file checked against its SHA-256):
   and final demand is up to 24 % of the Swiss total, depending on the category (nothing for climate change: biogenic,
   8.5 % for land use, 13.7 % for climate change, 23.8 % for non-carcinogenic human toxicity from organics). The
   database reproduces the `v3 (industry)` column of `results/footprint_Switzerland.csv`, not the `v3 total` one.
+- **From a folder instead of the download:** the dialog takes the `public/` folder of a checkout of the
+  repository, or the checkout itself, and reads the five files from there. Nothing is downloaded and nothing is
+  checked against a checksum — the folder is the reader's own. Every file has to be there, which the dialog says
+  before the import starts, naming the folder it looked in and one file it misses. Because those files are not the
+  pinned commit, the database records the folder in place of that commit, so a project never claims a commit whose
+  bytes nobody checked. This is the way in whenever the repository cannot be reached: while it is private the
+  download answers 404, and the error says to give a folder.
 - **Social indicators** from ILOSTAT (CC BY 4.0): workers, fatal and non-fatal occupational injuries, informal
   employment, hours worked, child labour, and employment weighted with a risk score after Zimdars et al. (2018); one
   method each, family "REX social (ILO)".

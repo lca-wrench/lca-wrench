@@ -285,6 +285,14 @@ EN = {
         "The open LCI extension uses the elementary flows of BAFU 2026 (ef-3.1-biosphere). Add REX3 with the "
         "extension to a project with BAFU 2026.",
     "Die offene LCI-Erweiterung gibt es für REX3 {year}.": "The open LCI extension exists for REX3 {year}.",
+    "«{path}» ist eine Datei. Gib den Ordner public/ eines Checkouts von "
+    "github.com/stephan-pfister/mrio-browser an.":
+        "«{path}» is a file. Give the public/ folder of a checkout of "
+        "github.com/stephan-pfister/mrio-browser.",
+    "Im Ordner «{path}» fehlen Dateien der Erweiterung, zum Beispiel {file}. Gib den Ordner public/ eines "
+    "Checkouts von github.com/stephan-pfister/mrio-browser an.":
+        "Files of the extension are missing in the folder «{path}», for example {file}. Give the public/ folder "
+        "of a checkout of github.com/stephan-pfister/mrio-browser.",
     "Bitte ein Jahr von REX wählen, oder eine Datei angeben.": "Please choose a year of REX, or give a file.",
     "Unbekannte Datenbank der Stoffflüsse: {name}": "Unknown database of elementary flows: {name}",
     "Diese Installation von bw2io enthält die Methoden von ecoinvent nicht ({file}).":

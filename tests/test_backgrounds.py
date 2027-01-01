@@ -1416,6 +1416,37 @@ def test_extension_files_needs_every_file(tmp_path):
         rex.extension_files(tmp_path, e)
 
 
+def test_the_extension_can_be_read_from_a_checkout(tmp_path):
+    """Instead of downloading it, which a private repository refuses: the public/ folder of a checkout, or the
+    checkout itself. A folder without the files is refused while the dialog is open, not during the import."""
+    from lca_wrench import imports, rex
+    from lca_wrench.api import ImportIn
+
+    root = tmp_path / "mrio-browser"
+    for f in rex.EXT_FILES:
+        (root / "public" / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / "public" / f).write_bytes(b"")
+    public = str(root / "public")
+    assert imports._extension_folder({}) is None
+    assert imports._extension_folder({"extension_path": "   "}) is None
+    assert imports._extension_folder({"extension_path": public}) == public
+    assert imports._extension_folder({"extension_path": str(root)}) == public  # the checkout, not its public/
+    assert imports._extension_folder({"extension_path": f'"{root}"'}) == public  # pasted with its quotes
+    with pytest.raises(ValueError, match="nicht gefunden"):
+        imports._extension_folder({"extension_path": str(tmp_path / "gibt-es-nicht")})
+    (root / "public" / rex.EXT_ACCOUNTS).unlink()
+    with pytest.raises(ValueError, match="F_REX_v3_accounts"):  # the file that is missing, not the first of the list
+        imports._extension_folder({"extension_path": public})
+    with pytest.raises(ValueError, match="F_REX_v3_accounts"):  # and the folder looked in, not the one given
+        imports._extension_folder({"extension_path": str(root)})
+    with pytest.raises(ValueError, match="ist eine Datei"):
+        imports._extension_folder({"extension_path": str(root / "public" / rex.EXT_FLOWS)})
+    assert Path(imports._extension_folder({"extension_path": public.replace(str(tmp_path), str(tmp_path) + "/.")}
+                                          )).is_absolute()  # the import runs elsewhere: the answer is absolute
+    assert ImportIn(name="p", source="rex", extension_path=public).model_dump()["extension_path"] == public
+    assert ImportIn(name="p", source="rex").model_dump()["extension_path"] is None  # it reaches the task at all
+
+
 def test_the_pinned_extension_is_version_3():
     """The paths, the commit and the checksums the import downloads are spelled out here as well, because every other
     test writes the files through the same constants it reads them back from and would not notice a changed name."""
@@ -1463,7 +1494,7 @@ def test_rex3_with_the_open_lci_extension(world, tmp_path, monkeypatch):
     m_.write([(bd.get_node(database="ef-3.1-biosphere", code=c).id, v) for c, v in cf.items()])
     gwp0 = bd.Method(GWP).load()
     try:
-        ext = rex.read_extension(rex.extension_files(tmp_path, efolder), 2 * len(small["sectors"]))
+        ext = rex.read_extension(rex.extension_files(tmp_path, efolder), 2 * len(small["sectors"]), str(efolder))
         b = rex.build(folder, ext)
         assert b["version"] == "rex3" and len(b["inds"]) == len(rex.INDICATORS) + len(rex.SOCIAL)
         used = list(b["used"])
@@ -1474,6 +1505,8 @@ def test_rex3_with_the_open_lci_extension(world, tmp_path, monkeypatch):
         inv = np.where(xs > 0, 1 / np.where(xs > 0, xs, 1), 0)
         m_ext = (f["F"][:, used] * inv) @ L
         info = rex.write(folder, name, 2022, str(folder), ext=ext)
+        prov = bd.databases[name]["lca_wrench"]["rex"]["extension"]
+        assert prov["folder"] == str(efolder) and "commit" not in prov  # read from a folder, not the pinned commit
         assert info["version"] == "rex3" and info["extension_flows"] == 4 and info["patched_methods"] == 0
         assert info["linked"] == {} and info["biosphere_entries"] > 0
         assert info["methods"] == len(rex.INDICATORS) + len(rex.SOCIAL)

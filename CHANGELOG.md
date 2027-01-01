@@ -21,7 +21,9 @@
   al. 2018), with a method each (family "REX social (ILO)"). REX's climate flows are then not added to other methods
   and water and land are not linked, so nothing counts twice. Version 3 publishes the flows as two factors, ratios ×
   accounts, which the import multiplies out: 11 MB of download for a 70 MB matrix. About 71 million values of
-  elementary flows, so the import asks for a computer with 14 GB of memory.
+  elementary flows, so the import asks for a computer with 14 GB of memory. The extension can also be read from
+  the `public/` folder of a checkout (or from the checkout itself) instead of being downloaded, for a repository
+  that cannot be reached.
 
 ### Changed
 

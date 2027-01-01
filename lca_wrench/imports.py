@@ -411,6 +411,28 @@ def _memory_gb() -> float | None:
         return None
 
 
+def _extension_folder(opts: dict) -> str | None:
+    """The folder the extension is read from instead of downloading it: what was given, or its public/ subfolder when
+    the checkout's root was chosen. None if nothing was given. Every file of rex.EXT_FILES has to be there."""
+    given = (opts.get("extension_path") or "").strip().strip("\"'").strip()
+    if not given:
+        return None
+    p = Path(given).expanduser()
+    if p.is_file():
+        raise ValueError(_("«{path}» ist eine Datei. Gib den Ordner public/ eines Checkouts von "
+                           "github.com/stephan-pfister/mrio-browser an.", path=given))
+    if not p.is_dir():
+        raise ValueError(_("Datei oder Ordner nicht gefunden: {path}", path=given))
+    # the import runs in a folder of its own, so the answer is absolute; public/ comes second and is what is reported
+    for folder in [p] + ([p / "public"] if (p / "public").is_dir() else []):
+        missing = [f for f in rex.EXT_FILES if not (folder / f).is_file()]
+        if not missing:
+            return str(folder.resolve())
+    raise ValueError(_("Im Ordner «{path}» fehlen Dateien der Erweiterung, zum Beispiel {file}. Gib den Ordner "
+                       "public/ eines Checkouts von github.com/stephan-pfister/mrio-browser an.",
+                       path=str(folder), file=missing[0]))
+
+
 def _rex_task(name: str, opts: dict, roles: dict | None = None) -> dict:
     """REX (2006 to 2015) or REX3 (1995 to 2022, `rex_version` "rex3") from Zenodo, or from a file Year_….zip /
     REX3_….zip or its unpacked folder; checks memory and disk first. Blue water and land are linked to the flow list
@@ -433,6 +455,7 @@ def _rex_task(name: str, opts: dict, roles: dict | None = None) -> dict:
         if not set(rex.EXT_DBS) <= set(bd.databases):
             raise ValueError(_("Die offene LCI-Erweiterung nutzt die Stoffflüsse von BAFU 2026 (ef-3.1-biosphere). "
                                "Füge REX3 mit Erweiterung einem Projekt mit BAFU 2026 hinzu."))
+    ext_path = _extension_folder(opts) if extension else None
     path = (opts.get("path") or "").strip().strip("\"'").strip()
     if path:
         p = Path(path).expanduser()
@@ -468,7 +491,7 @@ def _rex_task(name: str, opts: dict, roles: dict | None = None) -> dict:
     if bio and (roles or {}).get(bio) != "biosphere":
         raise ValueError(_("Unbekannte Datenbank der Stoffflüsse: {name}", name=bio))
     return {"project": name, "path": path or None, "year": year, "name": db, "biosphere": None if extension else bio,
-            "version": version, "extension": extension}
+            "version": version, "extension": extension, "extension_path": ext_path}
 
 
 def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict | None,

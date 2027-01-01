@@ -490,6 +490,7 @@ def extension_files(into: Path, source: Path | None = None) -> Path:
     public/ folder), or the files downloaded into `into` from the pinned commit (about 13.3 MB), each checked against
     its sha256."""
     import hashlib
+    import urllib.error
     import urllib.request
 
     if source is not None:
@@ -502,18 +503,23 @@ def extension_files(into: Path, source: Path | None = None) -> Path:
         target = into / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         req = urllib.request.Request(EXT_URL.format(commit=EXT_COMMIT, path=rel), headers={"User-Agent": "LCA Wrench"})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = r.read()
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read()
+        except urllib.error.URLError as e:  # the repository may be private: a checkout of it does just as well
+            raise ValueError(f"the extension file {rel} cannot be downloaded ({e}). Give the public/ folder of a "
+                             f"checkout of github.com/stephan-pfister/mrio-browser instead.") from e
         if hashlib.sha256(data).hexdigest() != sha:
             raise ValueError(f"the download of the extension file {rel} is damaged (checksum differs)")
         target.write_bytes(data)
     return into
 
 
-def read_extension(base: Path, n: int) -> dict:
+def read_extension(base: Path, n: int, folder: str | None = None) -> dict:
     """The extension in REX3's order: F (flows x sectors, sparse, per year) multiplied out of its two published
     factors, the ratios R and the accounts B (F = R B), its flows (database, code, name, unit) and the social
-    indicators' rows (SOCIAL_SRC)."""
+    indicators' rows (SOCIAL_SRC). `folder`: where the files were read from when they were not downloaded, and so
+    not checked against the pinned commit; the database records it in place of that commit."""
     import csv
 
     import scipy.sparse as sps
@@ -535,7 +541,7 @@ def read_extension(base: Path, n: int) -> dict:
         if cache[rel].shape[1] != n:
             raise ValueError(f"{rel} has {cache[rel].shape[1]} sectors, expected {n}")
         social[key] = cache[rel][row].toarray().ravel()
-    return {"F": F, "flows": flows, "social": social}
+    return {"F": F, "flows": flows, "social": social, "folder": folder}
 
 
 def build(folder: Path, ext: dict | None = None) -> dict:
@@ -781,9 +787,11 @@ def write(folder: Path, name: str, year: int | None, source: str, biosphere: str
     meta["lca_wrench"] = {"kind": "mrio", "source": source,
                           "rex": {"version": version, "year": year, "share": SHARE, "most": MOST, "origin": ORIGIN,
                                   "linked": {key: biosphere for key in link},
-                                  **({"extension": {"version": EXT_VERSION, "commit": EXT_COMMIT,
-                                                    "flows": len(ext["flows"]),
-                                                    "social": [key for key, *_r in SOCIAL]}} if ext is not None else {})}}
+                                  # read from a folder: that folder, because its files are not the pinned commit
+                                  **({"extension": {"version": EXT_VERSION, "flows": len(ext["flows"]),
+                                                    "social": [key for key, *_r in SOCIAL],
+                                                    **({"folder": ext["folder"]} if ext.get("folder")
+                                                       else {"commit": EXT_COMMIT})}} if ext is not None else {})}}
     bd.databases[name] = meta
     bd.databases.flush()
     say("phase", "rex-methods")
@@ -939,7 +947,8 @@ def main() -> int:
             lab = labels("rex3")
             base = extension_files(tmp / "extension", Path(cfg["extension_path"]).expanduser()
                                    if cfg.get("extension_path") else None)
-            ext = read_extension(base, len(lab["countries"]) * len(lab["sectors"]))
+            ext = read_extension(base, len(lab["countries"]) * len(lab["sectors"]),
+                                 str(base) if cfg.get("extension_path") else None)
             ext_flow_ids(ext["flows"])
         if cfg.get("path"):
             src = Path(cfg["path"]).expanduser()
