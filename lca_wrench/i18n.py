@@ -278,8 +278,21 @@ EN = {
     "«{name}» ist keine zip-Datei.": "“{name}” is not a zip file.",
     "Für REX fehlt das Paket h5py. Installiere LCA Wrench neu (Installationsskript), dann ist es dabei.":
         "REX needs the package h5py. Install LCA Wrench again (installation script), then it is there.",
-    "REX braucht beim Import etwa 3 GB Arbeitsspeicher; dieser Computer hat {n} GB.":
-        "REX needs about 3 GB of memory during the import; this computer has {n} GB.",
+    "REX braucht beim Import etwa {need} GB Arbeitsspeicher; dieser Computer hat {n} GB.":
+        "REX needs about {need} GB of memory during the import; this computer has {n} GB.",
+    "Die offene LCI-Erweiterung nutzt die Stoffflüsse von BAFU 2026 (ef-3.1-biosphere). Füge REX3 mit Erweiterung "
+    "einem Projekt mit BAFU 2026 hinzu.":
+        "The open LCI extension uses the elementary flows of BAFU 2026 (ef-3.1-biosphere). Add REX3 with the "
+        "extension to a project with BAFU 2026.",
+    "Die offene LCI-Erweiterung gibt es für REX3 {year}.": "The open LCI extension exists for REX3 {year}.",
+    "«{path}» ist eine Datei. Gib den Ordner public/ eines Checkouts von "
+    "github.com/stephan-pfister/mrio-browser an.":
+        "«{path}» is a file. Give the public/ folder of a checkout of "
+        "github.com/stephan-pfister/mrio-browser.",
+    "Im Ordner «{path}» fehlen Dateien der Erweiterung, zum Beispiel {file}. Gib den Ordner public/ eines "
+    "Checkouts von github.com/stephan-pfister/mrio-browser an.":
+        "Files of the extension are missing in the folder «{path}», for example {file}. Give the public/ folder "
+        "of a checkout of github.com/stephan-pfister/mrio-browser.",
     "Bitte ein Jahr von REX wählen, oder eine Datei angeben.": "Please choose a year of REX, or give a file.",
     "Unbekannte Datenbank der Stoffflüsse: {name}": "Unknown database of elementary flows: {name}",
     "Diese Installation von bw2io enthält die Methoden von ecoinvent nicht ({file}).":
@@ -288,6 +301,9 @@ EN = {
     "REX braucht beim Import etwa {need} GB freien Speicherplatz; frei sind {free} GB.":
         "REX needs about {need} GB of free disk space during the import; {free} GB are free.",
     "REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …": "Downloading REX (Zenodo, 4.9 GB, 5 to 20 minutes) …",
+    "REX3 herunterladen (Zenodo, 4.4 GB, 5 bis 20 Minuten) …": "Downloading REX3 (Zenodo, 4.4 GB, 5 to 20 minutes) …",
+    "Offene LCI- und Sozial-Erweiterung herunterladen (github.com, 13.3 MB) …":
+        "Downloading the open LCI and social extension (github.com, 13.3 MB) …",
     "REX auspacken (5.6 GB) …": "Unpacking REX (5.6 GB) …",
     "REX lesen: die Tabelle mit 30'807 Sektoren (etwa eine Minute) …":
         "Reading REX: the table of 30,807 sectors (about a minute) …",

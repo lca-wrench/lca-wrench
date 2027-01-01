@@ -128,6 +128,7 @@ def options() -> dict:
            "ecoinvent_login": ecoinvent.saved_login(), "system_models": list(ecoinvent.SYSTEM_MODELS),
            "exiobase_versions": list(exiobase.VERSIONS), "exiobase_years": exiobase.YEARS,
            "rex": rex.available(), "rex_years": rex.YEARS, "rex_sizes": rex.SIZE,
+           "rex3_years": rex.YEARS3, "rex3_sizes": rex.SIZE3, "rex_extension_year": rex.EXT_YEAR,
            "hestia_download": hestia.offered()}
     c = scenarios.constants()  # a separate process, the first time a few seconds: outside the lock
     av = scenarios.offered(c)  # asks Zenodo which scenario files there are: outside the lock too
@@ -334,6 +335,8 @@ _PHASES = {
     "read": msg("EXIOBASE lesen (mehrere Minuten) …"),
     "methods": msg("Wirkungsmethoden um die EXIOBASE-Flüsse ergänzen …"),
     "rex-download": msg("REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …"),
+    "rex3-download": msg("REX3 herunterladen (Zenodo, 4.4 GB, 5 bis 20 Minuten) …"),
+    "rex-extension": msg("Offene LCI- und Sozial-Erweiterung herunterladen (github.com, 13.3 MB) …"),
     "rex-unpack": msg("REX auspacken (5.6 GB) …"),
     "rex-read": msg("REX lesen: die Tabelle mit 30'807 Sektoren (etwa eine Minute) …"),
     "rex-footprints": msg("Fussabdrücke aller Sektoren berechnen (1 bis 2 Minuten) …"),
@@ -408,24 +411,60 @@ def _memory_gb() -> float | None:
         return None
 
 
+def _extension_folder(opts: dict) -> str | None:
+    """The folder the extension is read from instead of downloading it: what was given, or its public/ subfolder when
+    the checkout's root was chosen. None if nothing was given. Every file of rex.EXT_FILES has to be there."""
+    given = (opts.get("extension_path") or "").strip().strip("\"'").strip()
+    if not given:
+        return None
+    p = Path(given).expanduser()
+    if p.is_file():
+        raise ValueError(_("«{path}» ist eine Datei. Gib den Ordner public/ eines Checkouts von "
+                           "github.com/stephan-pfister/mrio-browser an.", path=given))
+    if not p.is_dir():
+        raise ValueError(_("Datei oder Ordner nicht gefunden: {path}", path=given))
+    # the import runs in a folder of its own, so the answer is absolute; public/ comes second and is what is reported
+    for folder in [p] + ([p / "public"] if (p / "public").is_dir() else []):
+        missing = [f for f in rex.EXT_FILES if not (folder / f).is_file()]
+        if not missing:
+            return str(folder.resolve())
+    raise ValueError(_("Im Ordner «{path}» fehlen Dateien der Erweiterung, zum Beispiel {file}. Gib den Ordner "
+                       "public/ eines Checkouts von github.com/stephan-pfister/mrio-browser an.",
+                       path=str(folder), file=missing[0]))
+
+
 def _rex_task(name: str, opts: dict, roles: dict | None = None) -> dict:
-    """REX from Zenodo (2015) or from a file Year_….zip or its unpacked folder; checks memory and disk first. Blue
-    water and land are linked to the flow list `biosphere` if one is chosen (rex.BY_ORIGIN)."""
+    """REX (2006 to 2015) or REX3 (1995 to 2022, `rex_version` "rex3") from Zenodo, or from a file Year_….zip /
+    REX3_….zip or its unpacked folder; checks memory and disk first. Blue water and land are linked to the flow list
+    `biosphere` if one is chosen (rex.BY_ORIGIN). `extension`: the open LCI and social extension (REX3 2022 only;
+    the project needs BAFU 2026's flow lists)."""
     if not rex.available():
         raise ValueError(_("Für REX fehlt das Paket h5py. Installiere LCA Wrench neu (Installationsskript), dann ist "
                            "es dabei."))
+    version = "rex3" if opts.get("rex_version") == "rex3" else "rex1"
+    extension = bool(opts.get("extension"))
     gb = _memory_gb()
-    if gb is not None and gb < 6:  # REX 2015 needed 2.9 GB (resident) at its peak, with its origins; next to the app
-        # and the system, 8 GB manage
-        raise ValueError(_("REX braucht beim Import etwa 3 GB Arbeitsspeicher; dieser Computer hat {n} GB.",
-                           n=round(gb)))
+    # REX 2015 needed 2.9 GB (resident) at its peak, with its origins; REX3 2022 with version 2 of the extension about
+    # 9 GB (the table, the footprints of 1,602 flows and the 38 million biosphere entries). Version 3 has 2,608 flows
+    # and about 71 million entries, which is 1.4 GB more in the arrays that grow with them; next to the app and system
+    need_gb, have_gb = (14, 11) if extension else (6, 3)
+    if gb is not None and gb < need_gb:
+        raise ValueError(_("REX braucht beim Import etwa {need} GB Arbeitsspeicher; dieser Computer hat {n} GB.",
+                           need=have_gb, n=round(gb)))
+    if extension:
+        if not set(rex.EXT_DBS) <= set(bd.databases):
+            raise ValueError(_("Die offene LCI-Erweiterung nutzt die Stoffflüsse von BAFU 2026 (ef-3.1-biosphere). "
+                               "Füge REX3 mit Erweiterung einem Projekt mit BAFU 2026 hinzu."))
+    ext_path = _extension_folder(opts) if extension else None
     path = (opts.get("path") or "").strip().strip("\"'").strip()
     if path:
         p = Path(path).expanduser()
         if not p.exists():
             raise ValueError(_("Datei oder Ordner nicht gefunden: {path}", path=path))
         m = re.search(r"Year_(\d{4})_RMRIO", str(p))
-        year = int(m[1]) if m else None
+        if m3 := re.search(r"REX3_(\d{4})", str(p)):
+            version = "rex3"
+        year = int(m[1]) if m else int(m3[1]) if m3 else None
         need = 0.0
         if p.is_file():  # unpacked into a temporary folder (the HDF5 files need random access)
             try:
@@ -435,21 +474,24 @@ def _rex_task(name: str, opts: dict, roles: dict | None = None) -> dict:
                 raise ValueError(_("«{name}» ist keine zip-Datei.", name=p.name))
     else:
         year = int(opts.get("year") or 0)
-        if year not in rex.YEARS:
+        if year not in (rex.YEARS3 if version == "rex3" else rex.YEARS):
             raise ValueError(_("Bitte ein Jahr von REX wählen, oder eine Datei angeben."))
-        need = 11.0
+        need = 13.0 if version == "rex3" else 11.0
+    if extension and (version != "rex3" or (year is not None and year != rex.EXT_YEAR)):
+        raise ValueError(_("Die offene LCI-Erweiterung gibt es für REX3 {year}.", year=rex.EXT_YEAR))
     free = shutil.disk_usage(tempfile.gettempdir()).free / 1e9
     if free < need:
         raise ValueError(_("REX braucht beim Import etwa {need} GB freien Speicherplatz; frei sind {free} GB.",
                            need=round(need, 1), free=round(free, 1)))
-    db = (opts.get("db_name") or "").strip() or rex.default_name(year)
+    db = (opts.get("db_name") or "").strip() or rex.default_name(year, version, extension)
     for n in (db, db + " biosphere"):
         if n in bd.databases:
             raise ValueError(_("Eine Datenbank «{name}» gibt es schon.", name=n))
     bio = opts.get("biosphere") or None
     if bio and (roles or {}).get(bio) != "biosphere":
         raise ValueError(_("Unbekannte Datenbank der Stoffflüsse: {name}", name=bio))
-    return {"project": name, "path": path or None, "year": year, "name": db, "biosphere": bio}
+    return {"project": name, "path": path or None, "year": year, "name": db, "biosphere": None if extension else bio,
+            "version": version, "extension": extension, "extension_path": ext_path}
 
 
 def _run_external(job: Job, cmds: list[list[str]], task: dict | None, env: dict | None,

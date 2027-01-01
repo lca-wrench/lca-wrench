@@ -1302,3 +1302,242 @@ def test_exiobase_proxies_industries_and_products_for_ecoinvent_and_bafu(world, 
         _drop(src, *made, *[m + " biosphere" for m in made])
         bd.Method(GWP).write(gwp)
         engine.bump_background(TEST_PROJECT)
+
+
+def _rex3_files(root: Path) -> tuple[Path, Path, dict]:
+    """A small REX3 in its file format (MATLAB 7.3, dense T stored transposed, Q and Y) with REX3's 163 industries in
+    two countries (Austria, Brazil; the labels are patched to these two), and a small open extension in the layout of
+    the mrio-browser's public/ folder, version 3: four elementary flows (three of ef-3.1-biosphere, one of
+    bafu-2026-residual) as the product of three anchors (ratios x accounts) and the social rows. Returns the REX3
+    folder, the extension folder and the matrices."""
+    import h5py
+    import scipy.sparse as sps
+
+    from lca_wrench import rex
+
+    k = 163
+    n = 2 * k
+    num = {"AT0": 0, "AT1": 1, "AT2": 2, "BR0": k, "BR1": k + 1}
+    T = np.zeros((n, n))
+    for (i, j), v in {("AT1", "AT0"): 20.0, ("BR0", "AT0"): 10.0, ("AT0", "AT1"): 2.5, ("BR1", "AT1"): 6.0,
+                      ("BR1", "BR0"): 15.0, ("BR0", "BR1"): 24.0, ("AT0", "BR0"): 1.6, ("AT2", "AT0"): 0.04,
+                      ("BR0", "AT2"): 0.5}.items():
+        T[num[i], num[j]] = v
+    Y = np.zeros((n, 2))
+    for key, v in {"AT0": 70.0, "AT1": 41.5, "AT2": 0.96, "BR0": 52.4, "BR1": 30.0}.items():
+        Y[num[key], 0 if key.startswith("AT") else 1] = v
+    x = T.sum(axis=1) + Y.sum(axis=1)
+    Q = np.zeros((18, n))
+    soc = np.zeros((6, n))
+    risk = np.zeros((2, n))
+    for key, j in num.items():
+        Q[:, j] = x[j] * (np.arange(18) + 1) * (1 + j % 5)
+        soc[:, j] = x[j] * np.array([0.01, 1e-4, 1e-3, 0.004, 0.02, 2e-4]) * (1 + j % 2)
+        risk[:, j] = [soc[0, j], soc[0, j] * (2.0 + j % 4)]
+    # the flows as version 3 publishes them: F = R B, three anchors, the third one in every second sector only
+    g = x * (1 + np.arange(n) % 3)
+    B = np.zeros((3, n))
+    B[0], B[1] = g * 0.6, g * 0.4
+    B[2, ::2] = g[::2]
+    R = np.zeros((4, 3))
+    R[:, 0] = R[:, 1] = [0.5, 0.01, 2.0, 0.3]
+    R[2, 2], R[3, 2] = 1.25, 0.2  # the third and fourth flow also come from the third anchor, the third has a factor
+    F = R @ B
+    d = root / "REX3_2022"
+    d.mkdir(parents=True)
+    for name, arr in (("T_REX3", T.T), ("Q_REX3", Q.T), ("Y_REX3", Y.T)):  # h5py sees MATLAB's matrices transposed
+        with h5py.File(d / f"{name}.mat", "w") as h:
+            ds = h.create_dataset(name, data=arr, compression="gzip")
+            ds.attrs["MATLAB_class"] = np.bytes_(b"double")
+    e = root / "public"
+    (e / "v3" / "extension").mkdir(parents=True)
+    (e / "social" / "ilo_risk").mkdir(parents=True)
+    sps.save_npz(e / rex.EXT_RATIOS, sps.csr_matrix(R))
+    sps.save_npz(e / rex.EXT_ACCOUNTS, sps.csr_matrix(B))
+    sps.save_npz(e / "social" / "F_social.npz", sps.csr_matrix(soc))
+    sps.save_npz(e / "social" / "ilo_risk" / "F_social_ilo_risk.npz", sps.csr_matrix(risk))
+    flows = [("ef-3.1-biosphere", "co2", "Carbon dioxide, fossil", "kilogram"),
+             ("ef-3.1-biosphere", "ch4", "Methane, fossil", "kilogram"),
+             ("ef-3.1-biosphere", "water", "Water, unspecified natural origin", "cubic meter"),
+             ("bafu-2026-residual", "resid", "Residual flow", "kilogram")]
+    (e / rex.EXT_FLOWS).write_text(
+        "row,database,code,name,compartment,unit,account,family\n"
+        + "".join(f"{i},{db},{c},\"{nm}\",air,{u},,\n" for i, (db, c, nm, u) in enumerate(flows)),
+        encoding="utf-8")
+    return d, e, {"num": num, "T": T, "x": x, "Q": Q, "F": F, "R": R, "B": B, "soc": soc, "risk": risk,
+                  "flows": flows}
+
+
+def test_read_extension_multiplies_the_ratios_and_the_accounts(tmp_path):
+    """Version 3 of the extension publishes the flows as two factors, F = R B: read_extension multiplies them out,
+    keeps the flow list, and refuses factors that do not fit each other or a table of another width."""
+    import scipy.sparse as sps
+
+    from lca_wrench import rex
+
+    e = tmp_path / "public"
+    (e / "v3" / "extension").mkdir(parents=True)
+    (e / "social" / "ilo_risk").mkdir(parents=True)
+    R = np.array([[2.0, 0.0], [0.5, 1.5]])
+    B = np.array([[1.0, 0.0, 3.0], [0.0, 4.0, 1.0]])
+    sps.save_npz(e / rex.EXT_RATIOS, sps.csr_matrix(R))
+    sps.save_npz(e / rex.EXT_ACCOUNTS, sps.csr_matrix(B))
+    soc = np.arange(1.0, 19.0).reshape(6, 3)
+    risk = np.arange(100.0, 106.0).reshape(2, 3)
+    sps.save_npz(e / "social" / "F_social.npz", sps.csr_matrix(soc))
+    sps.save_npz(e / "social" / "ilo_risk" / "F_social_ilo_risk.npz", sps.csr_matrix(risk))
+    (e / rex.EXT_FLOWS).write_text(
+        "row,database,code,name,compartment,unit,account,family\n"
+        "0,ef-3.1-biosphere,co2,Carbon dioxide,air,kilogram,,\n"
+        "1,bafu-2026-residual,resid,Residual flow,air,kilogram,,\n", encoding="utf-8")
+    base = rex.extension_files(tmp_path, e)
+    ext = rex.read_extension(base, 3)
+    assert np.allclose(ext["F"].toarray(), R @ B)
+    assert ext["flows"][1] == ("bafu-2026-residual", "resid", "Residual flow", "kilogram")
+    assert set(ext["social"]) == set(rex.SOCIAL_SRC)
+    assert np.array_equal(ext["social"]["workers"], soc[0])  # each indicator from its own file and row
+    assert np.array_equal(ext["social"]["child_labour"], soc[5])
+    assert np.array_equal(ext["social"]["risk_employment"], risk[1])
+    with pytest.raises(ValueError, match="the extension has"):  # the table is not as wide as REX3
+        rex.read_extension(base, 4)
+    sps.save_npz(e / rex.EXT_ACCOUNTS, sps.csr_matrix(np.ones((3, 3))))
+    with pytest.raises(ValueError, match="do not fit"):  # as many anchors in the one factor as in the other
+        rex.read_extension(base, 3)
+
+
+def test_extension_files_needs_every_file(tmp_path):
+    """A folder given as the extension must hold every file the pinned commit has, under its own path."""
+    from lca_wrench import rex
+
+    e = tmp_path / "public"
+    (e / "v3" / "extension").mkdir(parents=True)
+    (e / rex.EXT_FLOWS).write_text("row,database,code,name,compartment,unit,account,family\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="F_REX_v3_ratios"):
+        rex.extension_files(tmp_path, e)
+
+
+def test_the_extension_can_be_read_from_a_checkout(tmp_path, monkeypatch):
+    """Instead of downloading it, which a private repository refuses: the public/ folder of a checkout, or the
+    checkout itself. A folder without the files is refused while the dialog is open, not during the import."""
+    from lca_wrench import imports, rex
+    from lca_wrench.api import ImportIn
+
+    root = tmp_path / "mrio-browser"
+    for f in rex.EXT_FILES:
+        (root / "public" / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / "public" / f).write_bytes(b"")
+    public = str(root / "public")
+    assert imports._extension_folder({}) is None
+    assert imports._extension_folder({"extension_path": "   "}) is None
+    assert imports._extension_folder({"extension_path": public}) == public
+    assert imports._extension_folder({"extension_path": str(root)}) == public  # the checkout, not its public/
+    assert imports._extension_folder({"extension_path": f'"{root}"'}) == public  # pasted with its quotes
+    monkeypatch.chdir(tmp_path)  # the import runs elsewhere: a relative path is answered with the absolute one
+    assert imports._extension_folder({"extension_path": "mrio-browser/public"}) == public
+    with pytest.raises(ValueError, match="nicht gefunden"):
+        imports._extension_folder({"extension_path": str(tmp_path / "gibt-es-nicht")})
+    (root / "public" / rex.EXT_ACCOUNTS).unlink()
+    with pytest.raises(ValueError, match="F_REX_v3_accounts"):  # the file that is missing, not the first of the list
+        imports._extension_folder({"extension_path": public})
+    with pytest.raises(ValueError, match="F_REX_v3_accounts"):  # and the folder looked in, not the one given
+        imports._extension_folder({"extension_path": str(root)})
+    with pytest.raises(ValueError, match="ist eine Datei"):
+        imports._extension_folder({"extension_path": str(root / "public" / rex.EXT_FLOWS)})
+    assert ImportIn(name="p", source="rex", extension_path=public).model_dump()["extension_path"] == public
+    assert ImportIn(name="p", source="rex").model_dump()["extension_path"] is None  # it reaches the task at all
+
+
+def test_the_pinned_extension_is_version_3():
+    """The paths, the commit and the checksums the import downloads are spelled out here as well, because every other
+    test writes the files through the same constants it reads them back from and would not notice a changed name."""
+    from lca_wrench import rex
+
+    assert rex.EXT_VERSION == 3 and rex.EXT_YEAR == 2022
+    assert (rex.EXT_RATIOS, rex.EXT_ACCOUNTS, rex.EXT_FLOWS) == (
+        "v3/extension/F_REX_v3_ratios.npz", "v3/extension/F_REX_v3_accounts.npz", "v3/extension/flows_v3.csv")
+    assert set(rex.EXT_FILES) == {rex.EXT_RATIOS, rex.EXT_ACCOUNTS, rex.EXT_FLOWS,
+                                  "social/F_social.npz", "social/ilo_risk/F_social_ilo_risk.npz"}
+    assert re.fullmatch(r"[0-9a-f]{40}", rex.EXT_COMMIT)
+    assert all(re.fullmatch(r"[0-9a-f]{64}", sha) for sha in rex.EXT_FILES.values())
+    assert rex.EXT_URL.format(commit=rex.EXT_COMMIT, path=rex.EXT_RATIOS) == (
+        "https://raw.githubusercontent.com/stephan-pfister/mrio-browser/"
+        f"{rex.EXT_COMMIT}/public/v3/extension/F_REX_v3_ratios.npz")
+
+
+EXT_METHOD = ("Test", "EF on the extension")
+
+
+def test_rex3_with_the_open_lci_extension(world, tmp_path, monkeypatch):
+    """REX3 with the open extension: every sector's footprint per elementary flow, s (I - A)^-1 with A = T diag(1/x)
+    and x = T 1 + Y 1, is what a method on the project's flows gives (own plus rest of the supply chain, beyond the
+    main inputs); the social indicators are REX-like indicators with their own methods; REX's climate flows are not
+    added to other methods (the extension's own climate flows count), and nothing is linked."""
+    pytest.importorskip("h5py")
+    from lca_wrench import rex
+
+    bd.projects.set_current(TEST_PROJECT)
+    if set(rex.EXT_DBS) & set(bd.databases):
+        pytest.skip("the test project has BAFU 2026's flow lists of its own")
+    lab3 = rex.labels("rex3")
+    small = {"countries": [["Austria", "AT"], ["Brazil", "BR"]], "sectors": lab3["sectors"]}
+    real = rex.labels
+    monkeypatch.setattr(rex, "labels", lambda version="rex1": small if version == "rex3" else real(version))
+    folder, efolder, f = _rex3_files(tmp_path)
+    name = "REX3 test LCI"
+    _drop(name, name + " biosphere", *rex.EXT_DBS)
+    for db_, codes in (("ef-3.1-biosphere", ("co2", "ch4", "water")), ("bafu-2026-residual", ("resid",))):
+        bd.Database(db_).write({(db_, c): {"name": nm, "categories": ("air",), "unit": u, "type": "emission"}
+                                for d_, c, nm, u in f["flows"] if d_ == db_ and c in codes})
+    cf = {"co2": 1.0, "ch4": 25.0, "water": 2.0}  # the residual flow has no factor, as in BAFU 2026
+    m_ = bd.Method(EXT_METHOD)
+    m_.register(unit="test")
+    m_.write([(bd.get_node(database="ef-3.1-biosphere", code=c).id, v) for c, v in cf.items()])
+    gwp0 = bd.Method(GWP).load()
+    try:
+        ext = rex.read_extension(rex.extension_files(tmp_path, efolder), 2 * len(small["sectors"]), str(efolder))
+        b = rex.build(folder, ext)
+        assert b["version"] == "rex3" and len(b["inds"]) == len(rex.INDICATORS) + len(rex.SOCIAL)
+        used = list(b["used"])
+        T, x = f["T"], f["x"]
+        A = T[np.ix_(used, used)] / np.where(x[used] > 0, x[used], 1)[None, :]
+        L = np.linalg.inv(np.eye(len(used)) - A)
+        xs = x[used]
+        inv = np.where(xs > 0, 1 / np.where(xs > 0, xs, 1), 0)
+        m_ext = (f["F"][:, used] * inv) @ L
+        info = rex.write(folder, name, 2022, str(folder), ext=ext)
+        prov = bd.databases[name]["lca_wrench"]["rex"]["extension"]
+        assert prov["folder"] == str(efolder) and "commit" not in prov  # read from a folder, not the pinned commit
+        assert info["version"] == "rex3" and info["extension_flows"] == 4 and info["patched_methods"] == 0
+        assert info["linked"] == {} and info["biosphere_entries"] > 0
+        assert info["methods"] == len(rex.INDICATORS) + len(rex.SOCIAL)
+        assert sorted(bd.Method(GWP).load()) == sorted(gwp0)  # REX's climate flows not added
+        assert set(rex.EXT_DBS) <= set(bd.databases[name]["depends"])
+        engine.bump_background(TEST_PROJECT)
+        acts = [a for a in bd.Database(name) if a["unit"] == rex.UNIT]
+        assert {a["location"] for a in acts} == {"AT", "BR"} and len(acts) == 5
+        sec = small["sectors"]
+        social_scale = rex.scales("rex3", rex.SOCIAL)
+        soc_rows = np.vstack([f["soc"], f["risk"][1:]])
+        m_soc = (soc_rows[:, used] * inv) @ L
+        for a in acts:
+            j = used.index((0 if a["location"] == "AT" else 1) * len(sec) + sec.index(a["name"]))
+            S = models.system_for(a.id)
+            want = sum(v * m_ext[q, j] for q, v in zip((0, 1, 2), cf.values()))
+            assert S.score({a.id: 1}, EXT_METHOD) == pytest.approx(want, rel=1e-5), a["name"]
+            for q, (_k, _f, _u, _s, _t, mt) in enumerate(rex.SOCIAL):
+                assert S.score({a.id: 1}, mt) == pytest.approx(m_soc[q, j] * social_scale[q], rel=1e-5), mt
+            # REX3's own indicators: biodiversity in global PDF (REX3 gives 10^12 global PDF)
+            bio = [i for i, (k_, *_r) in enumerate(rex.INDICATORS) if k_ == "biodiversity"][0]
+            want_bio = ((f["Q"][rex.Q3_ROWS["biodiversity"], used] * inv) @ L)[j] * 1e-12
+            assert S.score({a.id: 1}, rex.INDICATORS[bio][5]) == pytest.approx(want_bio, rel=1e-5)
+        st = s.remove_background(name)
+        assert name not in bd.databases and name + " biosphere" not in bd.databases
+        assert not [m for m in bd.methods if m[0] == rex.SOCIAL_FAMILY]
+        assert name not in st["background"]["used"]
+    finally:
+        bd.Method(GWP).write(gwp0)
+        backgrounds.set_choice("auto", [], models.roles())
+        _drop(name, name + " biosphere")
+        for mt in [m for m in bd.methods if m[0] in ("REX", rex.SOCIAL_FAMILY) or m == EXT_METHOD]:
+            bd.Method(mt).deregister()
+        _drop(*rex.EXT_DBS)

@@ -476,6 +476,10 @@ class ImportIn(BaseModel):
     db_name: str | None = Field(default=None, max_length=200)
     system: str = "pxp"
     year: int | None = None
+    rex_version: str = Field(default="rex1", max_length=10)  # REX: "rex1" (2006-2015) or "rex3" (1995-2022)
+    extension: bool = False  # REX3 2022: the open LCI and social extension
+    # the extension read from a checkout's public/ folder instead of downloaded (the repository may be private)
+    extension_path: str | None = Field(default=None, max_length=1000)
 
 
 class LoginIn(BaseModel):
