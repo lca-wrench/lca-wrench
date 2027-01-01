@@ -318,7 +318,7 @@ and industries in `data/rex/rex3.json`).
 
 For **2022** and a project with BAFU 2026 the dialog also offers the **open LCI and social extension**, version 3
 (13.3 MB from the public folder of
-[mrio-browser](https://github.com/stephan-pfister/mrio-browser/tree/407da495ab38a3c1bf852b0a5cc24b82050e3207/public)
+[mrio-browser](https://github.com/stephan-pfister/mrio-browser/tree/2f5a63aeb491c482c5771f92ad88648919bfd293/public)
 at this commit, each file checked against its SHA-256):
 
 - **Elementary flows:** every sector carries 2,608 flows of EF 3.1, made of BAFU 2026 inventories and HESTIA's on-farm
@@ -536,7 +536,7 @@ The test data in `tests/` are made up. When publishing results, cite what was us
 | EXIOBASE 3 (CC BY-SA 4.0) | Stadler, K. et al. (2018): EXIOBASE 3: Developing a time series of detailed environmentally extended multi-regional input-output tables. J Ind Ecol 22(3), 502–515. https://doi.org/10.1111/jiec.12715 |
 | REX (CC BY 4.0) | Cabernard, L., Pfister, S. (2021): A highly resolved MRIO database for analyzing environmental footprints and Green Economy Progress. Sci Total Environ 755, 142587. https://doi.org/10.1016/j.scitotenv.2020.142587. Data: https://doi.org/10.5281/zenodo.3993659 |
 | REX3 (CC BY 4.0) | Cabernard, L., Pfister, S.: Resolved Exiobase version 3 (REX3). Zenodo, https://doi.org/10.5281/zenodo.10354283 |
-| Open LCI and social extension of REX3 2022, version 3 (CC BY-SA 4.0) | github.com/stephan-pfister/mrio-browser, folder `public/` (commit 407da49): BAFU 2026 inventories and HESTIA's on-farm emissions anchored on the accounts of REX3 and EXIOBASE 3 and on explicit activities; ILOSTAT (CC BY 4.0) social indicators. Because EXIOBASE 3 (CC BY-SA 4.0) is in the accounts, the extension as a whole is a derived work of EXIOBASE: share it under the same terms. |
+| Open LCI and social extension of REX3 2022, version 3 (CC BY-SA 4.0) | github.com/stephan-pfister/mrio-browser, folder `public/` (commit 2f5a63a): BAFU 2026 inventories and HESTIA's on-farm emissions anchored on the accounts of REX3 and EXIOBASE 3 and on explicit activities; ILOSTAT (CC BY 4.0) social indicators. Because EXIOBASE 3 (CC BY-SA 4.0) is in the accounts, the extension as a whole is a derived work of EXIOBASE: share it under the same terms. |
 | HESTIA aggregated data (CC BY 4.0) | As the Registry of Open Data on AWS asks: "HESTIA Aggregated Agri-food Life Cycle Assessment (LCA) Data was accessed on DATE from https://registry.opendata.aws/hestia-aggregated-data." (DATE: when the release was taken from the bucket; 2026-12-11 for the prepared file of the 2026-04-30 release). Name the release (e.g. 2026-04-30) and that it was prepared for BAFU 2026 (inputs linked to BAFU 2026, economic allocation). HESTIA: https://www.hestia.earth, University of Oxford |
 | premise | Sacchi, R. et al. (2022): PRospective EnvironMental Impact asSEment (premise). Renew Sustain Energy Rev 160, 112311. https://doi.org/10.1016/j.rser.2022.112311 |
 | Regionalization layer (CC BY 4.0) | Sonderegger, T., Pfister, S., Oberschelp, C. (2020): Layer for regionalized LCA data (LCI) and characterization factors (LCIA). Mendeley Data, v2. https://doi.org/10.17632/8zxc3kzwxj.2 |

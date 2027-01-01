@@ -143,10 +143,10 @@ Q3_ROWS = {"material": 0, "climate": 1, "pm": 2, "water_stress": 4, "biodiversit
            "workforce": 7, "blue_water": 3, "land": 5}
 SCALE3 = {"biodiversity": 1e-12}
 
-# the open LCI and social extension of REX3 2022, version 3 (public folder of the mrio-browser repository, CC BY 4.0)
+# the open LCI and social extension of REX3 2022, version 3 (public folder of mrio-browser, CC BY-SA 4.0)
 EXT_YEAR = 2022
 EXT_VERSION = 3
-EXT_COMMIT = "407da495ab38a3c1bf852b0a5cc24b82050e3207"
+EXT_COMMIT = "2f5a63aeb491c482c5771f92ad88648919bfd293"
 EXT_URL = "https://raw.githubusercontent.com/stephan-pfister/mrio-browser/{commit}/public/{path}"
 # version 3 publishes the flows as two factors, F = R B: the ratios R (flows x anchors, what an anchor releases) and
 # the accounts B (anchors x sectors, how much of each anchor a sector accounts for); 70 MB written as 11 MB
