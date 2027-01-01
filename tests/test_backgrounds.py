@@ -1307,10 +1307,13 @@ def test_exiobase_proxies_industries_and_products_for_ecoinvent_and_bafu(world, 
 def _rex3_files(root: Path) -> tuple[Path, Path, dict]:
     """A small REX3 in its file format (MATLAB 7.3, dense T stored transposed, Q and Y) with REX3's 163 industries in
     two countries (Austria, Brazil; the labels are patched to these two), and a small open extension in the layout of
-    the mrio-browser's public/ folder: four elementary flows (three of ef-3.1-biosphere, one of bafu-2026-residual)
-    and the social rows. Returns the REX3 folder, the extension folder and the matrices."""
+    the mrio-browser's public/ folder, version 3: four elementary flows (three of ef-3.1-biosphere, one of
+    bafu-2026-residual) as the product of three anchors (ratios x accounts) and the social rows. Returns the REX3
+    folder, the extension folder and the matrices."""
     import h5py
     import scipy.sparse as sps
+
+    from lca_wrench import rex
 
     k = 163
     n = 2 * k
@@ -1325,14 +1328,21 @@ def _rex3_files(root: Path) -> tuple[Path, Path, dict]:
         Y[num[key], 0 if key.startswith("AT") else 1] = v
     x = T.sum(axis=1) + Y.sum(axis=1)
     Q = np.zeros((18, n))
-    F = np.zeros((4, n))
     soc = np.zeros((6, n))
     risk = np.zeros((2, n))
     for key, j in num.items():
         Q[:, j] = x[j] * (np.arange(18) + 1) * (1 + j % 5)
-        F[:, j] = x[j] * np.array([0.5, 0.01, 2.0, 0.3]) * (1 + j % 3)
         soc[:, j] = x[j] * np.array([0.01, 1e-4, 1e-3, 0.004, 0.02, 2e-4]) * (1 + j % 2)
         risk[:, j] = [soc[0, j], soc[0, j] * (2.0 + j % 4)]
+    # the flows as version 3 publishes them: F = R B, three anchors, the third one in every second sector only
+    g = x * (1 + np.arange(n) % 3)
+    B = np.zeros((3, n))
+    B[0], B[1] = g * 0.6, g * 0.4
+    B[2, ::2] = g[::2]
+    R = np.zeros((4, 3))
+    R[:, 0] = R[:, 1] = [0.5, 0.01, 2.0, 0.3]
+    R[2, 2], R[3, 2] = 1.25, 0.2  # the third and fourth flow also come from the third anchor, the third has a factor
+    F = R @ B
     d = root / "REX3_2022"
     d.mkdir(parents=True)
     for name, arr in (("T_REX3", T.T), ("Q_REX3", Q.T), ("Y_REX3", Y.T)):  # h5py sees MATLAB's matrices transposed
@@ -1340,20 +1350,87 @@ def _rex3_files(root: Path) -> tuple[Path, Path, dict]:
             ds = h.create_dataset(name, data=arr, compression="gzip")
             ds.attrs["MATLAB_class"] = np.bytes_(b"double")
     e = root / "public"
-    (e / "extension").mkdir(parents=True)
+    (e / "v3" / "extension").mkdir(parents=True)
     (e / "social" / "ilo_risk").mkdir(parents=True)
-    sps.save_npz(e / "extension" / "F_REX_bafu_hestia.npz", sps.csr_matrix(F))
+    sps.save_npz(e / rex.EXT_RATIOS, sps.csr_matrix(R))
+    sps.save_npz(e / rex.EXT_ACCOUNTS, sps.csr_matrix(B))
     sps.save_npz(e / "social" / "F_social.npz", sps.csr_matrix(soc))
     sps.save_npz(e / "social" / "ilo_risk" / "F_social_ilo_risk.npz", sps.csr_matrix(risk))
     flows = [("ef-3.1-biosphere", "co2", "Carbon dioxide, fossil", "kilogram"),
              ("ef-3.1-biosphere", "ch4", "Methane, fossil", "kilogram"),
              ("ef-3.1-biosphere", "water", "Water, unspecified natural origin", "cubic meter"),
              ("bafu-2026-residual", "resid", "Residual flow", "kilogram")]
-    (e / "extension" / "flows.csv").write_text(
-        "row,database,code,name,compartment,unit\n" + "".join(f"{i},{db},{c},\"{nm}\",air,{u}\n"
-                                                             for i, (db, c, nm, u) in enumerate(flows)),
+    (e / rex.EXT_FLOWS).write_text(
+        "row,database,code,name,compartment,unit,account,family\n"
+        + "".join(f"{i},{db},{c},\"{nm}\",air,{u},,\n" for i, (db, c, nm, u) in enumerate(flows)),
         encoding="utf-8")
-    return d, e, {"num": num, "T": T, "x": x, "Q": Q, "F": F, "soc": soc, "risk": risk, "flows": flows}
+    return d, e, {"num": num, "T": T, "x": x, "Q": Q, "F": F, "R": R, "B": B, "soc": soc, "risk": risk,
+                  "flows": flows}
+
+
+def test_read_extension_multiplies_the_ratios_and_the_accounts(tmp_path):
+    """Version 3 of the extension publishes the flows as two factors, F = R B: read_extension multiplies them out,
+    keeps the flow list, and refuses factors that do not fit each other or a table of another width."""
+    import scipy.sparse as sps
+
+    from lca_wrench import rex
+
+    e = tmp_path / "public"
+    (e / "v3" / "extension").mkdir(parents=True)
+    (e / "social" / "ilo_risk").mkdir(parents=True)
+    R = np.array([[2.0, 0.0], [0.5, 1.5]])
+    B = np.array([[1.0, 0.0, 3.0], [0.0, 4.0, 1.0]])
+    sps.save_npz(e / rex.EXT_RATIOS, sps.csr_matrix(R))
+    sps.save_npz(e / rex.EXT_ACCOUNTS, sps.csr_matrix(B))
+    soc = np.arange(1.0, 19.0).reshape(6, 3)
+    risk = np.arange(100.0, 106.0).reshape(2, 3)
+    sps.save_npz(e / "social" / "F_social.npz", sps.csr_matrix(soc))
+    sps.save_npz(e / "social" / "ilo_risk" / "F_social_ilo_risk.npz", sps.csr_matrix(risk))
+    (e / rex.EXT_FLOWS).write_text(
+        "row,database,code,name,compartment,unit,account,family\n"
+        "0,ef-3.1-biosphere,co2,Carbon dioxide,air,kilogram,,\n"
+        "1,bafu-2026-residual,resid,Residual flow,air,kilogram,,\n", encoding="utf-8")
+    base = rex.extension_files(tmp_path, e)
+    ext = rex.read_extension(base, 3)
+    assert np.allclose(ext["F"].toarray(), R @ B)
+    assert ext["flows"][1] == ("bafu-2026-residual", "resid", "Residual flow", "kilogram")
+    assert set(ext["social"]) == set(rex.SOCIAL_SRC)
+    assert np.array_equal(ext["social"]["workers"], soc[0])  # each indicator from its own file and row
+    assert np.array_equal(ext["social"]["child_labour"], soc[5])
+    assert np.array_equal(ext["social"]["risk_employment"], risk[1])
+    with pytest.raises(ValueError, match="the extension has"):  # the table is not as wide as REX3
+        rex.read_extension(base, 4)
+    sps.save_npz(e / rex.EXT_ACCOUNTS, sps.csr_matrix(np.ones((3, 3))))
+    with pytest.raises(ValueError, match="do not fit"):  # as many anchors in the one factor as in the other
+        rex.read_extension(base, 3)
+
+
+def test_extension_files_needs_every_file(tmp_path):
+    """A folder given as the extension must hold every file the pinned commit has, under its own path."""
+    from lca_wrench import rex
+
+    e = tmp_path / "public"
+    (e / "v3" / "extension").mkdir(parents=True)
+    (e / rex.EXT_FLOWS).write_text("row,database,code,name,compartment,unit,account,family\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="F_REX_v3_ratios"):
+        rex.extension_files(tmp_path, e)
+
+
+def test_the_pinned_extension_is_version_3():
+    """The paths, the commit and the checksums the import downloads are spelled out here as well, because every other
+    test writes the files through the same constants it reads them back from and would not notice a changed name."""
+    from lca_wrench import rex
+
+    assert rex.EXT_VERSION == 3 and rex.EXT_YEAR == 2022
+    assert (rex.EXT_RATIOS, rex.EXT_ACCOUNTS, rex.EXT_FLOWS) == (
+        "v3/extension/F_REX_v3_ratios.npz", "v3/extension/F_REX_v3_accounts.npz", "v3/extension/flows_v3.csv")
+    assert set(rex.EXT_FILES) == {rex.EXT_RATIOS, rex.EXT_ACCOUNTS, rex.EXT_FLOWS,
+                                  "social/F_social.npz", "social/ilo_risk/F_social_ilo_risk.npz"}
+    assert re.fullmatch(r"[0-9a-f]{40}", rex.EXT_COMMIT)
+    assert all(re.fullmatch(r"[0-9a-f]{64}", sha) for sha in rex.EXT_FILES.values())
+    assert rex.EXT_URL.format(commit=rex.EXT_COMMIT, path=rex.EXT_RATIOS) == (
+        "https://raw.githubusercontent.com/stephan-pfister/mrio-browser/"
+        f"{rex.EXT_COMMIT}/public/v3/extension/F_REX_v3_ratios.npz")
 
 
 EXT_METHOD = ("Test", "EF on the extension")

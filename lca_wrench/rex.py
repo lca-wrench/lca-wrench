@@ -42,18 +42,21 @@ is read the same way: REX3_<year>.zip holds T_REX3.mat (the transactions, dense,
 demand) and Q_REX3.mat (18 satellites, of which the nine indicators are taken: Q3_ROWS). REX3 orders its countries and
 industries differently from REX (data/rex/rex3.json). x = T 1 + Y 1, A = T diag(1/x).
 
-The open LCI extension (REX3 2022 only, extension=True): 1,602 elementary flows of EF 3.1 per sector (BAFU 2026
-inventories anchored on REX's GHG, water, land and material, HESTIA's on-farm emissions for crops; CC BY 4.0, from
-the public folder of github.com/stephan-pfister/mrio-browser at a pinned commit, each file checked against its
+The open LCI extension (REX3 2022 only, extension=True), version 3: 2,608 elementary flows of EF 3.1 per sector (BAFU
+2026 inventories and HESTIA's on-farm emissions, anchored on EXIOBASE's and REX3's own accounts - on the account of
+the same compartment and impact category where EXIOBASE does not report the flow itself, or on an explicit activity
+such as metal mined, kWh of nuclear power or kg of an active ingredient; CC BY-SA 4.0, because EXIOBASE is in it,
+from the public folder of github.com/stephan-pfister/mrio-browser at a pinned commit, each file checked against its
 sha256) and the social indicators from ILOSTAT (workers, injuries, informal employment, hours, child labour and the
-ILO-based social risk factor, CC BY 4.0). The elementary flows are the project's own (ef-3.1-biosphere and
-bafu-2026-residual of BAFU 2026, so the project needs BAFU 2026): each sector carries its own flows and the rest of
-its supply chain per flow (the footprint minus its own minus its main inputs', as for the indicators), so every
-method on these flows gives the sector's whole footprint. That is about 49 million entries (dense supply chains):
-written straight as arrays. The social indicators are indicators like REX's (own and rest flows, one method each,
-family "REX social (ILO)"). With the extension REX's climate flows are not added to the other climate methods, and
-blue water and land are not linked to the project's flows: the extension has them as elementary flows already, so
-nothing counts twice.
+ILO-based social risk factor, CC BY 4.0). Version 3 publishes the flows as two factors,
+F = R B (read_extension), which is why the download is 11 MB for a 70 MB matrix. The elementary flows are the
+project's own (ef-3.1-biosphere and bafu-2026-residual of BAFU 2026, so the project needs BAFU 2026): each sector
+carries its own flows and the rest of its supply chain per flow (the footprint minus its own minus its main inputs',
+as for the indicators), so every method on these flows gives the sector's whole footprint. That is about 71 million
+entries (dense supply chains): written straight as arrays. The social indicators are indicators like REX's (own and
+rest flows, one method each, family "REX social (ILO)"). With the extension REX's climate flows are not added to the
+other climate methods, and blue water and land are not linked to the project's flows: the extension has them as
+elementary flows already, so nothing counts twice.
 
 Runs as a separate process (python -m lca_wrench.rex, task as JSON on stdin), so the app stays usable.
 """
@@ -140,13 +143,20 @@ Q3_ROWS = {"material": 0, "climate": 1, "pm": 2, "water_stress": 4, "biodiversit
            "workforce": 7, "blue_water": 3, "land": 5}
 SCALE3 = {"biodiversity": 1e-12}
 
-# the open LCI and social extension of REX3 2022 (public folder of the mrio-browser repository, CC BY 4.0)
+# the open LCI and social extension of REX3 2022, version 3 (public folder of the mrio-browser repository, CC BY 4.0)
 EXT_YEAR = 2022
-EXT_COMMIT = "d38f5abd860de35f15054cad29057fef05fd7f78"
+EXT_VERSION = 3
+EXT_COMMIT = "407da495ab38a3c1bf852b0a5cc24b82050e3207"
 EXT_URL = "https://raw.githubusercontent.com/stephan-pfister/mrio-browser/{commit}/public/{path}"
+# version 3 publishes the flows as two factors, F = R B: the ratios R (flows x anchors, what an anchor releases) and
+# the accounts B (anchors x sectors, how much of each anchor a sector accounts for); 70 MB written as 11 MB
+EXT_RATIOS = "v3/extension/F_REX_v3_ratios.npz"
+EXT_ACCOUNTS = "v3/extension/F_REX_v3_accounts.npz"
+EXT_FLOWS = "v3/extension/flows_v3.csv"
 EXT_FILES = {  # path in public/ -> sha256 of the file at EXT_COMMIT
-    "extension/F_REX_bafu_hestia.npz": "5058f2c1074c8f94106066941884b89d300d75e55303581d781218db1195a5eb",
-    "extension/flows.csv": "c83090fa978cd8c4706fa43ccd7ae161be68a1331005a7f6ae25e7d062bd2240",
+    EXT_RATIOS: "9f82e7203b65625ef2baea0d924cb123e0442e8cd6b6152098a30cb8038f6467",
+    EXT_ACCOUNTS: "d81741956422369861d07ea0d7b0d998fab46a1e8d59cd1cc9992c7af39f363c",
+    EXT_FLOWS: "a9a389d255213f8de0a50ef5d483c8f4ac3ea1372e1bb8a965969cbf0aa4a405",
     "social/F_social.npz": "839043c91a8a50c475ab6325d87b5205524305950f4b1290377590ddfbf17e74",
     "social/ilo_risk/F_social_ilo_risk.npz": "13734b2a21166924488367f44fd9c6b7fc762297b996cb61d2ceae92e5ac1628",
 }
@@ -477,7 +487,7 @@ def _origins(M, s, rest, origin_rows, country, nc, rows, cols, coef, active, k_i
 
 def extension_files(into: Path, source: Path | None = None) -> Path:
     """The folder with the extension's files in the layout of the repository's public/ folder: `source` (a checkout's
-    public/ folder), or the files downloaded into `into` from the pinned commit (about 12.6 MB), each checked against
+    public/ folder), or the files downloaded into `into` from the pinned commit (about 13.3 MB), each checked against
     its sha256."""
     import hashlib
     import urllib.request
@@ -501,14 +511,20 @@ def extension_files(into: Path, source: Path | None = None) -> Path:
 
 
 def read_extension(base: Path, n: int) -> dict:
-    """The extension in REX3's order: F (flows x sectors, sparse, per year), its flows (database, code, name, unit)
-    and the social indicators' rows (SOCIAL_SRC)."""
+    """The extension in REX3's order: F (flows x sectors, sparse, per year) multiplied out of its two published
+    factors, the ratios R and the accounts B (F = R B), its flows (database, code, name, unit) and the social
+    indicators' rows (SOCIAL_SRC)."""
     import csv
 
     import scipy.sparse as sps
 
-    F = sps.load_npz(base / "extension" / "F_REX_bafu_hestia.npz").tocsr()
-    with open(base / "extension" / "flows.csv", encoding="utf-8", newline="") as f:
+    R = sps.load_npz(base / EXT_RATIOS).tocsr()
+    B = sps.load_npz(base / EXT_ACCOUNTS).tocsr()
+    if R.shape[1] != B.shape[0]:
+        raise ValueError(f"the extension's factors do not fit each other: {R.shape} and {B.shape}")
+    F = (R @ B).tocsr()
+    del R, B
+    with open(base / EXT_FLOWS, encoding="utf-8", newline="") as f:
         flows = [(r["database"], r["code"], r["name"], r["unit"]) for r in csv.DictReader(f)]
     if F.shape != (len(flows), n):
         raise ValueError(f"the extension has {F.shape}, expected ({len(flows)}, {n})")
@@ -557,7 +573,8 @@ def build(folder: Path, ext: dict | None = None) -> dict:
     for q, k in enumerate(origin_rows):
         S[k_ind + q * nc + country, cols_all] = s[k]
     if n_ext:
-        S[k_ind + nc * len(origin_rows):] = ext["F"][:, used].toarray() * inv[None, :]
+        S[k_ind + nc * len(origin_rows):] = ext["F"][:, used].toarray()  # scaled in place below: with 2,608 flows
+        S[k_ind + nc * len(origin_rows):] *= inv[None, :]                # each dense copy is half a gigabyte
     M, terms = footprints(A, S, country)
     s_ext = S[k_ind + nc * len(origin_rows):] if n_ext else None
     del S
@@ -764,7 +781,8 @@ def write(folder: Path, name: str, year: int | None, source: str, biosphere: str
     meta["lca_wrench"] = {"kind": "mrio", "source": source,
                           "rex": {"version": version, "year": year, "share": SHARE, "most": MOST, "origin": ORIGIN,
                                   "linked": {key: biosphere for key in link},
-                                  **({"extension": {"commit": EXT_COMMIT, "flows": len(ext["flows"]),
+                                  **({"extension": {"version": EXT_VERSION, "commit": EXT_COMMIT,
+                                                    "flows": len(ext["flows"]),
                                                     "social": [key for key, *_r in SOCIAL]}} if ext is not None else {})}}
     bd.databases[name] = meta
     bd.databases.flush()
@@ -807,7 +825,7 @@ def _biosphere_arrays(indicator_rows, b: dict, ids: dict, ext_ids: np.ndarray) -
     idx = np.empty(sum(len(r) for r in rows), dtype=INDICES_DTYPE)
     idx["row"] = np.concatenate(rows)
     idx["col"] = np.concatenate(cols)
-    data = np.concatenate(vals).astype(np.float64)
+    data = np.concatenate(vals).astype(np.float64, copy=False)  # already float64: copy=False saves half a gigabyte
     return {"indices_array": idx, "data_array": data, "flip_array": np.zeros(len(data), dtype=bool)}
 
 

@@ -9,14 +9,19 @@
   `REX3_<year>.zip` or its folder. Same database as REX (sectors with their main inputs and the rest of the supply
   chain, the nine indicators); REX3's own order of countries and industries (`data/rex/rex3.json`), its table read
   from the dense `T_REX3.mat` (x = T 1 + Y 1).
-- **Open LCI and social extension of REX3 2022**: with REX3 2022 in a project with BAFU 2026, every sector also
-  carries 1,602 elementary flows of EF 3.1 (BAFU 2026 inventories and HESTIA's on-farm emissions anchored on REX3;
-  CC BY 4.0, from the public folder of github.com/stephan-pfister/mrio-browser at a pinned commit, checked against
+- **Open LCI and social extension of REX3 2022, version 3**: with REX3 2022 in a project with BAFU 2026, every sector
+  also carries 2,608 elementary flows of EF 3.1 (BAFU 2026 inventories and HESTIA's on-farm emissions, anchored on
+  the accounts of REX3 and EXIOBASE — on the account of the same compartment and impact category where EXIOBASE does
+  not report the flow itself — or on an explicit activity such as metal mined or kg of an active ingredient, and
+  pulled to a national inventory where one exists; CC BY-SA 4.0, because EXIOBASE is in it, from the public folder of
+  github.com/stephan-pfister/mrio-browser at a pinned commit, checked against
   sha256), its own and the rest of its supply chain per flow, so every method on these flows (EF 3.1, also with
   factors by location) gives the sector's whole footprint; and seven social indicators from ILOSTAT (workers, fatal
   and non-fatal injuries, informal employment, hours worked, child labour, risk-weighted employment after Zimdars et
   al. 2018), with a method each (family "REX social (ILO)"). REX's climate flows are then not added to other methods
-  and water and land are not linked, so nothing counts twice.
+  and water and land are not linked, so nothing counts twice. Version 3 publishes the flows as two factors, ratios ×
+  accounts, which the import multiplies out: 11 MB of download for a 70 MB matrix. About 71 million values of
+  elementary flows, so the import asks for a computer with 14 GB of memory.
 
 ### Changed
 

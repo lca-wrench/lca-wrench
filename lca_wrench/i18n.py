@@ -294,8 +294,8 @@ EN = {
         "REX needs about {need} GB of free disk space during the import; {free} GB are free.",
     "REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …": "Downloading REX (Zenodo, 4.9 GB, 5 to 20 minutes) …",
     "REX3 herunterladen (Zenodo, 4.4 GB, 5 bis 20 Minuten) …": "Downloading REX3 (Zenodo, 4.4 GB, 5 to 20 minutes) …",
-    "Offene LCI- und Sozial-Erweiterung herunterladen (github.com, 12.6 MB) …":
-        "Downloading the open LCI and social extension (github.com, 12.6 MB) …",
+    "Offene LCI- und Sozial-Erweiterung herunterladen (github.com, 13.3 MB) …":
+        "Downloading the open LCI and social extension (github.com, 13.3 MB) …",
     "REX auspacken (5.6 GB) …": "Unpacking REX (5.6 GB) …",
     "REX lesen: die Tabelle mit 30'807 Sektoren (etwa eine Minute) …":
         "Reading REX: the table of 30,807 sectors (about a minute) …",

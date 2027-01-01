@@ -336,7 +336,7 @@ _PHASES = {
     "methods": msg("Wirkungsmethoden um die EXIOBASE-Flüsse ergänzen …"),
     "rex-download": msg("REX herunterladen (Zenodo, 4.9 GB, 5 bis 20 Minuten) …"),
     "rex3-download": msg("REX3 herunterladen (Zenodo, 4.4 GB, 5 bis 20 Minuten) …"),
-    "rex-extension": msg("Offene LCI- und Sozial-Erweiterung herunterladen (github.com, 12.6 MB) …"),
+    "rex-extension": msg("Offene LCI- und Sozial-Erweiterung herunterladen (github.com, 13.3 MB) …"),
     "rex-unpack": msg("REX auspacken (5.6 GB) …"),
     "rex-read": msg("REX lesen: die Tabelle mit 30'807 Sektoren (etwa eine Minute) …"),
     "rex-footprints": msg("Fussabdrücke aller Sektoren berechnen (1 bis 2 Minuten) …"),
@@ -422,9 +422,10 @@ def _rex_task(name: str, opts: dict, roles: dict | None = None) -> dict:
     version = "rex3" if opts.get("rex_version") == "rex3" else "rex1"
     extension = bool(opts.get("extension"))
     gb = _memory_gb()
-    # REX 2015 needed 2.9 GB (resident) at its peak, with its origins; REX3 2022 with the extension about 9 GB (the
-    # table, the footprints of 1,602 flows and the 49 million biosphere entries); next to the app and the system
-    need_gb, have_gb = (12, 9) if extension else (6, 3)
+    # REX 2015 needed 2.9 GB (resident) at its peak, with its origins; REX3 2022 with version 2 of the extension about
+    # 9 GB (the table, the footprints of 1,602 flows and the 38 million biosphere entries). Version 3 has 2,608 flows
+    # and about 71 million entries, which is 1.4 GB more in the arrays that grow with them; next to the app and system
+    need_gb, have_gb = (14, 11) if extension else (6, 3)
     if gb is not None and gb < need_gb:
         raise ValueError(_("REX braucht beim Import etwa {need} GB Arbeitsspeicher; dieser Computer hat {n} GB.",
                            need=have_gb, n=round(gb)))
